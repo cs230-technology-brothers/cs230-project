@@ -218,3 +218,7 @@ __marimo__/
 
 # Streamlit
 .streamlit/secrets.toml
+
+# Datasets: raw downloads and rows we may not redistribute stay local
+data/raw/
+data/local/
