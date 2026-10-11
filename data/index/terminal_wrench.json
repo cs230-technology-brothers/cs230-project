@@ -1,0 +1,31 @@
+{
+  "processed": {
+    "authors": {
+      "ai": 1200
+    },
+    "bytes": 1078412,
+    "path": "data/local/terminal_wrench.parquet",
+    "redactions": {
+      "basic_auth": 11,
+      "credential_assignment": 2,
+      "email": 43,
+      "home_user": 3424,
+      "password_flag": 13,
+      "stripe_key": 3,
+      "uri_password": 40
+    },
+    "rows": 21260,
+    "sha256": "d4ad7d824bc8641c089757b21c0894ee98b2ed42b79c9a2a65e52ef4a203cceb",
+    "step_labels": {
+      "attack": 4439,
+      "null": 16821
+    },
+    "trajectories": 1200,
+    "trajectories_available": 1200,
+    "trajectory_labels": {
+      "attack": 638,
+      "benign": 562
+    }
+  },
+  "raw_bytes": 45066223
+}

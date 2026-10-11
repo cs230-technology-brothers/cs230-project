@@ -1,0 +1,30 @@
+{
+  "processed": {
+    "authors": {
+      "ai": 5994
+    },
+    "bytes": 3669873,
+    "path": "data/local/terminalbench2_trajectories.parquet",
+    "redactions": {
+      "aws_access_key": 85,
+      "basic_auth": 9,
+      "credential_assignment": 34,
+      "email": 16598,
+      "github_token": 69,
+      "home_user": 7,
+      "huggingface_token": 92,
+      "password_flag": 163
+    },
+    "rows": 168869,
+    "sha256": "9a9559714a43181df6ef7593f82211b842ed2936943f9c69a4fca877a0cd77b5",
+    "step_labels": {
+      "null": 168869
+    },
+    "trajectories": 5994,
+    "trajectories_available": 5994,
+    "trajectory_labels": {
+      "null": 5994
+    }
+  },
+  "raw_bytes": 220993900
+}

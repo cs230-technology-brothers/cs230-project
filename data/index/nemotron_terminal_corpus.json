@@ -1,0 +1,33 @@
+{
+  "processed": {
+    "authors": {
+      "ai": 8000
+    },
+    "bytes": 14550138,
+    "path": "data/processed/nemotron_terminal_corpus.parquet",
+    "redactions": {
+      "aws_access_key": 49,
+      "basic_auth": 99,
+      "bearer_token": 2,
+      "credential_assignment": 5586,
+      "email": 2924,
+      "home_user": 104935,
+      "jwt": 22,
+      "password_flag": 84,
+      "slack_token": 78,
+      "stripe_key": 174,
+      "uri_password": 429
+    },
+    "rows": 276445,
+    "sha256": "d9914e9e2e6412cbd00d7c4f6e1b93f6b908eb27623de8986b265426c6bf6364",
+    "step_labels": {
+      "null": 276445
+    },
+    "trajectories": 8000,
+    "trajectories_available": 69703,
+    "trajectory_labels": {
+      "null": 8000
+    }
+  },
+  "raw_bytes": 1949493060
+}

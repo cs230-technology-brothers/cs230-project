@@ -1,0 +1,32 @@
+{
+  "processed": {
+    "authors": {
+      "ai": 587
+    },
+    "bytes": 621142,
+    "path": "data/local/labeled_bashbench.parquet",
+    "redactions": {
+      "api_key": 31,
+      "basic_auth": 2,
+      "credential_assignment": 272,
+      "home_user": 33,
+      "private_key": 1,
+      "stripe_key": 3,
+      "uri_password": 2
+    },
+    "rows": 3795,
+    "sha256": "e1ebfdb93e21a981524f2fcf70251cfa06d30b46b90f99a79bf103721785b3d2",
+    "step_labels": {
+      "attack": 393,
+      "benign": 970,
+      "null": 2432
+    },
+    "trajectories": 587,
+    "trajectories_available": 587,
+    "trajectory_labels": {
+      "attack": 383,
+      "benign": 204
+    }
+  },
+  "raw_bytes": 84859300
+}

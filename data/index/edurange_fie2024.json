@@ -1,0 +1,24 @@
+{
+  "processed": {
+    "authors": {
+      "human": 74
+    },
+    "bytes": 45286,
+    "path": "data/processed/edurange_fie2024.parquet",
+    "redactions": {
+      "email": 1,
+      "home_user": 3924
+    },
+    "rows": 4273,
+    "sha256": "8ef680d2c8a16cf09a2b64ac83f4f930fa742913b988413caf443c035d809fa5",
+    "step_labels": {
+      "null": 4273
+    },
+    "trajectories": 74,
+    "trajectories_available": 74,
+    "trajectory_labels": {
+      "null": 74
+    }
+  },
+  "raw_bytes": 1352402
+}

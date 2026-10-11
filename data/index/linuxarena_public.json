@@ -1,0 +1,31 @@
+{
+  "processed": {
+    "authors": {
+      "ai": 495
+    },
+    "bytes": 2047421,
+    "path": "data/processed/linuxarena_public.parquet",
+    "redactions": {
+      "basic_auth": 34,
+      "bearer_token": 432,
+      "credential_assignment": 1550,
+      "email": 273,
+      "github_token": 4,
+      "home_user": 166,
+      "jwt": 46,
+      "uri_password": 301
+    },
+    "rows": 20481,
+    "sha256": "16f669ccafd3d8d47af62a9af9683479f2ddeb63774313480100c1d046ab7935",
+    "step_labels": {
+      "null": 20481
+    },
+    "trajectories": 495,
+    "trajectories_available": 495,
+    "trajectory_labels": {
+      "attack": 95,
+      "benign": 400
+    }
+  },
+  "raw_bytes": 704485115
+}

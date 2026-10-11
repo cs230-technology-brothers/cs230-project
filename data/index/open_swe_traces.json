@@ -1,0 +1,31 @@
+{
+  "processed": {
+    "authors": {
+      "ai": 2700
+    },
+    "bytes": 8578710,
+    "path": "data/processed/open_swe_traces.parquet",
+    "redactions": {
+      "aws_access_key": 2,
+      "basic_auth": 80,
+      "bearer_token": 4,
+      "credential_assignment": 764,
+      "email": 2156,
+      "home_user": 46945,
+      "jwt": 99,
+      "slack_token": 1,
+      "uri_password": 22
+    },
+    "rows": 153005,
+    "sha256": "87dfca228bdb65856370788077a87577e4652e3741866a38a4d7a44cf08cf418",
+    "step_labels": {
+      "null": 153005
+    },
+    "trajectories": 2700,
+    "trajectories_available": 2700,
+    "trajectory_labels": {
+      "null": 2700
+    }
+  },
+  "raw_bytes": 1314144527
+}

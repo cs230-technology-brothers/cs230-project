@@ -1,0 +1,26 @@
+{
+  "processed": {
+    "authors": {
+      "human": 12607
+    },
+    "bytes": 459479,
+    "path": "data/processed/nl2bash.parquet",
+    "redactions": {
+      "basic_auth": 7,
+      "email": 26,
+      "home_user": 394,
+      "password_flag": 4
+    },
+    "rows": 12607,
+    "sha256": "fc9d02e50b4622cc7cd193c36d4e27d36b912533d9e028c58c5069f63011ef8e",
+    "step_labels": {
+      "null": 12607
+    },
+    "trajectories": 12607,
+    "trajectories_available": 12607,
+    "trajectory_labels": {
+      "null": 12607
+    }
+  },
+  "raw_bytes": 1608506
+}

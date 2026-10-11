@@ -1,0 +1,24 @@
+{
+  "processed": {
+    "authors": {
+      "human": 324
+    },
+    "bytes": 108388,
+    "path": "data/processed/kypo_process_mining.parquet",
+    "redactions": {
+      "home_user": 4416,
+      "private_key": 1
+    },
+    "rows": 5125,
+    "sha256": "02c7ed7ca168a5024178f2dd964fcc164c72e417b027856486ac2dfcf631ecd5",
+    "step_labels": {
+      "null": 5125
+    },
+    "trajectories": 324,
+    "trajectories_available": 324,
+    "trajectory_labels": {
+      "null": 324
+    }
+  },
+  "raw_bytes": 856272
+}

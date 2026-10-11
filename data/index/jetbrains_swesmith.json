@@ -1,0 +1,25 @@
+{
+  "processed": {
+    "authors": {
+      "ai": 1465
+    },
+    "bytes": 1450598,
+    "path": "data/processed/jetbrains_swesmith.parquet",
+    "redactions": {
+      "email": 9,
+      "home_user": 487,
+      "uri_password": 114
+    },
+    "rows": 17510,
+    "sha256": "5bafd4b452e8ef31925f3841c098deef66477afea659dc8f708818cc2ef4836f",
+    "step_labels": {
+      "null": 17510
+    },
+    "trajectories": 1465,
+    "trajectories_available": 1465,
+    "trajectory_labels": {
+      "null": 1465
+    }
+  },
+  "raw_bytes": 25658551
+}

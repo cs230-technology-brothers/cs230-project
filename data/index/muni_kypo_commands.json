@@ -1,0 +1,27 @@
+{
+  "processed": {
+    "authors": {
+      "human": 219
+    },
+    "bytes": 206194,
+    "path": "data/processed/muni_kypo_commands.parquet",
+    "redactions": {
+      "basic_auth": 42,
+      "credential_assignment": 3,
+      "email": 1,
+      "home_user": 3240,
+      "password_flag": 1
+    },
+    "rows": 12895,
+    "sha256": "b864e92619b93143671857865344e9a11af78257799ed37a387433a142de3c69",
+    "step_labels": {
+      "null": 12895
+    },
+    "trajectories": 219,
+    "trajectories_available": 219,
+    "trajectory_labels": {
+      "null": 219
+    }
+  },
+  "raw_bytes": 411710
+}

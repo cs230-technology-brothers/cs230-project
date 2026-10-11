@@ -1,0 +1,30 @@
+{
+  "processed": {
+    "authors": {
+      "ai": 5617
+    },
+    "bytes": 13717786,
+    "path": "data/processed/kwai_klear_swesmith.parquet",
+    "redactions": {
+      "aws_access_key": 1,
+      "bearer_token": 4,
+      "credential_assignment": 397,
+      "email": 855,
+      "home_user": 10605,
+      "jwt": 9,
+      "private_key": 53,
+      "uri_password": 865
+    },
+    "rows": 193819,
+    "sha256": "f55b8a19daf2930706641ea08659f33047b0be532982457563feef81f7e1ede6",
+    "step_labels": {
+      "null": 193819
+    },
+    "trajectories": 5617,
+    "trajectories_available": 5617,
+    "trajectory_labels": {
+      "null": 5617
+    }
+  },
+  "raw_bytes": 135465199
+}
