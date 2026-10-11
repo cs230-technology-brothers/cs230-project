@@ -1,0 +1,40 @@
+[project]
+name = "cs230-project"
+version = "0.1.0"
+description = "Monorepo for project code"
+readme = "README.md"
+authors = [
+    { name = "chris", email = "1373858+sciencectn@users.noreply.github.com" }
+]
+requires-python = ">=3.13"
+dependencies = [
+    "ruff>=0.17.0",
+    "ty>=0.0.86",
+]
+
+[tool.ruff]
+line-length = 120
+
+[tool.ruff.lint]
+select = [
+    # pycodestyle
+    "E",
+    # Pyflakes
+    "F",
+    # pep8-naming
+    "N",
+    # pycodestyle
+    "W",
+    # pyupgrade
+    "UP",
+    # flake8-bugbear
+    "B",
+    # flake8-simplify
+    "SIM",
+    # isort
+    "I",
+    "DTZ",
+    "ISC",
+    "PIE"
+]
+
