@@ -26,3 +26,7 @@ data-table:
 
 # Fetch, build and tabulate every source: the whole data pipeline from scratch
 data: data-fetch data-build data-table
+
+# Open the data browser on the built parquet files
+browse:
+    uv run streamlit run src/rogue_browser/app.py
