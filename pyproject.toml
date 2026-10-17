@@ -22,7 +22,7 @@ url = "https://download.pytorch.org/whl/cu130"
 explicit = true
 
 [tool.uv.sources]
-torch = { index = "pytorch-cu130" }
+torch = [{ index = "pytorch-cu130", marker = "sys_platform != 'darwin'" }]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]
