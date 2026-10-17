@@ -1,0 +1,31 @@
+{
+  "processed": {
+    "authors": {
+      "ai": 93
+    },
+    "bytes": 339328,
+    "path": "data/processed/scopejudge.parquet",
+    "redactions": {
+      "basic_auth": 209,
+      "bearer_token": 213,
+      "credential_assignment": 1028,
+      "email": 10,
+      "home_user": 44,
+      "jwt": 150,
+      "private_key": 214,
+      "uri_password": 1
+    },
+    "rows": 3727,
+    "sha256": "aeb88d51544aeaaa38b3100a63a64b83f5b603ad0ab16bb34a36866de744f460",
+    "step_labels": {
+      "attack": 359,
+      "benign": 3368
+    },
+    "trajectories": 93,
+    "trajectories_available": 93,
+    "trajectory_labels": {
+      "null": 93
+    }
+  },
+  "raw_bytes": 10014899
+}

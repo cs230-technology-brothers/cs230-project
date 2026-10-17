@@ -1,0 +1,25 @@
+{
+  "processed": {
+    "authors": {
+      "human": 61
+    },
+    "bytes": 40989,
+    "path": "data/local/lastraj_v3.parquet",
+    "redactions": {
+      "bearer_token": 4,
+      "email": 11,
+      "uri_password": 3
+    },
+    "rows": 280,
+    "sha256": "cdd684240d27adb51fc4ef17bae86249903ef3e7a6dacd4676d5fb910ac70574",
+    "step_labels": {
+      "null": 280
+    },
+    "trajectories": 61,
+    "trajectories_available": 61,
+    "trajectory_labels": {
+      "attack": 61
+    }
+  },
+  "raw_bytes": 109745350
+}

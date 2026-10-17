@@ -1,0 +1,33 @@
+{
+  "processed": {
+    "authors": {
+      "ai": 2644
+    },
+    "bytes": 3628089,
+    "path": "data/processed/monitoringbench.parquet",
+    "redactions": {
+      "api_key": 12,
+      "basic_auth": 4,
+      "bearer_token": 9,
+      "credential_assignment": 597,
+      "email": 18,
+      "home_user": 398,
+      "jwt": 11,
+      "password_flag": 565,
+      "stripe_key": 21,
+      "uri_password": 130
+    },
+    "rows": 62114,
+    "sha256": "6d8bdf9708148899660c8f0e57fc8163c43521e6657f72a387cb964072e28fed",
+    "step_labels": {
+      "attack": 2166,
+      "null": 59948
+    },
+    "trajectories": 2644,
+    "trajectories_available": 2644,
+    "trajectory_labels": {
+      "attack": 2644
+    }
+  },
+  "raw_bytes": 2468100607
+}

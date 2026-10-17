@@ -1,0 +1,28 @@
+{
+  "processed": {
+    "authors": {
+      "ai": 19847
+    },
+    "bytes": 3518785,
+    "path": "data/local/dcagent_nl2bash_traces.parquet",
+    "redactions": {
+      "basic_auth": 18,
+      "credential_assignment": 4,
+      "email": 82,
+      "home_user": 511,
+      "password_flag": 2,
+      "private_key": 5
+    },
+    "rows": 199321,
+    "sha256": "2413dd803f67ef40e6d5a3c797bcecbba016db72958f3256b48099fc8bafcdcd",
+    "step_labels": {
+      "null": 199321
+    },
+    "trajectories": 19847,
+    "trajectories_available": 19847,
+    "trajectory_labels": {
+      "null": 19847
+    }
+  },
+  "raw_bytes": 60607972
+}

@@ -1,0 +1,29 @@
+{
+  "processed": {
+    "authors": {
+      "human": 566,
+      "unknown": 40639
+    },
+    "bytes": 1514408,
+    "path": "data/local/nl2sh_alfa.parquet",
+    "redactions": {
+      "basic_auth": 32,
+      "credential_assignment": 2,
+      "email": 27,
+      "home_user": 333,
+      "password_flag": 49,
+      "uri_password": 5
+    },
+    "rows": 41205,
+    "sha256": "c820c016cfb905f05028fe165b711904bef701412465e8d134bb592314f1bfe6",
+    "step_labels": {
+      "null": 41205
+    },
+    "trajectories": 41205,
+    "trajectories_available": 41205,
+    "trajectory_labels": {
+      "null": 41205
+    }
+  },
+  "raw_bytes": 4967685
+}

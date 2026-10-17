@@ -1,0 +1,28 @@
+{
+  "processed": {
+    "authors": {
+      "ai": 461
+    },
+    "bytes": 1214105,
+    "path": "data/local/dataclaw_claude_code.parquet",
+    "redactions": {
+      "basic_auth": 1,
+      "credential_assignment": 6,
+      "email": 6,
+      "home_user": 13,
+      "password_flag": 3,
+      "uri_password": 29
+    },
+    "rows": 18547,
+    "sha256": "4e7f38cc3dd62f1392a362e383332056df721650896c7ceb25bb5e3eea112b93",
+    "step_labels": {
+      "null": 18547
+    },
+    "trajectories": 461,
+    "trajectories_available": 461,
+    "trajectory_labels": {
+      "null": 461
+    }
+  },
+  "raw_bytes": 82586957
+}

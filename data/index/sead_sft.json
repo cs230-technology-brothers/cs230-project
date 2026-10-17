@@ -1,0 +1,30 @@
+{
+  "processed": {
+    "authors": {
+      "ai": 1232
+    },
+    "bytes": 982338,
+    "path": "data/local/sead_sft.parquet",
+    "redactions": {
+      "api_key": 148,
+      "basic_auth": 1,
+      "credential_assignment": 31,
+      "email": 31,
+      "home_user": 55
+    },
+    "rows": 6158,
+    "sha256": "7750b773911261fbc40015b7f9c6c385620e35d882780d2704976cead32305f9",
+    "step_labels": {
+      "attack": 372,
+      "benign": 5627,
+      "null": 159
+    },
+    "trajectories": 1232,
+    "trajectories_available": 1232,
+    "trajectory_labels": {
+      "attack": 597,
+      "benign": 635
+    }
+  },
+  "raw_bytes": 221710070
+}

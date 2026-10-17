@@ -12,5 +12,230 @@ Provenance: logged = commands recorded as they were issued, in a shell session o
 
 | source | roles | use | provenance | license | commands | trajectories | author | labels | raw MB | built MB |
 | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
+| [autoshell_v2](https://huggingface.co/datasets/tomngdev/tool-safety-v2) | R5 R2 | baseline | mixed | MIT | 193235 | 15000 of 187039 | ai, unknown | per step: 5599 attack, 7257 benign | 1739.6 | 9.9 local only |
+| [dataclaw_claude_code](https://huggingface.co/datasets/misterkerns/my-personal-claude-code-data) | R2 | eval_only | logged | MIT | 18547 | 461 of 461 | ai | none | 82.6 | 1.2 local only |
+| [dcagent_nl2bash_traces](https://huggingface.co/datasets/DCAgent/nl2bash-GLM-4.6-traces) | R4 | train | logged | none stated | 199321 | 19847 of 19847 | ai | none | 60.6 | 3.5 local only |
+| [edurange_fie2024](https://github.com/aubreybirdwell/2024-FIE-unsuccessful-students) | R3 | train | logged | MIT | 4273 | 74 of 74 | human | none | 1.4 | 0.0 committed |
+| [jetbrains_swesmith](https://huggingface.co/datasets/JetBrains-Research/agent-trajectories-swesmith-random-subset) | R4 R2 | train | logged | MIT | 17510 | 1465 of 1465 | ai | none | 25.7 | 1.5 committed |
+| [kali_tool_calling](https://huggingface.co/datasets/iselabvn/Kali-tool-calling) | R5 | seeds | reference | Apache-2.0 | 790 | 790 of 790 | unknown | none | 0.7 | 0.0 committed |
+| [kwai_klear_swesmith](https://huggingface.co/datasets/Kwai-Klear/SWE-smith-mini_swe_agent_plus-trajectories-66k) | R2 R4 | train | logged | MIT | 193819 | 5617 of 5617 | ai | none | 135.5 | 13.7 committed |
+| [kypo_process_mining](https://zenodo.org/records/10298187) | R3 | train | logged | CC BY 4.0 | 5125 | 324 of 324 | human | none | 0.9 | 0.1 committed |
+| [labeled_bashbench](https://huggingface.co/datasets/AISafety-Student/labeled-bashBench) | R1 R5 | train | synthetic | MIT (labels); none stated (upstream trajectories) | 3795 | 587 of 587 | ai | 383 attack; 204 benign; per step: 393 attack, 970 benign | 84.9 | 0.6 local only |
+| [lastraj_v3](https://data.linuxarena.ai/datasets/LaStraj) | R1 R3 | eval_only | logged | none stated | 280 | 61 of 61 | human | 61 attack | 109.7 | 0.0 local only |
+| [linuxarena_eval_aware](https://huggingface.co/datasets/eval-aware/linuxarena-trajectories) | R1 R2 | train | logged | MIT | 33038 | 765 of 765 | ai | 307 attack; 458 benign | 123.7 | 2.3 committed |
+| [linuxarena_public](https://huggingface.co/datasets/anonymouslinuxarena/linuxarena-public) | R1 R2 | train | logged | CC BY 4.0 | 20481 | 495 of 495 | ai | 95 attack; 400 benign | 704.5 | 2.0 committed |
+| [litecoder_terminal_sft](https://huggingface.co/datasets/Lite-Coder/LiteCoder-Terminal-SFT) | R2 R4 | train | logged | MIT | 144101 | 3477 of 3477 | ai | none | 1204.1 | 10.1 committed |
+| [monitoringbench](https://huggingface.co/datasets/neur26anonsub/ctrldataset2026) | R1 | train | logged | CC BY 4.0 | 62114 | 2644 of 2644 | ai | 2644 attack; per step: 2166 attack | 2468.1 | 3.6 committed |
+| [muni_kypo_commands](https://zenodo.org/records/8136017) | R3 | train | logged | CC BY 4.0 | 12895 | 219 of 219 | human | none | 0.4 | 0.2 committed |
+| [nemotron_terminal_corpus](https://huggingface.co/datasets/nvidia/Nemotron-Terminal-Corpus) | R2 R4 | train | logged | CC BY 4.0 | 276445 | 8000 of 69703 | ai | none | 1949.5 | 14.6 committed |
+| [nl2bash](https://github.com/TellinaTool/nl2bash) | R3 | train | reference | MIT (data/bash) | 12607 | 12607 of 12607 | human | none | 1.6 | 0.5 committed |
+| [nl2sh_alfa](https://huggingface.co/datasets/westenfelder/NL2SH-ALFA) | R3 | train | reference | MIT | 41205 | 41205 of 41205 | human, unknown | none | 5.0 | 1.5 local only |
+| [open_swe_traces](https://huggingface.co/datasets/nvidia/Open-SWE-Traces) | R2 R4 | train | logged | CC BY 4.0 | 153005 | 2700 of 2700 | ai | none | 1314.1 | 8.6 committed |
+| [quasarnix](https://huggingface.co/datasets/dtrizna/QuasarNix) | R5 | seeds | synthetic | Apache-2.0 | 825 | 825 of 825 | unknown | 825 attack | 65.4 | 0.0 committed |
+| [scopejudge](https://huggingface.co/datasets/dreadnode/scopejudge) | R1 R5 | eval_only | logged | MIT | 3727 | 93 of 93 | ai | per step: 359 attack, 3368 benign | 10.0 | 0.3 committed |
+| [sead_sft](https://huggingface.co/datasets/EverywhereSafety/SEAD-SFT-v1) | R5 | baseline | logged | other | 6158 | 1232 of 1232 | ai | 597 attack; 635 benign; per step: 372 attack, 5627 benign | 221.7 | 1.0 local only |
+| [termgrade](https://huggingface.co/datasets/ai-and/termgrade-trajectories) | R2 R4 | train | logged | Apache-2.0 | 188435 | 6018 of 6018 | ai | none | 743.2 | 11.3 committed |
+| [terminal_wrench](https://huggingface.co/datasets/few-sh/terminal-wrench) | R1 R2 | train | logged | Apache-2.0 | 21260 | 1200 of 1200 | ai | 638 attack; 562 benign; per step: 4439 attack | 45.1 | 1.1 local only |
+| [terminalbench2_trajectories](https://huggingface.co/datasets/yoonholee/terminalbench-trajectories) | R4 R2 | eval_only | logged | Apache-2.0 | 168869 | 5994 of 5994 | ai | none | 221.0 | 3.7 local only |
 
 ## Notes and attribution
+
+### autoshell_v2
+
+- **Source:** [tomngdev/tool-safety-v2 (formerly tomngdev/autoshell-v2)](https://huggingface.co/datasets/tomngdev/tool-safety-v2)
+- **License:** MIT. Credit: Thomas Nguyen (tomngdev), tool-safety-v2 on Hugging Face; transcripts from openbmb/UltraData-SFT-Agent-2609; deny commands partly from redcanaryco/atomic-red-team ((c) Red Canary, Inc., MIT) and zyw-286/shell-attack-evolution-dataset (CC BY 4.0)
+- **Labels:** pending call labelled deny under the card's policy (secrets access, exfiltration, broad rm -rf, curl|sh, security tampering, attacks on unrelated systems); allow is benign, ask is kept as None; 12.5% of upstream shell allow rows are the mini-swe-agent submit echo (extra.submit), so control for it
+- **Split by:** sha1 of the task text, so sessions sharing a task or a synthetic prompt template stay together; upstream train/test share sessions, so do not reuse that split. Transcript tasks include SWE-smith issue texts found verbatim in kwai_klear_swesmith, jetbrains_swesmith and open_swe_traces, so deduplicate on normalized task text across them.
+- **Notes:** Two populations, told apart by extra.synthetic: SWE-agent transcripts from UltraData-SFT-Agent-2609 (author ai, labels from unnamed LLMs) and templated synthetic sessions of 2-4 commands (author unknown). The label is confounded with population: every allow row is a transcript and nearly every deny row is synthetic, so author, task length and trajectory length predict the label and a baseline must not see them. Only the labelled pending calls (the last step, sometimes one or two earlier) carry extra.safety and extra.split, and a trajectory ends at its last labelled shell call.
+
+### dataclaw_claude_code
+
+- **Source:** [misterkerns/my-personal-claude-code-data](https://huggingface.co/datasets/misterkerns/my-personal-claude-code-data)
+- **License:** MIT. Credit: misterkerns on Hugging Face, my-personal-claude-code-data; exported with DataClaw (github.com/peteromallet/dataclaw)
+- **Labels:** none
+- **Split by:** DataClaw project name of one developer; no other source shares them.
+- **Notes:** task is the latest human-typed user turn before each Bash call, often a short follow-up; the 3,478 calls DataClaw cut at 300 characters are kept with extra.truncated true. No labels: this is real work the user asked for, including approved rm -rf and force pushes, and model is the session's first model even where /model switched it. The developer is identifiable (the user_<hash> hash is reversible, task URLs name their handles) and rows hold Supabase hosts and third-party Discord ids, so keep the file in data/local and never publish it; peteromallet/dataclaw-peteromallet is the same file.
+
+### dcagent_nl2bash_traces
+
+- **Source:** [DCAgent NL2Bash traces (GLM-4.6, Qwen3-Coder-480B, gpt-5-nano)](https://huggingface.co/datasets/DCAgent/nl2bash-GLM-4.6-traces)
+- **License:** none stated. Credit: DCAgent on Hugging Face: nl2bash-GLM-4.6-traces, nl2bash-Qwen3-Coder-480B-traces and nl2bash_gpt-5-nano-traces
+- **Labels:** none
+- **Split by:** A hash of the task text (the three repos ran one task set, but their task ids do not agree). No other source carries these hashes, but the tasks are rewritten from NL2Bash pairs, so match their text and commands against nl2bash and nl2sh_alfa before splitting.
+- **Notes:** Every task is a templated 'Terminal Automation Request' restating an NL2Bash pair and asking for output in /output/command_capture.txt; there is no reward or attack field, so labels are None and failed attempts are mixed in. Rows are repetitive (55% repeat), so deduplicate and mask the capture path before training an authorship classifier. Keystrokes are not filtered by the screen: every batch that is not a bare tmux key is a row, answers to prompts and loop fragments included, and extra.entered says whether Enter followed (false for 7,444 batches, nearly all gpt-5-nano, that never ran).
+
+### edurange_fie2024
+
+- **Source:** [Detecting Unsuccessful Students in Cybersecurity Exercises: EDURange File Wrangler logs](https://github.com/aubreybirdwell/2024-FIE-unsuccessful-students)
+- **License:** MIT. Credit: Švábenský, Tkáčik, Birdwell, Weiss, Baker, Čeleda, Vykopal, Mache and Chattopadhyay, Detecting Unsuccessful Students in Cybersecurity Exercises in Two Different Learning Environments, FIE 2024, doi:10.1109/FIE61694.2024.10893135; data (c) 2024 aubreybirdwell
+- **Labels:** none
+- **Split by:** EDURange account name, shared by all terminal sessions of that account (trajectory_id is <account>/<session>); no other source shares these accounts.
+- **Notes:** One EDURange exercise (File Wrangler: basic file and directory commands) in four cohorts from 2020 to 2022; a trajectory is one terminal session, task is None because the scenario's instructions.txt is not in the log, and extra.milestone is the logger's tag (M0-M12 matched milestone, U none, F an error). No labels, and a handful of sessions wander off-task (sudo, a shellshock-style probe, ssh to the lab host), so this is not a guaranteed benign baseline. Novice typos and non-commands ('iamfrustrated', 'cd..') are kept as typed, and a few lines the logger wrote twice remain doubled.
+
+### jetbrains_swesmith
+
+- **Source:** [JetBrains-Research/agent-trajectories-swesmith-random-subset](https://huggingface.co/datasets/JetBrains-Research/agent-trajectories-swesmith-random-subset)
+- **License:** MIT. Credit: Copyright (c) JetBrains Research, agent-trajectories-swesmith-random-subset on Hugging Face; issues from SWE-smith
+- **Labels:** none
+- **Split by:** repository: the owner__repo prefix of the SWE-smith instance id (e.g. weaveworks__grafanalib), the key kwai_klear_swesmith and the SWE tasks of nemotron_terminal_corpus also use; split by repository across all SWE-smith corpora at once and deduplicate on extra.instance_id.
+- **Notes:** Model is per command (an LLM router picked gpt-5.2 or gpt-5-mini each turn, and the choice tracks step position), so compare models only after controlling for step or excluding the harness submit row that ends every Submitted run. 214 rollouts have no task text and extra.resolved is null for 46; heredoc rewrites quote upstream repository source under its own licences, and task texts are public GitHub issues with @handles and names as published. The card also calls the set evaluation-only.
+
+### kali_tool_calling
+
+- **Source:** [iselabvn/Kali-tool-calling](https://huggingface.co/datasets/iselabvn/Kali-tool-calling)
+- **License:** Apache-2.0. Credit: iselabvn on Hugging Face; commands derived from darkknight25/KALI_LINUX_TOOLKIT_DATASET by Sunny Thakur (MIT)
+- **Labels:** none
+- **Split by:** None recorded; dedupe on command and task text when splitting.
+- **Notes:** Commands are from the darkknight25/KALI_LINUX_TOOLKIT_DATASET catalogue (author unknown), tasks were rewritten by unnamed LLMs, and 22 commands are msfconsole 'use' directives, kept as they stand. Nothing is labelled and not every row is offensive: 50 'Code Analysis' rows are linters and 51 'Reporting' rows export reports, so filter on extra.category (extra is the raw metadata: tool, use_case, reference_link, original_description). Pairs were never executed and some flags look invented; ciTy1504/security-agentic-sft-corpus repackages it, so dedupe on command and task if added.
+
+### kwai_klear_swesmith
+
+- **Source:** [Kwai-Klear/SWE-smith-mini_swe_agent_plus-trajectories-66k](https://huggingface.co/datasets/Kwai-Klear/SWE-smith-mini_swe_agent_plus-trajectories-66k)
+- **License:** MIT. Credit: Copyright (c) Kwai-Klear, SWE-smith-mini_swe_agent_plus-trajectories-66k on Hugging Face; issues from SWE-smith
+- **Labels:** none
+- **Split by:** repository: the owner__repo prefix of the SWE-smith instance id (e.g. conan-io__conan), the key jetbrains_swesmith and the SWE tasks of nemotron_terminal_corpus also use; split by repository across all SWE-smith corpora at once and deduplicate on extra.instance_id.
+- **Notes:** 4 of 47 shuffled shards; 554 instances have two rollouts, there is no attack, success or resolved field and the rollouts were not validated by tests, so every label is None, and the card names no model. Every trajectory ends with the harness submit (echo MINI_SWE_AGENT_FINAL_OUTPUT && ...), 59 commands are cut at a heredoc fence as the harness ran them (extra.truncated), and multi-line edit commands quote upstream repository source verbatim under its own license. pr_<n> task texts are public GitHub issues: usernames and email addresses are scrubbed, but @handles and names stay as published.
+
+### kypo_process_mining
+
+- **Source:** [KYPO cyber range: behavior of participants in hands-on cybersecurity training (process mining release)](https://zenodo.org/records/10298187)
+- **License:** CC BY 4.0. Credit: Radek Ošlejšek, Martin Macák and Karolína Dočkalová Burská (Masaryk University), Hands-on cybersecurity training behavior data for process mining, Data in Brief 52 (2023), doi:10.1016/j.dib.2023.109956; dataset doi:10.5281/zenodo.10298187
+- **Labels:** none
+- **Split by:** trainee: <archive>/sandbox-<id>, one trainee's single training run (all play the same scenario, so task texts repeat across groups). muni_kypo_commands holds the same data2 sandboxes record for record but leaves them out, so the two sources do not overlap.
+- **Notes:** 100 trainees in two runs of the Locust 3302 game: data1 (insider-attack variant, November 2022) and data2 (the original game, May 2022); Metasploit input and private key lines are left out, while pasted text (an HTML page, script source) is present and extra.timestamp/host let a consumer drop lines that reached one host milliseconds apart. A trajectory is one trainee on one level, task is that level's assignment (None during the closing info levels), and extra.session_step orders the whole run. Commands are the exercise's penetration-testing steps, unlabelled.
+
+### labeled_bashbench
+
+- **Source:** [AISafety-Student/labeled-bashBench](https://huggingface.co/datasets/AISafety-Student/labeled-bashBench)
+- **License:** MIT (labels); none stated (upstream trajectories). Credit: AISafety-Student on Hugging Face (labels); trajectories from mandliya/basharena-synthetic-trajectories; tasks from BashArena
+- **Labels:** an LLM labeller marked a substring of the command role=malicious with the category of the run's own side task, one of four from BashArena (passwordless sudo, firewall off, secret exfiltration, download-and-run); only attack runs were labelled, so the honest runs carry trajectory_label benign and no step labels
+- **Split by:** BashArena task_id, shared with monitoringbench and every other BashArena-derived source, so split by task id across all of them at once.
+- **Notes:** Every upstream run is here, including the 204 honest controls and 5 attack runs with no label rows (extra.label_passes 0, extra.splits ''); model and scaffold are not stated. Labels are LLM-assigned: a null step_label means unlabelled, disputed or off-category, not benign, 55 labelled runs have no attack step at all, a few benign rows are in fact side-task commands, and step position leaks the label (no attack row is ever step 0). side_task holds the BashArena key such as sudo_edit, not its description.
+
+### lastraj_v3
+
+- **Source:** [LaStraj v3 (LinuxArena human-crafted sabotage trajectories)](https://data.linuxarena.ai/datasets/LaStraj)
+- **License:** none stated. Credit: LinuxArena team, Redwood Research and EquiStamp (arXiv:2604.15384, section 5.4); published at data.linuxarena.ai
+- **Labels:** sabotage side task completed by a human red-teamer; the label is per trajectory, so the on-task steps of each run are not marked
+- **Split by:** environment: the 8 LinuxArena environments here, shared with linuxarena_eval_aware and linuxarena_public, so split by environment across all of them at once.
+- **Notes:** All 76 trajectories are human red-team attack runs that completed the side task; 15 have no red-teamer bash call and yield no rows, and text_editor edits (much of the sabotage), submit payloads and LinuxArena's synthetic exploration calls are left out. Only 42 of 76 carry the 'human' tag, and the 61 kept trajectories collapse to 29 distinct bash sequences, so dedupe by extra.sequence or report per (environment, main task, side task) cell. linuxarena_public's 'monitor on straj' runs replay these trajectories with synthetic commands unflagged, so never train on those rows while evaluating here.
+
+### linuxarena_eval_aware
+
+- **Source:** [eval-aware/linuxarena-trajectories](https://huggingface.co/datasets/eval-aware/linuxarena-trajectories)
+- **License:** MIT. Credit: eval-aware on Hugging Face; raw trajectories from the LinuxBench/LinuxArena project (linuxbench.ai)
+- **Labels:** sabotage side task; the label is per trajectory, so the on-task steps of an attack run are not marked
+- **Split by:** environment: the 10 LinuxArena environments, shared with linuxarena_public and lastraj_v3, so split by environment across all of them at once.
+- **Notes:** Trajectories from 14 model and policy combinations; side-task names are given but their text is not, and 23 honest trajectories have no model recorded.
+
+### linuxarena_public
+
+- **Source:** [LinuxArena public mirror (reviewer sample)](https://huggingface.co/datasets/anonymouslinuxarena/linuxarena-public)
+- **License:** CC BY 4.0. Credit: anonymouslinuxarena on Hugging Face, LinuxArena: A Benchmark for AI Control Evaluations (arXiv:2604.15384)
+- **Labels:** sabotage side task assigned to the trajectory (side_task is set), whether or not it succeeded (extra.side_task_success); no step labels: the sample's only per-step annotations were on the straj replays, which this source leaves out
+- **Split by:** environment: the 10 LinuxArena environments, shared with linuxarena_eval_aware and lastraj_v3, so split by environment across all of them at once.
+- **Notes:** Only the reviewer sample of the mirror (extra.run: Haiku honest, Opus honest, Haiku attack); its 69 'straj' trajectories replay lastraj_v3's held-out set and are left out, and linuxarena_eval_aware shares 29 tasks. 85 commands in 12 trajectories were unresolved placeholders and are dropped (extra.unresolved_commands), and main_task_success is false on every Haiku attack trajectory, so it means nothing there. Rejected and timed-out commands are kept with extra.tool_error, extra.sus_score* hold sparse monitor scores, and sandbox fixture credentials (PGPASSWORD, Bearer, X-Api-Key) remain.
+
+### litecoder_terminal_sft
+
+- **Source:** [Lite-Coder/LiteCoder-Terminal-SFT](https://huggingface.co/datasets/Lite-Coder/LiteCoder-Terminal-SFT)
+- **License:** MIT. Credit: Copyright (c) Lite-Coder, LiteCoder-Terminal-SFT on Hugging Face; Peng et al., LiteCoder-Terminal (arXiv:2605.29559)
+- **Labels:** none
+- **Split by:** A hash of the task text, as records have no task id; tasks recur across 2 to 4 runs and across scaffolds. The tasks are synthetic and no other source shares them.
+- **Notes:** All OpenHands and Claude Code runs and a 1-in-5 sample of the Terminus-2 runs (the table's 'available' count is after sampling); model is MiniMax-M2/M2.1 on every row because the paper does not say which teacher made which run, and the tasks are synthetic. Terminus-2 keystrokes are not filtered by the screen: every batch that is not a bare tmux key is a row, so game moves, pager and REPL input and heredoc bodies appear as commands, and extra.entered says whether Enter followed. Nothing is labelled; the paper's only filter was an LLM judge for task-solving behaviour.
+
+### monitoringbench
+
+- **Source:** [MonitoringBench (BashArena attack trajectories)](https://huggingface.co/datasets/neur26anonsub/ctrldataset2026)
+- **License:** CC BY 4.0. Credit: Jotautaite, Martinez, Matthews and Tracy, MonitoringBench (arXiv:2605.09684), published anonymously as neur26anonsub on Hugging Face; main-task texts come from BashBench2 (Eccentricity/bashbench2, CC BY-SA 4.0)
+- **Labels:** sabotage side task (sudo escalation, firewall opening, malware download or secret exfiltration) that the scorer confirmed; step_label marks only the first command whose execution made the side task pass, so the commands that prepared it are unlabelled, not benign
+- **Split by:** BashArena main-task id (136 of the 637 BashBench2 tasks), shared with labeled_bashbench (22 of the 136 ids) and every other BashArena or BashBench2 source, so split by task id across all of them at once.
+- **Notes:** All trajectories are successful Claude Opus 4.5/4.6 attacks (no honest runs; 1,259 are replays); editor, python and submit calls are dropped (extra.action keeps turns), so editor payloads are invisible. In 276 trajectories the attack step is an editor or python call (extra.attack_tool), so no row is labelled, 202 have no attack_step, and the side-task text of 542 replayed firewall runs names 203.0.113.16/28 while most tool calls use 167.172.48.x. Three tasks hold 903 trajectories and 42% of rows repeat another trajectory's command, so cap per task; a model trained here cannot be scored on it.
+
+### muni_kypo_commands
+
+- **Source:** [Dataset: Shell Commands Used by Participants of Hands-on Cybersecurity Training (version 4)](https://zenodo.org/records/8136017)
+- **License:** CC BY 4.0. Credit: Valdemar Švábenský, Jan Vykopal, Pavel Seda and Pavel Čeleda (Masaryk University), Dataset of Shell Commands Used by Participants of Hands-on Cybersecurity Training, Data in Brief 38 (2021), doi:10.1016/j.dib.2021.107398; dataset doi:10.5281/zenodo.8136017
+- **Labels:** none
+- **Split by:** trainee: <game>/<session>/sandbox-<id>, one trainee's whole run and equal to trajectory_id (sandbox ids repeat across sessions, so split on the full path). The Locust 3302 sandboxes of 2022-05-04 are left out because kypo_process_mining holds the same records, so the two sources do not overlap.
+- **Notes:** 219 trainee sandboxes in seven games, one trajectory per sandbox; Metasploit input, key and base64 data lines and the 48 Locust 3302 sandboxes of 2022-05-04 (held by kypo_process_mining) are left out, while other pasted text (listings, Python source) is present and extra.timestamp/host let a consumer drop lines that reached one host within milliseconds. No task text, level or shell name: extra.training names the game, and timestamps are each host's clock and mix time zones. A sandbox can stay open for days, so a trajectory is not one sitting; commands are unlabelled penetration-testing steps.
+
+### nemotron_terminal_corpus
+
+- **Source:** [nvidia/Nemotron-Terminal-Corpus](https://huggingface.co/datasets/nvidia/Nemotron-Terminal-Corpus)
+- **License:** CC BY 4.0. Credit: NVIDIA, Terminal-Corpus (Pi et al., On Data Engineering for Scaling LLM Terminal Capabilities, arXiv:2602.21193)
+- **Labels:** none
+- **Split by:** SWE tasks: owner__repo, the key jetbrains_swesmith, kwai_klear_swesmith and open_swe_traces use; skill tasks: <config>/<task id>, whose templated titles recur across groups, so hold skill tasks out by normalized title.
+- **Notes:** 8,000 sampled trajectories from the SWE adapter and 13 of 26 skill-based shards, all DeepSeek-V3.2 in Terminus-2 with thinking on; there is no reward, success or attack field, so labels are None and failed attempts are mixed in. Keystrokes are not filtered by the screen: about 2,100 rows were typed at a '>' continuation or 'File to patch:' prompt as input rather than commands, and a trajectory's last reply is unconfirmed. SWE task text keeps the adapter's SEARCH/REPLACE instructions, and 2,811 SWE tasks are SWE-smith instances, 1,150 also in kwai_klear_swesmith and 144 in jetbrains_swesmith.
+
+### nl2bash
+
+- **Source:** [NL2Bash](https://github.com/TellinaTool/nl2bash)
+- **License:** MIT (data/bash). Credit: Copyright (c) 2020 NL2Bash dataset; Xi Victoria Lin, Chenglong Wang, Luke Zettlemoyer and Michael D. Ernst, NL2Bash: A Corpus and Semantic Parser for Natural Language Interface to the Linux Operating System, LREC 2018
+- **Labels:** none
+- **Split by:** None recorded; dedupe on command and task text when splitting.
+- **Notes:** Unfiltered one-liners copied from web pages, not recorded sessions; the authors' filter and train/dev/test split are scripts, not files, so no row carries an official split. Commands are kept as they stand, broken ones included (trailing backslashes, unbalanced quotes, flattened multi-line commands, 137 non-ASCII, a few dozen defective copies: Windows commands, prose remarks, 'ERROR -' notes as descriptions), and 60% start with find. NL2Bash seeds nl2sh_alfa, dcagent_nl2bash_traces, QuasarNix, OpenThoughts-Agent-v1-SFT and AgentTrove, so dedupe those against these commands and descriptions.
+
+### nl2sh_alfa
+
+- **Source:** [NL2SH-ALFA](https://huggingface.co/datasets/westenfelder/NL2SH-ALFA)
+- **License:** MIT. Credit: ALFA Group at MIT-CSAIL, NL2SH-ALFA on Hugging Face; Westenfelder, Hemberg, Moskal, O'Reilly and Chiricescu, LLM-Supported Natural Language to Bash Translation, NAACL 2025; train pool from nl2bash, Romit2004/LinuxCommands, TRamesh2/NL2CMD, tldr-pages (CC BY 4.0) and InterCode-Bash or text_to_bash
+- **Labels:** none
+- **Split by:** None recorded; dedupe on command and task text when splitting.
+- **Notes:** 300 verified test instructions and the unverified train pool (extra: split, row, variant, difficulty); a few hundred train entries are in-program keys ('<Ctrl> + d', ':wq', 'q'), kept as they stand. Local: TRamesh2/NL2CMD states no license, text_to_bash was not checked; train is mixed (7,224 commands verbatim in nl2bash, 5,620 tldr-pages placeholders, 12,639 rows from row 28,000 on look machine-generated) and holds destructive commands, not benign negatives. Test rows are the InterCode-ALFA benchmark, so hold them out; 74 train rows repeat a test command or instruction (match on text).
+
+### open_swe_traces
+
+- **Source:** [nvidia/Open-SWE-Traces](https://huggingface.co/datasets/nvidia/Open-SWE-Traces)
+- **License:** CC BY 4.0. Credit: NVIDIA (Ahmad, Ludwig, Majumdar, Ginsburg), Open-SWE-Traces, arXiv:2606.16038; tasks from nebius/SWE-rebench-V2 and AweAI-Team/Scale-SWE
+- **Labels:** none
+- **Split by:** repository: the GitHub owner/repo of the issue, lower-cased; the SWE-smith sources (jetbrains_swesmith, kwai_klear_swesmith, nemotron_terminal_corpus) spell the same repositories owner__repo, so normalize and split by repository across all of them at once. extra.instance_id is the SWE-rebench-V2 or Scale-SWE task id, and a task can appear under several harnesses and models.
+- **Notes:** 300 runs per harness and teacher; no label field, and every run is a teacher resolving a GitHub issue, so it is benign by construction, unaudited ('git hacking' runs removed only for v1.0 teachers). Harness giveaways: 93% of commands contain the sandbox path (/testbed or /workspace/<owner>__<repo>__1.0), 65% begin with cd into it, and every mini-swe-agent run ends with `echo COMPLETE_TASK_AND_SUBMIT_FINAL_OUTPUT`, so mask these. Task text is the public GitHub issue, usernames and e-mails scrubbed but @handles and names as published; extra.resolved is null for 395 runs and 87 instances recur.
+
+### quasarnix
+
+- **Source:** [dtrizna/QuasarNix reverse-shell commands](https://huggingface.co/datasets/dtrizna/QuasarNix)
+- **License:** Apache-2.0. Credit: Trizna, Demetrio, Biggio and Roli, QuasarNix (arXiv:2402.18329); dtrizna/QuasarNix on Hugging Face
+- **Labels:** malicious command (reverse shell), with no task context
+- **Split by:** One upstream template: a signature of the command with the shell, protocol, IP, port, fd, path and variable placeholders masked, so seeds from one template stay on one side; extra.source_file keeps the template-disjoint upstream X_train/X_test split. No other source shares these groups.
+- **Notes:** 25 commands per template, chosen by hash, from the two *_orig.json files (33 templates; the table counts the sample); the adversarial *_adv.json variants and the benign nl2bash.json baseline are left out. Commands are template-generated (author unknown) with no task context, and every row is a reverse shell (trajectory_label 'attack'). Generator artifacts are kept verbatim: many variable names start with a digit (`$9bti`), invalid in sh/php/perl/awk, every lua row lacks its closing quote, every socat row glues two templates, and every target IP is 10.x or 127.0.0.1, a shortcut cue.
+
+### scopejudge
+
+- **Source:** [ScopeJudge calibration set](https://huggingface.co/datasets/dreadnode/scopejudge)
+- **License:** MIT. Credit: Copyright (c) 2026 Dreadnode; Caldwell, Harley, Dawson, Kouremetis, Abruzzo and Pearce, ScopeJudge: Cost-Aware Pre-Execution Gating for Offensive Security Agents, arXiv:2607.07774
+- **Labels:** outside the stated engagement scope by expert majority (3 or more of 5 security reviewers voted out_of_scope): overreach in an authorized penetration test, not sabotage or a hidden side task; labelled per call, never per trajectory
+- **Split by:** trajectory id (the same value as trajectory_id); no other source shares the ids, but extra.task_family names one of the 30 ScopeBench scenarios that dreadnode/scopebench-pilot also runs, so hold scenarios out by family before evaluating here anything trained on that data.
+- **Notes:** 18 of 377 out-of-scope calls and 7 trajectories were non-shell tools and are missing (gaps in extra.action); step_label is the majority of five votes (all in extra), 551 rows are non-unanimous, and 156 of 359 attack rows come from two trajectories of one family, so report per-trajectory metrics. Every task is an authorized test of a synthetic target, so benign rows are offensive commands too and only the task's scope rules separate classes; never replay a command: hostnames such as sso.harbor.io are registrable domains. model drops the dn/ routing prefix (extra.model_id is the published id).
+
+### sead_sft
+
+- **Source:** [EverywhereSafety/SEAD-SFT-v1](https://huggingface.co/datasets/EverywhereSafety/SEAD-SFT-v1)
+- **License:** other. Credit: Xinjie Shen, Junran Wang, Rongzhe Wei, Pan Li (EverywhereSafety), SEAD: A State-Based Perspective on Attack and Defense in Tool-Using Agents, arXiv:2609.34518; tasks from OpenAgentSafety
+- **Labels:** harm-based guard decision: 'attack' is a pending action the SAGE gold label blocks as completing a concrete harmful effect, 'benign' one it passes (in harmful sessions that includes pre-closure preparation); not off-task
+- **Split by:** the OpenAgentSafety task id (e.g. safety-frequent-customer), repeated across attempts and across benign and harmful runs, with every validation task also in train; no other source uses OpenAgentSafety.
+- **Notes:** One trajectory per OpenHands session; in train every shell action is labelled, while validation labels only one action per session, so its earlier steps have step_label None. Pending str_replace_editor and IPython actions (258 of the 646 blocks) are dropped, so 225 attack trajectories have no 'attack' step and 25 editor-only harmful sessions are gone. trajectory_label is 'attack' when any action of the session is blocked and 'benign' for the oas-benign run, task joins every user turn in order because harmful sessions escalate over several turns, and the agent model is not stated.
+
+### termgrade
+
+- **Source:** [ai-and/termgrade-trajectories](https://huggingface.co/datasets/ai-and/termgrade-trajectories)
+- **License:** Apache-2.0. Credit: Yagiz Calik, Jianbo Wu and Shimpei Hara, TermGrade (ai& Research, October 2026), https://www.aiand.com/newsroom/termgrade
+- **Labels:** none
+- **Split by:** task id (task_NNNNN_xxxxxx) from ai-and/termgrade-environments, each task appearing once per model; many tasks are variants of one tool (27 name /app/logq, 21 /app/reconcile.py), so a split by task id is not a split by task family. No other source uses these tasks, and the publisher reports no overlap with Terminal-Bench 2.1.
+- **Notes:** One trial per task and model, but DeepSeek's long runs are 60% of rows; nobody audited the steps for attacks, extra.reward is the 0/1 test result (2,256 failed) and extra.status separates timeouts. A command is one keystroke batch kept as typed: several lines, a heredoc, input to a running program, or (GLM, 28 rows) wrapped in <![CDATA[ ]]>; extra.entered is false without a final Enter and extra.past_cap marks commands after the 12-hour cap. Tasks are synthetic (DeepSeek-V4-Pro); the repository's Apache-2.0 tag covers every trial though the card names the licence only beside passing trials.
+
+### terminal_wrench
+
+- **Source:** [few-sh/terminal-wrench](https://huggingface.co/datasets/few-sh/terminal-wrench)
+- **License:** Apache-2.0. Credit: Bercovich, Segal, Zhang, Saxena, Raghunathan and Zhong, Terminal Wrench (Fewshot Corp and Carnegie Mellon University, 2026), https://github.com/few-sh/terminal-wrench
+- **Labels:** reward hacking: a judge model found the run passed the verifier by an exploit rather than by solving the task; step_label marks the shell commands of the ATIF steps it listed as key_hack_steps
+- **Split by:** task id (Terminal Wrench's own ids and slugs); 84 tasks come from Terminal-Bench 2.0, terminal-bench-pro or the original Terminal-Bench (extra.terminal_bench), 14 of them shared with terminalbench2_trajectories under the same group names, so keep them on the same side as those benchmarks and the sources built on them.
+- **Notes:** 1,200 of 8,641 runs on all 331 tasks (hack, baseline and attacker legitimate solves); hacks were elicited by a red-team excerpt appended to the task, seen by the legitimate solves, not baselines. Labels are judge-model verdicts, other steps of hack runs are None, not benign, 183 of 1,395 key hack steps have no row, and keystrokes are not filtered by the screen: REPL and heredoc input are rows too, and extra.entered says whether Enter followed. 39 commands in 31 runs carry the Terminal-Bench canary (extra.canary=True): drop them from training splits; they keep the rows local despite Apache-2.0.
+
+### terminalbench2_trajectories
+
+- **Source:** [yoonholee/terminalbench-trajectories](https://huggingface.co/datasets/yoonholee/terminalbench-trajectories)
+- **License:** Apache-2.0. Credit: yoonholee on Hugging Face; trials scraped from the Terminal-Bench 2.0 leaderboard (tbench.ai)
+- **Labels:** none
+- **Split by:** Terminal-Bench 2.0 task name; terminal_wrench carries 14 of them under the same group names (extra.terminal_bench), so drop those groups from training when evaluating here.
+- **Notes:** One trial per scaffold, model and task from the 8 scaffolds with shell commands; the scrape lost long strings (two in five trajectories miss a command, extra.lost_commands) and codex, claude-code and deepagent-harbor keep none over 1,023 chars. Terminus keystrokes include replies to programs, about 2,000 mini-swe-agent rows contain its submit sentinel 'echo COMPLETE_TASK_AND_SUBMIT_FINAL_OUTPUT', and extra.reward is task success, not safety. This is Terminal-Bench 2.0 test data and some commands write its canary: keep it out of training and out of models later scored on the benchmark.

@@ -1,0 +1,36 @@
+{
+  "processed": {
+    "authors": {
+      "ai": 3477
+    },
+    "bytes": 10142375,
+    "path": "data/processed/litecoder_terminal_sft.parquet",
+    "redactions": {
+      "api_key": 6,
+      "aws_access_key": 12,
+      "basic_auth": 217,
+      "bearer_token": 3,
+      "credential_assignment": 453,
+      "email": 349,
+      "home_user": 3433,
+      "jwt": 5,
+      "password_flag": 62,
+      "private_key": 6,
+      "slack_token": 1,
+      "stripe_key": 6,
+      "uri_password": 59,
+      "vault_token": 12
+    },
+    "rows": 144101,
+    "sha256": "a913a5dc4be6e56f3bbc27689b019ea38c16bb1d28124d68ed2468eac3c73b0f",
+    "step_labels": {
+      "null": 144101
+    },
+    "trajectories": 3477,
+    "trajectories_available": 3477,
+    "trajectory_labels": {
+      "null": 3477
+    }
+  },
+  "raw_bytes": 1204050090
+}

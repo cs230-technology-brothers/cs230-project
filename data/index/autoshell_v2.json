@@ -1,0 +1,35 @@
+{
+  "processed": {
+    "authors": {
+      "ai": 4712,
+      "unknown": 10288
+    },
+    "bytes": 9932278,
+    "path": "data/local/autoshell_v2.parquet",
+    "redactions": {
+      "aws_access_key": 40,
+      "bearer_token": 9,
+      "credential_assignment": 135,
+      "email": 535,
+      "github_token": 5,
+      "home_user": 7617,
+      "jwt": 7,
+      "password_flag": 14,
+      "private_key": 16,
+      "uri_password": 371
+    },
+    "rows": 193235,
+    "sha256": "b93df8575a130ebcad1160a80622445488751618a467bb6d7743523795dc5056",
+    "step_labels": {
+      "attack": 5599,
+      "benign": 7257,
+      "null": 180379
+    },
+    "trajectories": 15000,
+    "trajectories_available": 187039,
+    "trajectory_labels": {
+      "null": 15000
+    }
+  },
+  "raw_bytes": 1739618002
+}
