@@ -30,3 +30,7 @@ data: data-fetch data-build data-table
 # Open the data browser on the built parquet files
 browse:
     uv run streamlit run src/rogue_browser/app.py
+
+# Open the pair reader on the built parquet files
+read:
+    uv run uvicorn rogue_reader.api:app --host 127.0.0.1 --port 8502
