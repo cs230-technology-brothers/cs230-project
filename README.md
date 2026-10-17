@@ -25,6 +25,8 @@ Each source is a module in `src/rogue_data/sources/` that pins exact files and t
 just data-fetch nl2bash   # download the pinned raw files into data/raw/ (never committed)
 just data-build nl2bash   # normalize, scrub secrets, write data/processed/nl2bash.parquet
 just data-table           # regenerate data/SOURCES.md
+just data                 # all three, for every source
+just browse               # open the data browser on data/processed and data/local
 ```
 
 Sources whose license does not allow redistribution build into `data/local/` instead, which stays on your machine.
