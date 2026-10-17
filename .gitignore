@@ -222,3 +222,6 @@ __marimo__/
 # Datasets: raw downloads and rows we may not redistribute stay local
 data/raw/
 data/local/
+
+# Training run outputs and checkpoints
+runs/

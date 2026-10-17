@@ -1,6 +1,10 @@
 default:
     just -l
 
+# Install the ml group (torch with CUDA 13, transformers, setfit, ...) on top of the base env
+setup-ml:
+    uv sync --group ml
+
 format:
     uv run ruff format
 
