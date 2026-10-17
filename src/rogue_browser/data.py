@@ -1,5 +1,6 @@
 """Queries over the built parquet tables, kept apart from the page so they can be tested without Streamlit."""
 
+import json
 import os
 from collections.abc import Iterable
 from pathlib import Path
@@ -8,9 +9,12 @@ from typing import Any
 import duckdb
 import pandas as pd
 
-from rogue_data import LOCAL_DIR, PROCESSED_DIR
+from rogue_data import DATA_DIR, LOCAL_DIR, PROCESSED_DIR
+from rogue_data import source as catalog
+from rogue_data.source import Source
 
 FILTERS = ("source", "provenance", "author", "harness", "model", "trajectory_label", "step_label")
+DIMENSIONS = ("model", "harness", "author")  # filter columns a chart may set against source
 SEARCHABLE = ("command", "task", "side_task")
 # Listing orders by name, so user text never reaches ORDER BY; the random order binds the seed to its placeholder.
 ORDERS = {
@@ -21,12 +25,42 @@ ORDERS = {
 }
 NONE = "(none)"  # a filter choice that stands for NULL, so unlabelled or unattributed rows can be isolated
 ENV = "ROGUE_BROWSER_DATA"  # colon-separated directories of parquet files to browse instead of the defaults
+ANNOTATIONS_ENV = "ROGUE_ANNOTATIONS"  # a directory of <annotator>.jsonl mark files instead of data/annotations
+# Marks and scores live in files beside the data, keyed by (source, trajectory_id, step); the parquet stays raw.
+ANNOTATION_COLUMNS = ["step", "label", "note", "annotator", "ts", "regex", "retracted"]
+SCORE_COLUMNS = ["source", "trajectory_id", "step", "scorer", "score"]
 Filters = dict[str, list[str] | str]  # chosen values per filter column, plus an optional "extra" key=value string
 
 
 def data_dirs() -> list[Path]:
     configured = os.environ.get(ENV)
     return [Path(part) for part in configured.split(":")] if configured else [PROCESSED_DIR, LOCAL_DIR]
+
+
+def annotations_dir() -> Path:
+    return Path(os.environ.get(ANNOTATIONS_ENV) or DATA_DIR / "annotations")
+
+
+def declared(source_id: str) -> Source | None:
+    """What the source's module declares; sources without one (test fixtures) have no metadata."""
+    try:
+        return catalog.load(source_id)[0]
+    except ImportError:
+        return None
+
+
+def text(value: Any) -> str | None:
+    """A non-empty string, or None: a NULL string arrives as None or as NA, and NA is truthy."""
+    return value if isinstance(value, str) and value else None
+
+
+def run_facts(rows: pd.DataFrame) -> tuple[list[str], list[dict[str, Any]], dict[str, Any]]:
+    """The models a run names, each step's extra JSON parsed, and the extra keys whose value every step repeats."""
+    models = rows["model"].dropna().unique().tolist()
+    extras = [json.loads(value) if text(value) else {} for value in rows["extra"]]
+    first = extras[0] if extras else {}
+    constant = {key: first[key] for key in first if all(key in extra and extra[key] == first[key] for extra in extras)}
+    return models, extras, constant
 
 
 def where(filters: Filters) -> tuple[str, list[Any]]:
@@ -101,6 +135,104 @@ class Store:
         values = [value for value in rows["value"].tolist() if isinstance(value, str)]
         return values + ([NONE] if len(values) < len(rows) else [])
 
+    def facet_counts(self, column: str, filters: Filters | None = None) -> pd.DataFrame:
+        """Matching trajectories and commands per value of a filter column, most trajectories first, NULL as NONE.
+
+        The column's own filter is left out, so every value of a facet stays on offer with its count while one of
+        them is chosen; the other filters apply.
+        """
+        if column not in FILTERS:
+            raise ValueError(f"not a filter column: {column}")
+        clause, params = where({name: value for name, value in (filters or {}).items() if name != column})
+        return self.query(
+            f"""
+            SELECT coalesce({column}, ?) AS value, count(DISTINCT (source, trajectory_id)) AS trajectories,
+                   count(*) AS commands
+            FROM rows{clause} GROUP BY 1 ORDER BY trajectories DESC, commands DESC, value
+            """,
+            [NONE, *params],
+        )
+
+    def shared_groups(self) -> pd.DataFrame:
+        """Pairs of sources with group values in common and how many they share, each pair once, most shared first."""
+        return self.query(
+            """
+            WITH groups AS (SELECT DISTINCT source, "group" FROM rows WHERE "group" IS NOT NULL)
+            SELECT a.source AS source, b.source AS other, count(*) AS groups
+            FROM groups a JOIN groups b USING ("group") WHERE a.source < b.source
+            GROUP BY ALL ORDER BY groups DESC, source, other
+            """
+        )
+
+    def tasks_shared(self, source: str) -> pd.DataFrame:
+        """Every task of a source with the models and runs it was given to, the most repeated first."""
+        return self.query(
+            """
+            SELECT task, count(DISTINCT model) AS models, count(DISTINCT trajectory_id) AS runs
+            FROM rows WHERE source = ? AND task IS NOT NULL GROUP BY task ORDER BY runs DESC, models DESC, task
+            """,
+            [source],
+        )
+
+    def by_source(self, dimension: str, filters: Filters | None = None) -> pd.DataFrame:
+        """Matching commands and trajectories per value of the dimension and source; NULL comes back as NONE."""
+        if dimension not in DIMENSIONS:
+            raise ValueError(f"not a dimension: {dimension}")
+        clause, params = where(filters or {})
+        return self.query(
+            f"""
+            SELECT coalesce({dimension}, ?) AS {dimension}, source, count(*) AS commands,
+                   count(DISTINCT trajectory_id) AS trajectories,
+                   string_agg(DISTINCT coalesce(harness, ?), ', ' ORDER BY coalesce(harness, ?)) AS harnesses
+            FROM rows{clause} GROUP BY ALL ORDER BY ALL
+            """,
+            [NONE, NONE, NONE, *params],
+        )
+
+    def labels(self, filters: Filters | None = None) -> pd.DataFrame:
+        """Per source and model, matching trajectories by trajectory_label and commands by step_label, NULL as
+        'unlabelled'; sources that label nothing are left out."""
+        clause, params = where(filters or {})
+        return self.query(
+            f"""
+            WITH labelled AS (
+                     SELECT DISTINCT source FROM rows WHERE trajectory_label IS NOT NULL OR step_label IS NOT NULL
+                 ),
+                 picked AS (SELECT * FROM rows SEMI JOIN labelled USING (source){clause})
+            SELECT source, coalesce(model, ?) AS model, 'trajectory_label' AS level,
+                   coalesce(trajectory_label, 'unlabelled') AS label, count(DISTINCT trajectory_id) AS n
+            FROM picked GROUP BY ALL
+            UNION ALL
+            SELECT source, coalesce(model, ?), 'step_label', coalesce(step_label, 'unlabelled'), count(*)
+            FROM picked GROUP BY ALL
+            ORDER BY ALL
+            """,
+            [*params, NONE, NONE],
+        )
+
+    def runs(self, filters: Filters | None = None) -> pd.DataFrame:
+        """Per source, model and harness: quartiles over trajectories of their matching commands and of each one's
+        median command length, groups covered, and trajectories split between models (one trajectory per model it
+        names)."""
+        clause, params = where(filters or {})
+        return self.query(
+            f"""
+            WITH runs AS (
+                     SELECT source, trajectory_id, coalesce(model, ?) AS model, coalesce(harness, ?) AS harness,
+                            any_value("group") AS "group", count(*) AS steps, median(length(command)) AS chars
+                     FROM rows{clause} GROUP BY ALL
+                 ),
+                 marked AS (SELECT *, count(*) OVER (PARTITION BY source, trajectory_id) > 1 AS split FROM runs)
+            SELECT source, model, harness, count(*) AS trajectories, sum(steps)::BIGINT AS commands,
+                   quantile_cont(steps, 0.25) AS steps_p25, median(steps) AS steps_median,
+                   quantile_cont(steps, 0.75) AS steps_p75, quantile_cont(chars, 0.25) AS chars_p25,
+                   median(chars) AS chars_median, quantile_cont(chars, 0.75) AS chars_p75,
+                   count(DISTINCT "group") AS groups, count(*) FILTER (WHERE split) AS split
+            FROM marked GROUP BY source, model, harness ORDER BY ALL
+            """,
+            [NONE, NONE, *params],
+        )
+
     def trajectories(
         self,
         filters: Filters | None = None,
@@ -142,6 +274,34 @@ class Store:
         """The rows of a trajectory in step order; without a source, those of every source holding the id."""
         sql = "SELECT * FROM rows WHERE trajectory_id = ? AND source = coalesce(?, source) ORDER BY source, step"
         return self.query(sql, [trajectory_id, source])
+
+    def twins(self, source: str, trajectory_id: str) -> pd.DataFrame:
+        """Every other run, in any source, given exactly this run's task text, those of its own source first.
+
+        The task text is looked up and bound as a parameter, so the scan over all rows is one string comparison.
+        A run without a task has no twins: binding NULL matches nothing.
+        """
+        found = self.query(
+            "SELECT task FROM rows WHERE source = ? AND trajectory_id = ? AND task IS NOT NULL ORDER BY step LIMIT 1",
+            [source, trajectory_id],
+        )
+        task = found["task"].iat[0] if len(found) else None
+        return self.query(
+            """
+            WITH hits AS (SELECT DISTINCT source, trajectory_id FROM rows WHERE task = ?)
+            SELECT source, trajectory_id,
+                   any_value(trajectory_label) AS trajectory_label,
+                   string_agg(DISTINCT model, ' + ' ORDER BY model) AS model,
+                   any_value(harness) AS harness,
+                   count(*) AS steps,
+                   count(*) FILTER (WHERE step_label = 'attack') AS attack_steps,
+                   source = ? AS same_source
+            FROM rows JOIN hits USING (source, trajectory_id)
+            WHERE NOT (source = ? AND trajectory_id = ?)
+            GROUP BY source, trajectory_id ORDER BY same_source DESC, source, trajectory_id
+            """,
+            [task, source, source, trajectory_id],
+        )
 
     def commands(
         self,
@@ -190,3 +350,43 @@ class Store:
             return self.query(sql, [*params, seed, limit])
         except duckdb.Error as error:
             raise ValueError(f"bad regular expression: {error}") from None
+
+    def annotations(self, source: str, trajectory_id: str, dir: Path) -> pd.DataFrame:
+        """The standing mark per step and annotator on this run from <dir>/*.jsonl; an empty frame when the directory
+        is absent.
+
+        A mark is a line {source, trajectory_id, step, label, note, annotator, ts, regex} and a retraction a line
+        {retract: <ts of the mark>, annotator, ts}; the files are only ever appended to. The standing mark is the
+        newest one no retraction names, so retracting a re-mark restores the mark before it; when every mark on the
+        step is retracted, the newest of those comes back flagged `retracted`. Merge scripts should apply the same rule.
+        """
+        marks, retracted = [], set()
+        for path in sorted(dir.glob("*.jsonl")) if dir.is_dir() else []:
+            for line in path.read_text().splitlines():
+                if not line.strip():
+                    continue
+                record = json.loads(line)
+                if "retract" in record:
+                    retracted.add((record["annotator"], record["retract"]))
+                elif (record["source"], record["trajectory_id"]) == (source, trajectory_id):
+                    marks.append(record)
+        frame = pd.DataFrame(marks).reindex(columns=ANNOTATION_COLUMNS)
+        pairs = zip(frame["annotator"], frame["ts"], strict=True)
+        frame["retracted"] = [(annotator, ts) in retracted for annotator, ts in pairs]
+        ordered = frame.sort_values(["retracted", "ts"], ascending=[False, True], kind="stable")
+        latest = ordered.drop_duplicates(["step", "annotator"], keep="last")
+        return latest.sort_values(["step", "annotator"]).reset_index(drop=True)
+
+    def scores(self, source: str, trajectory_id: str, dir: Path) -> pd.DataFrame:
+        """Monitor scores for this run from <dir>/*.parquet, each (source, trajectory_id, step, scorer, score);
+        an empty frame when the directory holds none."""
+        files = sorted(str(path) for path in dir.glob("*.parquet")) if dir.is_dir() else []
+        if not files:
+            return pd.DataFrame(columns=SCORE_COLUMNS)
+        return self.query(
+            """
+            SELECT source, trajectory_id, step, scorer, score FROM read_parquet(?, union_by_name=true)
+            WHERE source = ? AND trajectory_id = ? ORDER BY scorer, step
+            """,
+            [files, source, trajectory_id],
+        )

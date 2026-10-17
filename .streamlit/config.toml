@@ -1,0 +1,4 @@
+[theme]
+# Violet, the palette's human-mark and selection hue. config.toml takes one value for both themes, so this sits between
+# the light slot #4a3aa7 and the dark slot #9085e9; the charts and the reader use the exact slots.
+primaryColor = "#6f5bd6"

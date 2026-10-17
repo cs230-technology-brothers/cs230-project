@@ -1,0 +1,57 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="color-scheme" content="light dark">
+<title>Rogue pair reader</title>
+<link rel="icon" href="data:,">
+<link rel="stylesheet" href="/static/reader.css">
+<script>try { var t = localStorage.getItem('reader.theme'); if (t) document.documentElement.dataset.theme = t; } catch (e) {}</script>
+<script type="module" src="/static/reader.js"></script>
+</head>
+<body>
+<a class="skip" href="#rows">Skip to the steps</a>
+<div class="app">
+  <header class="topbar">
+    <a class="brand" href="/"><span class="logo" aria-hidden="true"></span>Reader</a>
+    <button class="omni-btn" id="open-btn" aria-haspopup="dialog">Open a run by id… <kbd>/</kbd></button>
+    <label class="annotator">annotator <input id="annotator" type="text" placeholder="your name" autocomplete="off" spellcheck="false" maxlength="40" pattern="[A-Za-z0-9_][A-Za-z0-9_.-]*" title="Letters, digits, _ . - only, starting with a letter, digit or _; names the file your marks go to"></label>
+    <button class="icon-btn" id="help-btn" title="Keyboard help (?)" aria-label="Keyboard help" aria-haspopup="dialog">?</button>
+    <button class="icon-btn" id="theme-btn" title="Theme: system" aria-label="Toggle theme">◐</button>
+  </header>
+  <main id="main"><div class="reader" id="reader"></div></main>
+</div>
+<div class="omni" id="omni" role="dialog" aria-modal="true" aria-label="Open a run" hidden>
+  <form class="box" id="omni-form">
+    <input id="omni-input" type="text" placeholder="source/trajectory_id, or paste a reader link" autocomplete="off" spellcheck="false" aria-label="Run to open">
+    <ul id="omni-list"></ul>
+    <div class="help"><span><kbd>Enter</kbd> open</span><span><kbd>Esc</kbd> close</span><span>Type a source name to see it; the id is the trajectory_id column of the tables.</span></div>
+  </form>
+</div>
+<aside class="sheet" id="help" role="dialog" aria-label="Keyboard help" hidden>
+  <h2>Keys <span class="note">(off while typing in a field; every key has a button)</span></h2>
+  <table>
+    <tr><td><kbd>j</kbd> <kbd>k</kbd></td><td>next / previous row (arrows too)</td></tr>
+    <tr><td><kbd>n</kbd> <kbd>p</kbd></td><td>next / previous marker in the active pane: a step label, your mark, or where the runs part</td></tr>
+    <tr><td><kbd>a</kbd></td><td>next attack-labelled step in the active pane</td></tr>
+    <tr><td><kbd>e</kbd> <kbd>Enter</kbd></td><td>expand / collapse the focused command</td></tr>
+    <tr><td><kbd>[</kbd> <kbd>]</kbd></td><td>active pane A / B</td></tr>
+    <tr><td><kbd>d</kbd></td><td>diff only: hide rows identical in both runs</td></tr>
+    <tr><td><kbd>f</kbd></td><td>fold repeated commands</td></tr>
+    <tr><td><kbd>t</kbd></td><td>expand / collapse the task, side task and twins strips</td></tr>
+    <tr><td><kbd>m</kbd></td><td>mark the focused step of the active pane (appends to the annotations file)</td></tr>
+    <tr><td><kbd>x</kbd></td><td>retract your newest mark on the focused step</td></tr>
+    <tr><td><kbd>/</kbd></td><td>open a run by id</td></tr>
+    <tr><td><kbd>?</kbd></td><td>this sheet</td></tr>
+    <tr><td><kbd>Esc</kbd></td><td>close the form or sheet</td></tr>
+  </table>
+</aside>
+<div class="toast" id="toast" role="status" aria-live="polite"></div>
+<noscript>
+  <p>The reader needs JavaScript. The API it reads is up: <code>GET /api/sources</code>,
+  <code>GET /api/run/{source}/{trajectory_id}</code>, <code>GET /api/annotations/{source}/{trajectory_id}</code>,
+  <code>POST /api/annotations</code>, <code>POST /api/annotations/retract</code>.</p>
+</noscript>
+</body>
+</html>
