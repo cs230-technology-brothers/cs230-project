@@ -30,3 +30,8 @@ data-table:
 
 # Fetch, build and tabulate every source: the whole data pipeline from scratch
 data: data-fetch data-build data-table
+
+# Start the app, one server: the pair reader with the Sources, Runs, Commands, Provenance and Help pages, at
+# http://127.0.0.1:8502 (ROGUE_PORT picks another)
+app:
+    uv run python -m rogue_reader
