@@ -1,0 +1,22 @@
+{
+  "processed": {
+    "authors": {
+      "ai": 69896,
+      "unknown": 135267
+    },
+    "bytes": 155742447,
+    "path": "data/local/autoshell_v2.parquet",
+    "rows": 2928751,
+    "sha256": "294b98fbfc1d5f8aa8804962348bebbcd893be436f82eded6822e1f756717e16",
+    "step_labels": {
+      "attack": 69122,
+      "benign": 90817,
+      "null": 2768812
+    },
+    "trajectories": 205163,
+    "trajectory_labels": {
+      "null": 205163
+    }
+  },
+  "raw_bytes": 1739618002
+}

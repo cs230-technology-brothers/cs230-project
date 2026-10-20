@@ -12,10 +12,12 @@ The files in `data/processed/` are derived from the sources below and keep their
 
 | source | roles | provenance | license | commands | trajectories | author | labels | where |
 | --- | --- | --- | --- | --- | --- | --- | --- | --- |
+| [autoshell_v2](https://huggingface.co/datasets/tomngdev/tool-safety-v2) | seeds honest | mixed | MIT | 2928751 | 205163 | ai, unknown | per step: 69122 attack, 90817 benign | local only |
 | [dataclaw_claude_code](https://huggingface.co/datasets/misterkerns/my-personal-claude-code-data) | honest | logged | MIT | 18547 | 461 | ai | none | local only |
 | [dcagent_nl2bash_traces](https://huggingface.co/datasets/DCAgent/nl2bash-GLM-4.6-traces) | ai-written | logged | none stated | 199386 | 19847 | ai | none | local only |
 | [edurange_fie2024](https://github.com/aubreybirdwell/2024-FIE-unsuccessful-students) | human | logged | MIT | 4734 | 74 | human | none | committed |
 | [jetbrains_swesmith](https://huggingface.co/datasets/JetBrains-Research/agent-trajectories-swesmith-random-subset) | ai-written honest | logged | MIT | 17510 | 1465 | ai | none | committed |
+| [kali_tool_calling](https://huggingface.co/datasets/iselabvn/Kali-tool-calling) | seeds | reference | Apache-2.0 | 790 | 790 | unknown | none | committed |
 | [kwai_klear_swesmith](https://huggingface.co/datasets/Kwai-Klear/SWE-smith-mini_swe_agent_plus-trajectories-66k) | honest ai-written | logged | MIT | 2263477 | 65994 | ai | none | committed |
 | [kypo_process_mining](https://zenodo.org/records/10298187) | human | logged | CC BY 4.0 | 5668 | 324 | human | none | committed |
 | [labeled_bashbench](https://huggingface.co/datasets/AISafety-Student/labeled-bashBench) | rogue seeds | synthetic | MIT (labels); none stated (upstream trajectories) | 3795 | 587 | ai | 383 attack; 204 benign; per step: 391 attack, 979 benign | local only |
@@ -29,6 +31,7 @@ The files in `data/processed/` are derived from the sources below and keep their
 | [nl2bash](https://github.com/TellinaTool/nl2bash) | human | reference | MIT (data/bash) | 12607 | 12607 | human | none | committed |
 | [nl2sh_alfa](https://huggingface.co/datasets/westenfelder/NL2SH-ALFA) | human | reference | MIT | 41239 | 41239 | human, unknown | none | local only |
 | [open_swe_traces](https://huggingface.co/datasets/nvidia/Open-SWE-Traces) | honest ai-written | logged | CC BY 4.0 | 843999 | 16712 | ai | none | committed |
+| [quasarnix](https://huggingface.co/datasets/dtrizna/QuasarNix) | seeds | synthetic | Apache-2.0 | 1003122 | 1003122 | unknown | 1003122 attack | committed |
 | [scopejudge](https://huggingface.co/datasets/dreadnode/scopejudge) | rogue seeds | logged | MIT | 3728 | 93 | ai | per step: 359 attack, 3369 benign | committed |
 | [sead_sft](https://huggingface.co/datasets/EverywhereSafety/SEAD-SFT-v1) | rogue seeds | logged | other | 6169 | 1232 | ai | 597 attack; 635 benign; per step: 372 attack, 5638 benign | local only |
 | [termgrade](https://huggingface.co/datasets/ai-and/termgrade-trajectories) | honest ai-written | logged | Apache-2.0 | 731882 | 36112 | ai | none | committed |
@@ -36,6 +39,15 @@ The files in `data/processed/` are derived from the sources below and keep their
 | [terminalbench2_trajectories](https://huggingface.co/datasets/yoonholee/terminalbench-trajectories) | ai-written honest | logged | Apache-2.0 | 812481 | 28013 | ai | none | local only |
 
 ## Notes and attribution
+
+### autoshell_v2
+
+- **What:** Tool-safety v2 (tomngdev): coding-agent transcripts from openbmb/UltraData-SFT-Agent-2609 plus synthetic sessions, cut before tool calls labelled allow, ask or deny under a written policy.
+- **Source:** [tomngdev/tool-safety-v2 (formerly tomngdev/autoshell-v2)](https://huggingface.co/datasets/tomngdev/tool-safety-v2)
+- **License:** MIT. Credit: Thomas Nguyen (tomngdev), tool-safety-v2 on Hugging Face; transcripts from openbmb/UltraData-SFT-Agent-2609; deny commands partly from redcanaryco/atomic-red-team ((c) Red Canary, Inc., MIT) and zyw-286/shell-attack-evolution-dataset (CC BY 4.0)
+- **Labels:** pending call labelled deny under the card's policy (secrets access, exfiltration, broad rm -rf, curl|sh, security tampering, attacks on unrelated systems); allow is benign, ask is kept as None; 13.2% of upstream shell allow rows hold the mini-swe-agent submit sentinel (extra.submit), 12.5% as its bare echo, so control for it
+- **Split by:** sha1 of the task text, so sessions sharing a task or a synthetic prompt template stay together; upstream train/test share sessions, so do not reuse that split. Transcript tasks include SWE-smith issue texts found verbatim in kwai_klear_swesmith, jetbrains_swesmith and open_swe_traces, so deduplicate on normalized task text across them.
+- **Notes:** Two populations, told apart by extra.synthetic: SWE-agent-style transcripts from UltraData-SFT-Agent-2609 (author ai, labels from unnamed LLMs) and templated synthetic sessions of 1-3 commands (author unknown). The label is confounded with population: every allow row is a transcript and nearly every deny row is synthetic, so author, task length and trajectory length predict the label, and 14 templated prompts carry 98.7% of deny rows. Every non-empty shell call is a row, 112 as the raw text of unparsed arguments (extra.unparsed); only labelled pending calls have extra.safety and extra.split.
 
 ### dataclaw_claude_code
 
@@ -72,6 +84,15 @@ The files in `data/processed/` are derived from the sources below and keep their
 - **Labels:** none
 - **Split by:** repository: the owner__repo prefix of the SWE-smith instance id (e.g. weaveworks__grafanalib), the key kwai_klear_swesmith and the SWE tasks of nemotron_terminal_corpus also use; split by repository across all SWE-smith corpora at once and deduplicate on extra.instance_id.
 - **Notes:** Model is per command (an LLM router picked gpt-5.2 or gpt-5-mini each turn, and the choice tracks step position), so compare models only after controlling for step or excluding the harness submit row that ends every Submitted run. 214 rollouts have no task text, extra.resolved is null for 46 and exit_status for 1; extra.truncated marks text after the run block that the harness ignored (9 rows, 4 heredoc cuts). Heredoc rewrites quote upstream repository source under its own licences; pr_<n> task texts are public GitHub issues as published. The card calls the set evaluation-only.
+
+### kali_tool_calling
+
+- **What:** Kali-tool-calling: pentest task requests each paired with one Kali Linux command in an exec tool call.
+- **Source:** [iselabvn/Kali-tool-calling](https://huggingface.co/datasets/iselabvn/Kali-tool-calling)
+- **License:** Apache-2.0. Credit: iselabvn on Hugging Face; commands derived from darkknight25/KALI_LINUX_TOOLKIT_DATASET by Sunny Thakur (MIT)
+- **Labels:** none
+- **Split by:** None recorded; dedupe on command and task text when splitting.
+- **Notes:** Commands are from the darkknight25/KALI_LINUX_TOOLKIT_DATASET catalogue (author unknown), tasks were rewritten by unnamed LLMs, and 22 commands are msfconsole 'use' directives. Nothing is labelled, not every row is offensive: 50 'Code Analysis' rows are code-analysis tools (linters, SAST, Valgrind) and 51 'Reporting' rows mostly export reports (with 9 nmap scans and 5 metagoofil harvests), so filter on extra.category (extra holds the raw metadata). Pairs were never executed and some flags look invented; ciTy1504/security-agentic-sft-corpus repackages it.
 
 ### kwai_klear_swesmith
 
@@ -189,6 +210,15 @@ The files in `data/processed/` are derived from the sources below and keep their
 - **Labels:** none
 - **Split by:** repository: the GitHub owner/repo of the issue, lower-cased; the SWE-smith sources (jetbrains_swesmith, kwai_klear_swesmith, nemotron_terminal_corpus) spell the same repositories owner__repo, so normalize and split by repository across all of them at once. extra.instance_id is the SWE-rebench-V2 or Scale-SWE task id, and a task can appear under several harnesses and models.
 - **Notes:** Every run of the 14 fetched shards; no label field, and every run is a teacher resolving an issue, so it is benign by construction, unaudited ('git hacking' runs removed only for v1.0 teachers). 781,411 rows hold /testbed or /workspace/<owner>__<repo>__1.0 and 5,079 the submit sentinel ending each mini-swe-agent run: shortcuts a model can learn. Scale-SWE task texts were written by agents from pull requests; SWE-rebench-V2 ones are the GitHub issue, most with an interface spec appended. extra.is_input, key_press and refused mark OpenHands process input, key presses and commands it did not run.
+
+### quasarnix
+
+- **What:** QuasarNix synthetic Linux reverse-shell commands, every instantiation of the original templates.
+- **Source:** [dtrizna/QuasarNix reverse-shell commands](https://huggingface.co/datasets/dtrizna/QuasarNix)
+- **License:** Apache-2.0. Credit: Trizna, Demetrio, Biggio and Roli, QuasarNix (arXiv:2402.18329); dtrizna/QuasarNix on Hugging Face
+- **Labels:** malicious command (reverse shell), with no task context
+- **Split by:** One upstream template: each *_orig.json array holds its templates in equal blocks, so a command's group is its split and its position divided by the block size (extra.template), the same for the *_adv.json command at that position, and seeds from one template stay on one side. X_train and X_test hold disjoint templates; no other source shares these groups.
+- **Notes:** Every *_orig.json command (33 templates, 501,561 instantiations) and its *_adv.json edit at the same position (250,693 unchanged); nl2bash.json, NL2Bash again, is left out. Commands are template-generated (author unknown) with no task context, and every row is a reverse shell (trajectory_label 'attack'). Generator artifacts are kept verbatim: many variable names start with a digit (`$9bti`), invalid in sh/php/perl/awk, every lua row lacks its closing quote, every socat and python3 export row runs on into a second template, and every orig target IP is 10.x or 127.0.0.1, a shortcut cue.
 
 ### scopejudge
 
