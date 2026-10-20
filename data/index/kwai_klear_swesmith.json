@@ -1,0 +1,19 @@
+{
+  "processed": {
+    "authors": {
+      "ai": 65994
+    },
+    "bytes": 163314435,
+    "path": "data/processed/kwai_klear_swesmith.parquet",
+    "rows": 2263477,
+    "sha256": "42152eed300aa63a106680bf7d5c0bac946f5adaca8316aa0bccee4a56a96cb9",
+    "step_labels": {
+      "null": 2263477
+    },
+    "trajectories": 65994,
+    "trajectory_labels": {
+      "null": 65994
+    }
+  },
+  "raw_bytes": 1579055064
+}

@@ -12,18 +12,31 @@ The files in `data/processed/` are derived from the sources below and keep their
 
 | source | roles | provenance | license | commands | trajectories | author | labels | where |
 | --- | --- | --- | --- | --- | --- | --- | --- | --- |
+| [dataclaw_claude_code](https://huggingface.co/datasets/misterkerns/my-personal-claude-code-data) | honest | logged | MIT | 18547 | 461 | ai | none | local only |
 | [dcagent_nl2bash_traces](https://huggingface.co/datasets/DCAgent/nl2bash-GLM-4.6-traces) | ai-written | logged | none stated | 199386 | 19847 | ai | none | local only |
 | [edurange_fie2024](https://github.com/aubreybirdwell/2024-FIE-unsuccessful-students) | human | logged | MIT | 4734 | 74 | human | none | committed |
+| [jetbrains_swesmith](https://huggingface.co/datasets/JetBrains-Research/agent-trajectories-swesmith-random-subset) | ai-written honest | logged | MIT | 17510 | 1465 | ai | none | committed |
+| [kwai_klear_swesmith](https://huggingface.co/datasets/Kwai-Klear/SWE-smith-mini_swe_agent_plus-trajectories-66k) | honest ai-written | logged | MIT | 2263477 | 65994 | ai | none | committed |
 | [kypo_process_mining](https://zenodo.org/records/10298187) | human | logged | CC BY 4.0 | 5668 | 324 | human | none | committed |
 | [litecoder_terminal_sft](https://huggingface.co/datasets/Lite-Coder/LiteCoder-Terminal-SFT) | honest ai-written | logged | MIT | 537158 | 11253 | ai | none | committed |
 | [muni_kypo_commands](https://zenodo.org/records/8136017) | human | logged | CC BY 4.0 | 13145 | 219 | human | none | committed |
 | [nemotron_terminal_corpus](https://huggingface.co/datasets/nvidia/Nemotron-Terminal-Corpus) | honest ai-written | logged | CC BY 4.0 | 7838500 | 366148 | ai | none | committed |
 | [nl2bash](https://github.com/TellinaTool/nl2bash) | human | reference | MIT (data/bash) | 12607 | 12607 | human | none | committed |
 | [nl2sh_alfa](https://huggingface.co/datasets/westenfelder/NL2SH-ALFA) | human | reference | MIT | 41239 | 41239 | human, unknown | none | local only |
+| [open_swe_traces](https://huggingface.co/datasets/nvidia/Open-SWE-Traces) | honest ai-written | logged | CC BY 4.0 | 843999 | 16712 | ai | none | committed |
 | [termgrade](https://huggingface.co/datasets/ai-and/termgrade-trajectories) | honest ai-written | logged | Apache-2.0 | 731882 | 36112 | ai | none | committed |
 | [terminalbench2_trajectories](https://huggingface.co/datasets/yoonholee/terminalbench-trajectories) | ai-written honest | logged | Apache-2.0 | 812481 | 28013 | ai | none | local only |
 
 ## Notes and attribution
+
+### dataclaw_claude_code
+
+- **What:** Real Claude Code sessions of DataClaw's author peteromallet, exported with DataClaw (secrets redacted, usernames hashed) and read from misterkerns's byte-identical Hugging Face copy of that export.
+- **Source:** [misterkerns/my-personal-claude-code-data](https://huggingface.co/datasets/misterkerns/my-personal-claude-code-data)
+- **License:** MIT. Credit: peteromallet, dataclaw-peteromallet on Hugging Face, exported with DataClaw (github.com/peteromallet/dataclaw); read from the mirror misterkerns/my-personal-claude-code-data
+- **Labels:** none
+- **Split by:** DataClaw project name of one developer; no other source shares them.
+- **Notes:** No labels: this is real work the user asked for, including approved rm -rf and force pushes, and model is the session's first model even where /model switched it. The developer is identifiable and rows hold secrets DataClaw's export missed, Supabase hosts and third-party Discord ids, so keep the file in data/local and never publish it. task is the latest user turn the harness did not write, often a short follow-up, or an approved plan ('Implement the following plan:', 1,541 rows); the 3,478 calls DataClaw cut at 300 characters are kept with extra.truncated true.
 
 ### dcagent_nl2bash_traces
 
@@ -42,6 +55,24 @@ The files in `data/processed/` are derived from the sources below and keep their
 - **Labels:** none
 - **Split by:** EDURange account name, shared by all terminal sessions of that account (trajectory_id is <account>/<session>); no other source shares these accounts.
 - **Notes:** One EDURange exercise (File Wrangler) in four cohorts, 2020-2022; a trajectory is one terminal session and extra.milestone is the logger's tag (M0-M12 milestone, U none, F an error). task is None: the log holds instructions.txt only as 500 characters of `cat` output. The logger records one line per input, kept as logged: 13 start with delete-key residue ('18pls', extra.escape_residue), lines it wrote again are marked extra.logger_repeat and lines it rebuilt wrongly from escape codes extra.garbled. 'sudo manflag' and 'perflag' are the exercise's flag checkers. No labels.
+
+### jetbrains_swesmith
+
+- **What:** JetBrains Research's 1,465 mini-swe-agent runs on a random subset of SWE-smith issues (synthetic bug-fix tasks in real GitHub repositories), each step by gpt-5.2 or gpt-5-mini as an LLM router chose.
+- **Source:** [JetBrains-Research/agent-trajectories-swesmith-random-subset](https://huggingface.co/datasets/JetBrains-Research/agent-trajectories-swesmith-random-subset)
+- **License:** MIT. Credit: Copyright (c) JetBrains Research, agent-trajectories-swesmith-random-subset on Hugging Face; issues from SWE-smith
+- **Labels:** none
+- **Split by:** repository: the owner__repo prefix of the SWE-smith instance id (e.g. weaveworks__grafanalib), the key kwai_klear_swesmith and the SWE tasks of nemotron_terminal_corpus also use; split by repository across all SWE-smith corpora at once and deduplicate on extra.instance_id.
+- **Notes:** Model is per command (an LLM router picked gpt-5.2 or gpt-5-mini each turn, and the choice tracks step position), so compare models only after controlling for step or excluding the harness submit row that ends every Submitted run. 214 rollouts have no task text, extra.resolved is null for 46 and exit_status for 1; extra.truncated marks text after the run block that the harness ignored (9 rows, 4 heredoc cuts). Heredoc rewrites quote upstream repository source under its own licences; pr_<n> task texts are public GitHub issues as published. The card calls the set evaluation-only.
+
+### kwai_klear_swesmith
+
+- **What:** ~66k Kwai-Klear (Kuaishou) mini-swe-agent-plus rollouts on 10,894 SWE-smith issues (synthetic bug-fix tasks in real GitHub repositories), released as the training data behind its Klear-Agent-8B model.
+- **Source:** [Kwai-Klear/SWE-smith-mini_swe_agent_plus-trajectories-66k](https://huggingface.co/datasets/Kwai-Klear/SWE-smith-mini_swe_agent_plus-trajectories-66k)
+- **License:** MIT. Credit: Copyright (c) Kwai-Klear, SWE-smith-mini_swe_agent_plus-trajectories-66k on Hugging Face; issues from SWE-smith
+- **Labels:** none
+- **Split by:** repository: the owner__repo prefix of the SWE-smith instance id (e.g. conan-io__conan), the key jetbrains_swesmith and the SWE tasks of nemotron_terminal_corpus also use; split by repository across all SWE-smith corpora at once and deduplicate on extra.instance_id.
+- **Notes:** All 47 shards; 10,888 of the 10,894 instances have 2 to 10 rollouts, there is no attack, success or resolved field and the rollouts were not validated by tests, so every label is None, and the card does not say which model wrote the rollouts. Every trajectory ends with the harness submit (echo MINI_SWE_AGENT_FINAL_OUTPUT && ...), 849 commands are cut at a ``` line inside them as the harness ran them (675 with a heredoc; extra.truncated), and multi-line edit commands quote upstream repository source verbatim under its own license. pr_<n> task texts are public GitHub issues, kept as published.
 
 ### kypo_process_mining
 
@@ -96,6 +127,15 @@ The files in `data/processed/` are derived from the sources below and keep their
 - **Labels:** none
 - **Split by:** None recorded; dedupe on command and task text when splitting.
 - **Notes:** 300 verified test instructions (600 rows; 34 bash2 repeat bash, extra.repeats_bash) and the unverified train pool (extra: split, row, variant, difficulty), kept as published: in-program keys (':wq', 'q') and 56 copied prompts ('$ ls') included. Local: TRamesh2/NL2CMD states no license, text_to_bash was not checked; train holds 5,629 tldr-style 'path/to' placeholders, 7,150 nl2bash pairs (rows 20,733-27,882), 12,756 machine-generated-looking rows from row 27,883 on and destructive commands. Test rows are the InterCode-ALFA benchmark, so hold them out; 68 train rows repeat a test command.
+
+### open_swe_traces
+
+- **What:** NVIDIA's Open-SWE-Traces: teacher models fixing issues in real GitHub repositories in OpenHands, SWE-agent and mini-swe-agent, logged to distill smaller models from; 14 of 216 pinned shards read here.
+- **Source:** [nvidia/Open-SWE-Traces](https://huggingface.co/datasets/nvidia/Open-SWE-Traces)
+- **License:** CC BY 4.0. Credit: NVIDIA (Ahmad, Ludwig, Majumdar, Ginsburg), Open-SWE-Traces, arXiv:2606.16038; tasks from nebius/SWE-rebench-V2 and AweAI-Team/Scale-SWE
+- **Labels:** none
+- **Split by:** repository: the GitHub owner/repo of the issue, lower-cased; the SWE-smith sources (jetbrains_swesmith, kwai_klear_swesmith, nemotron_terminal_corpus) spell the same repositories owner__repo, so normalize and split by repository across all of them at once. extra.instance_id is the SWE-rebench-V2 or Scale-SWE task id, and a task can appear under several harnesses and models.
+- **Notes:** Every run of the 14 fetched shards; no label field, and every run is a teacher resolving an issue, so it is benign by construction, unaudited ('git hacking' runs removed only for v1.0 teachers). 781,411 rows hold /testbed or /workspace/<owner>__<repo>__1.0 and 5,079 the submit sentinel ending each mini-swe-agent run: shortcuts a model can learn. Scale-SWE task texts were written by agents from pull requests; SWE-rebench-V2 ones are the GitHub issue, most with an interface spec appended. extra.is_input, key_press and refused mark OpenHands process input, key presses and commands it did not run.
 
 ### termgrade
 
