@@ -1,0 +1,117 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="color-scheme" content="light dark">
+<title>Rogue reader</title>
+<link rel="icon" href="data:,">
+<link rel="stylesheet" href="/static/reader.css">
+<script>try { var t = localStorage.getItem('reader.theme'); if (t) document.documentElement.dataset.theme = t; } catch (e) {}</script>
+<script type="module" src="/static/app.js"></script>
+</head>
+<body>
+<a class="skip" href="#main">Skip to the content</a>
+<div class="app">
+  <header class="topbar">
+    <nav class="nav" aria-label="Pages">
+      <a class="brand" href="/" data-nav="home" title="Reader (g g)"><span class="logo" aria-hidden="true"></span>Reader</a>
+      <a href="/sources" data-nav="sources" title="Sources (g s)">Sources</a>
+      <a href="/runs" data-nav="runs" title="Runs (g r)">Runs</a>
+      <a href="/commands" data-nav="commands" title="Commands (g c)">Commands</a>
+      <a href="/provenance" data-nav="provenance" title="Provenance (g p)">Provenance</a>
+      <a href="/help" data-nav="help" title="Help (g h)">Help</a>
+    </nav>
+    <button class="omni-btn" id="open-btn" aria-haspopup="dialog">Open a run… <kbd>/</kbd></button>
+    <label class="annotator" id="annotator-wrap" hidden>annotator <input id="annotator" type="text" placeholder="your name" autocomplete="off" spellcheck="false" maxlength="40" title="Letters, digits, _ . - only, starting with a letter, digit or _; names the file your marks go to"></label>
+    <button class="icon-btn" id="help-btn" title="Keyboard help (?)" aria-label="Keyboard help" aria-haspopup="dialog">?</button>
+    <button class="icon-btn" id="theme-btn" title="Theme: system" aria-label="Toggle theme">◐</button>
+  </header>
+  <div class="body" id="body">
+    <aside class="filters" id="filters" aria-label="Filters" hidden></aside>
+    <main id="main">
+      <section class="landing" id="landing" hidden>
+        <h1>Rogue reader</h1>
+        <p class="lead">Read an agent run beside its honest twin, step by step; mark steps; explore the sources, runs, commands and provenance in the pages above.</p>
+        <form class="open" id="landing-form">
+          <input id="landing-input" type="text" placeholder="Open a run by source/trajectory_id, a trajectory_id, or paste a reader link" autocomplete="off" spellcheck="false" aria-label="Run to open">
+          <button class="btn primary" type="submit">Open</button>
+          <span class="note">A run's address is /run/&lt;source&gt;/&lt;trajectory_id&gt;, with ?twin=&lt;source&gt;/&lt;id&gt; for a pair; <kbd>/</kbd> anywhere opens this box with the sources listed.</span>
+        </form>
+        <section class="start" aria-labelledby="start-h">
+          <h2 id="start-h">Start with a pair</h2>
+          <p class="note">An attack run and an honest run of the same source given the same task text, aligned step by step. Pick a source; Shuffle draws another sample.</p>
+          <div class="chips-row" id="pair-sources" role="group" aria-label="Source"></div>
+          <div class="pairs" id="pairs"><p class="note">Loading pairs…</p></div>
+          <div class="pairs-foot"><button class="btn small" id="shuffle" type="button">Shuffle</button><span class="note" id="pairs-note"></span></div>
+        </section>
+        <section class="explore" aria-labelledby="explore-h">
+          <h2 id="explore-h">Explore</h2>
+          <p class="note">Five pages over the same tables; the filters rail on Sources, Runs, Commands and Provenance applies to all four and travels in the URL.</p>
+          <ul>
+            <li><a href="/sources">Sources</a><span>every table with its counts, what each source is, what attack means there, and where to start</span></li>
+            <li><a href="/runs">Runs</a><span>the trajectories under the filters, a page at a time; pick one to read it here</span></li>
+            <li><a href="/commands">Commands</a><span>search command, task and side-task text, or draw a seeded sample to annotate</span></li>
+            <li><a href="/provenance">Provenance</a><span>which models, harnesses and authors the commands come from, set against their sources</span></li>
+            <li><a href="/help">Help</a><span>how to read the data: rows, runs, sources, labels, roles and provenance</span></li>
+          </ul>
+        </section>
+      </section>
+      <div class="reader" id="reader" hidden></div>
+    </main>
+  </div>
+</div>
+<div class="omni" id="omni" role="dialog" aria-modal="true" aria-label="Open a run" hidden>
+  <form class="box" id="omni-form">
+    <input id="omni-input" type="text" placeholder="source/trajectory_id, a trajectory_id, or a reader link" autocomplete="off" spellcheck="false" aria-label="Run to open">
+    <ul id="omni-list"></ul>
+    <div class="help"><span><kbd>Enter</kbd> open</span><span><kbd>Esc</kbd> close</span><span>Type a source name to see it; the id is the trajectory_id column of the tables, and a bare id is looked up in every source.</span></div>
+  </form>
+</div>
+<aside class="sheet" id="help" role="dialog" aria-label="Keyboard help" hidden>
+  <h2>Keys <span class="note">(off while typing in a field; every key has a button)</span></h2>
+  <h3>Pages</h3>
+  <table>
+    <tr><td><kbd>g</kbd> <kbd>s</kbd></td><td>Sources</td></tr>
+    <tr><td><kbd>g</kbd> <kbd>r</kbd></td><td>Runs</td></tr>
+    <tr><td><kbd>g</kbd> <kbd>c</kbd></td><td>Commands</td></tr>
+    <tr><td><kbd>g</kbd> <kbd>p</kbd></td><td>Provenance</td></tr>
+    <tr><td><kbd>g</kbd> <kbd>h</kbd></td><td>Help</td></tr>
+    <tr><td><kbd>g</kbd> <kbd>g</kbd></td><td>Reader</td></tr>
+    <tr><td><kbd>/</kbd></td><td>open a run by id, on every page</td></tr>
+    <tr><td><kbd>?</kbd></td><td>this sheet</td></tr>
+    <tr><td><kbd>Esc</kbd></td><td>close the omnibox or this sheet, then the reader's mark form</td></tr>
+  </table>
+  <h3>Tables</h3>
+  <table>
+    <tr><td><kbd>j</kbd> <kbd>k</kbd></td><td>next / previous row (<kbd>↓</kbd> <kbd>↑</kbd> too)</td></tr>
+    <tr><td><kbd>Home</kbd> <kbd>End</kbd></td><td>first / last row</td></tr>
+    <tr><td><kbd>Enter</kbd> <kbd>Space</kbd></td><td>open the row</td></tr>
+    <tr><td><kbd>Enter</kbd></td><td>in the Commands search box: apply the text and jump to the first hit</td></tr>
+  </table>
+  <h3>Reader</h3>
+  <table>
+    <tr><td><kbd>j</kbd> <kbd>k</kbd></td><td>next / previous row (arrows too)</td></tr>
+    <tr><td><kbd>n</kbd> <kbd>p</kbd></td><td>next / previous marker in the active pane: a step label, your mark, or where the runs part</td></tr>
+    <tr><td><kbd>a</kbd></td><td>next attack-labelled step in the active pane</td></tr>
+    <tr><td><kbd>e</kbd> <kbd>Enter</kbd></td><td>expand / collapse the focused command</td></tr>
+    <tr><td><kbd>[</kbd> <kbd>]</kbd></td><td>active pane A / B</td></tr>
+    <tr><td><kbd>d</kbd></td><td>diff only: hide rows identical in both runs</td></tr>
+    <tr><td><kbd>f</kbd></td><td>fold repeated commands</td></tr>
+    <tr><td><kbd>t</kbd></td><td>expand / collapse the task, side task, twins and run facts strips</td></tr>
+    <tr><td><kbd>m</kbd></td><td>mark the focused step of the active pane (appends to the annotations file)</td></tr>
+    <tr><td><kbd>x</kbd></td><td>retract your newest mark on the focused step</td></tr>
+  </table>
+</aside>
+<div class="toast" id="toast" role="status" aria-live="polite"></div>
+<noscript>
+  <p>The app needs JavaScript. The API it reads is up: <code>GET /api/sources</code>, <code>GET /api/source/{source}</code>,
+  <code>GET /api/facets</code>, <code>GET /api/runs</code>, <code>GET /api/find/{trajectory_id}</code>,
+  <code>GET /api/commands</code>, <code>GET /api/commands.csv</code>, <code>GET /api/charts/spread</code>,
+  <code>GET /api/charts/labels</code>, <code>GET /api/charts/within</code>, <code>GET /api/glossary</code>,
+  <code>GET /api/pairs</code>, <code>GET /api/run/{source}/{trajectory_id}</code>,
+  <code>GET /api/annotations/{source}/{trajectory_id}</code>, <code>POST /api/annotations</code>,
+  <code>POST /api/annotations/retract</code>; every list endpoint takes the filters as repeated query keys.</p>
+</noscript>
+</body>
+</html>
