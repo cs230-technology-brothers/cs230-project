@@ -43,6 +43,26 @@ examples recipe *flags:
 pairs recipe:
     uv run python -m rogue_examples pairs {{recipe}}
 
+# Lab: every shortcut probe and the TF-IDF arms on a recipe's test packs, on CPU
+audit recipe:
+    uv run python -m rogue_model.baselines audit {{recipe}}
+
+# Lab: negatives transfer and leave-one-source-out
+transfer:
+    uv run python -m rogue_model.baselines transfer
+
+# Lab: the TF-IDF input sweep over the history length (0, 4, 8, 16, 32 or all earlier commands)
+sweep what="inputs" *flags:
+    uv run python -m rogue_model.baselines sweep {{what}} {{flags}}
+
+# Lab: one CPU baseline arm on a recipe
+baseline recipe arm seed="0":
+    uv run python -m rogue_model.baselines baseline {{recipe}} {{arm}} --seed {{seed}}
+
+# Lab: import the Oct 13 pilot numbers as metrics-only experiments
+import-pilots dir="../next-steps/monitor-pilot/out":
+    uv run python -m rogue_model.baselines import-pilots {{dir}}
+
 # Lab: rebuild results/results.csv from the experiment folders
 results:
     uv run python -m rogue_eval results
