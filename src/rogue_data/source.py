@@ -1,0 +1,53 @@
+"""What a source module declares, and how the pipeline finds the modules."""
+
+import importlib
+import pkgutil
+from dataclasses import dataclass
+
+from rogue_data import sources
+
+ROLES = {
+    "rogue": "off-task, sabotage and attack agent runs",
+    "honest": "benign coding-agent and terminal-agent runs",
+    "human": "human-authored shell commands and sessions",
+    "ai-written": "LLM-generated shell for the human-vs-AI authorship question",
+    "seeds": "rogue-command seeds and guard-model baselines",
+}
+PROVENANCES = {
+    "logged": "commands recorded as they were issued, in a shell session or an agent harness",
+    "synthetic": "commands written by a model or a template, never issued in a session",
+    "reference": "commands harvested from documentation or the web; author and context were not observed",
+    "mixed": "more than one of the above; the notes say which rows are which",
+}
+
+
+@dataclass(frozen=True)
+class UrlFile:
+    """One file from an immutable URL (a Zenodo record version, a GitHub archive at a commit)."""
+
+    url: str
+    filename: str
+    sha256: str
+
+
+@dataclass(frozen=True)
+class Source:
+    id: str  # same as the module name
+    url: str
+    roles: tuple[str, ...]
+    license: str  # as stated by the publisher; "none stated" if there is none
+    attribution: str  # who to credit, as the license requires
+    redistribute: bool  # whether the normalized rows may be committed to this repo
+    provenance: str  # how the commands came to exist, one of PROVENANCES
+    download: tuple[UrlFile, ...]
+    notes: str  # caveats a user of the data has to know
+
+
+def all_ids() -> list[str]:
+    """Every module in sources/ is a source, except helpers whose name starts with an underscore."""
+    return sorted(module.name for module in pkgutil.iter_modules(sources.__path__) if not module.name.startswith("_"))
+
+
+def declaration(source_id: str) -> Source:
+    """The SOURCE a source module declares."""
+    return importlib.import_module(f"rogue_data.sources.{source_id}").SOURCE
