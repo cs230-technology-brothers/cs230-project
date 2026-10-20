@@ -1,0 +1,19 @@
+{
+  "processed": {
+    "authors": {
+      "ai": 366148
+    },
+    "bytes": 659164321,
+    "path": "data/processed/nemotron_terminal_corpus.parquet",
+    "rows": 7838500,
+    "sha256": "4af2af3d0f3726dcfaec2884c2e0ba5b4111a2b4440a067bc859208da165f743",
+    "step_labels": {
+      "null": 7838500
+    },
+    "trajectories": 366148,
+    "trajectory_labels": {
+      "null": 366148
+    }
+  },
+  "raw_bytes": 8198598032
+}

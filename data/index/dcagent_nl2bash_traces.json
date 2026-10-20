@@ -1,0 +1,19 @@
+{
+  "processed": {
+    "authors": {
+      "ai": 19847
+    },
+    "bytes": 3613834,
+    "path": "data/local/dcagent_nl2bash_traces.parquet",
+    "rows": 199386,
+    "sha256": "e6993bcb1aed66e6b5788b0db455bf3967a24f216c0ec8ee9165271dd56ff76a",
+    "step_labels": {
+      "null": 199386
+    },
+    "trajectories": 19847,
+    "trajectory_labels": {
+      "null": 19847
+    }
+  },
+  "raw_bytes": 60607972
+}

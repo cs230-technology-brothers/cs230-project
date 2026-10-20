@@ -43,7 +43,7 @@ def test_hf_files_are_downloaded_at_the_pinned_revision(monkeypatch, tmp_path, f
         return str(target)
 
     monkeypatch.setattr(fetch, "hf_hub_download", fake_download)
-    fetch.fetch(replace(fake_source, download=(HfFiles("org/repo", "a" * 40, ("data/x.parquet",)),)))
+    fetch.fetch(replace(fake_source, download=(HfFiles("org/repo", "a" * 40, ("data/x.parquet",), subdir="one"),)))
     assert calls == [("org/repo", "data/x.parquet", "dataset", "a" * 40)]
-    assert (tmp_path / "data" / "raw" / "fake" / "data" / "x.parquet").read_bytes() == PAYLOAD
+    assert (tmp_path / "data" / "raw" / "fake" / "one" / "data" / "x.parquet").read_bytes() == PAYLOAD
     assert index.read("fake")["raw_bytes"] == len(PAYLOAD)

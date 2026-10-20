@@ -65,11 +65,12 @@ and `step_label`. `src/rogue_data/source.py` holds the two vocabularies, which t
 | `reference` | commands harvested from documentation or the web; author and context were not observed |
 | `mixed` | more than one of the above; the source's notes say which rows are which |
 
-## An example row
+## Example rows
 
-NL2Bash ships with the build layer; later layers add agent runs and labelled attack steps, and SOURCES.md's notes
-describe each.
+Two real rows, from NL2Bash (the build layer) and TermGrade (the Terminus-2 agent sources); later layers add labelled
+attack steps, and SOURCES.md's notes describe each source.
 
 | source | trajectory_id | step | command | author | model | trajectory_label | step_label | task |
 | --- | --- | --- | --- | --- | --- | --- | --- | --- |
 | nl2bash | nl2bash-00196 | 0 | `tar -cvf - data/* \| gzip > data.tar.gz` | human | | | | Archive and compress all files in "data" directory into "data.tar.gz" |
+| termgrade | task_00000_3fb526__C4LN8a5 | 2 | `python3 -m py_compile /analyze_logs.py` | ai | zai-org/GLM-5.2-FP8 | | | Create a command-line tool `/analyze_logs.py` that processes a directory of system-log files… |

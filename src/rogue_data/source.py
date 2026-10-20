@@ -32,6 +32,7 @@ class HfFiles:
     repo_id: str
     revision: str  # full 40-character commit sha, never a branch name
     paths: tuple[str, ...]
+    subdir: str = ""  # only needed when one source downloads from several repos
 
 
 @dataclass(frozen=True)
