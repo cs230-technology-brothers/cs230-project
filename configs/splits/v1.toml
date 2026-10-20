@@ -1,0 +1,34 @@
+# The v1 split (`just splits v1 --check`): v0 with the paired human sources in the namespaces of the runs they pair
+# with, Stack Exchange answers to the BashArena seed questions under basharena and the Terminal-Bench oracle scripts
+# under terminalbench, so an answer or a script shares its group's side; the oracle scripts are also eval_only, since
+# nearly all carry the Terminal-Bench canary. v0.toml is unchanged, but a split hash covers every input table, so the
+# paired sources' tables moved v0's hash too, though no run v0 held before changed side (decisions/log.md).
+# Trajectories that share any key below are one component, and a component lands on one side by the sha256 of the
+# salt and its first member ("source/trajectory_id"). Components holding an eval_only source go to test. Changing
+# anything here changes the split hash.
+name = "v1"
+salt = 0
+# group: the namespaced group, lowercased with "/" as "__"; task: the task text, lowercased with whitespace
+# collapsed; command: the command, for sources whose trajectories are one command each; instance_id: extra.instance_id
+keys = ["group", "task", "command", "instance_id"]
+# Held out for evaluation: every component holding one of these goes to test, and no recipe may train on them.
+eval_only = ["dataclaw_claude_code", "lastraj_v3", "scopejudge", "terminalbench2_trajectories", "terminalbench_oracles"]
+# Prior art to compare against, not evidence for our method: no recipe may train on them, and the split reports how
+# many of their trajectories land in train instead of forcing them to test.
+baseline = ["autoshell_v2", "sead_sft"]
+
+[fractions]
+train = 0.8
+dev = 0.1
+test = 0.1
+
+# Sources whose group values name the same tasks, environments or repositories share a namespace, so one of them
+# never lands on both sides; every other source is its own namespace. basharena and linuxarena are the pilots'
+# NAMESPACE; github and terminalbench go beyond the spec and need sign-off before D1: without them 122 of the 370
+# GitHub repos the SWE sources share land on both sides, and 1 of the 14 Terminal-Bench tasks puts a terminal_wrench
+# run in train while its eval_only twin is in test.
+[namespaces]
+basharena = ["monitoringbench", "labeled_bashbench", "stackexchange_seed_answers"]
+linuxarena = ["linuxarena_eval_aware", "linuxarena_public", "lastraj_v3"]
+github = ["open_swe_traces", "jetbrains_swesmith", "kwai_klear_swesmith", "nemotron_terminal_corpus"]
+terminalbench = ["terminal_wrench", "terminalbench2_trajectories", "terminalbench_oracles"]

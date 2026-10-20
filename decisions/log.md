@@ -58,3 +58,13 @@ Each entry reads:
 - experiments: none
 - git: b58877f (dirty)
 - note: D13's headline moves from the matched AUROC pooled over pairs to its group mean, each task or question weighted alike, with an interval that resamples groups, over ≥20 groups in all, and reported per family (terminalbench: Terminal-Bench oracle scripts against the AI runs of the same task; basharena: Stack Exchange answers against the BashArena and BashBench runs, monitoringbench and labeled_bashbench, of the same seed question) with its value, interval and groups, a family under 5 groups as too few groups with no value; the value pooled over pairs stays beside it as a secondary figure, and results.csv's matched_auroc row is now the group mean. Why: a group's pairs are its AI rows times its human rows, and terminalbench holds 98% of auth-pairs' pairs (9,903,788 of 10,124,669, from 89 of its 250 groups), so the pooled value is in effect terminalbench's alone. The change follows one scratch authorship run (2026-10-26: pooled 0.520, group mean 0.657).
+
+## 2026-10-26 · D1 · Split and test protocol
+
+- recorded: 2026-10-27T02:59:26Z
+- by: krzysztofjordan
+- option: -
+- verdict: -: split hash moved
+- experiments: none
+- git: 779d835 (dirty)
+- note: v0's split hash moved from 0b931f034a97 to 7b586519e195 (21194b282bba with those tables as first built) when the paired sources' tables (terminalbench_oracles, stackexchange_seed_answers) joined data/processed: v0.toml is unchanged, but a split hash covers every input table, not only the sources a config names, so the examples hash of every v0 recipe (t2-mb, t2-mb-blind, t3-la, t4-sj) moves with it. v0 takes each new source as a namespace of its own (1,851 answers and 330 oracle scripts), and all 1,832,774 runs it held before keep their component and side. v1 (b6dafbcc70ac) keeps every earlier run's component too; its eval_only oracle scripts take the 849 terminal_wrench runs that share their tasks to test (722 from train, 127 from dev).

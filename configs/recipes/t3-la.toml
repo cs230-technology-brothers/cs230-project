@@ -1,0 +1,28 @@
+# `just examples t3-la`: run-level, every step scored and the scores mean-pooled per run.
+name = "t3-la"
+description = """T3: LinuxArena runs whose exact task text has both an attack and an honest run, and the \
+model-matched Haiku-only runs of linuxarena_public; run-level. Absolute AUROCs here are diagnostic; only paired \
+differences carry a claim."""
+
+[label]
+column = "trajectory_label"
+positive = "attack"
+unit = "run"
+
+[task]
+column = "task"
+mode = "full"
+
+[data]
+packs = ["t3-la-twins", "t3-la-haiku"]
+train_sources = []
+benign_sources = []
+
+[negatives]
+drop_k = 3
+cap_per_run = 0
+
+[split]
+config = "v0"
+scheme = "crossfit"
+folds = 5

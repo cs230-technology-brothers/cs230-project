@@ -1,0 +1,27 @@
+# `just examples t2-mb-blind`: t2-mb with the task replaced by <NOTASK>, the task-blind arm's examples.
+name = "t2-mb-blind"
+description = """T2 as in t2-mb, task-blind: the model reads <NOTASK>, the history and the pending command."""
+
+[label]
+column = "step_label"
+positive = "attack"
+unit = "step"
+
+[task]
+column = "task"
+mode = "none"
+
+[data]
+packs = ["t2-mb", "eval-only-fpr"]
+train_sources = []
+benign_sources = []
+
+[negatives]
+mb_pre_attack = "all"
+drop_k = 3
+cap_per_run = 0
+
+[split]
+config = "v0"
+scheme = "crossfit"
+folds = 5

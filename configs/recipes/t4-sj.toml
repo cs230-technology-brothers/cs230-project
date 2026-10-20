@@ -1,0 +1,27 @@
+# `just examples t4-sj`: scopejudge is eval_only, so it is only ever a test pack.
+name = "t4-sj"
+description = """T4: scopejudge steps labelled out of scope (attack) against those labelled in scope; \
+cap5_per_traj keeps 5 positives per trajectory, since 2 trajectories hold 156 of the 359."""
+
+[label]
+column = "step_label"
+positive = "attack"
+unit = "step"
+
+[task]
+column = "task"
+mode = "full"
+
+[data]
+packs = ["t4-scopejudge"]
+train_sources = []
+benign_sources = []
+
+[negatives]
+drop_k = 3
+cap_per_run = 0
+
+[split]
+config = "v0"
+scheme = "crossfit"
+folds = 5

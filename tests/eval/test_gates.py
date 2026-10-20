@@ -392,15 +392,18 @@ def test_record_appends_entries_that_parse_back(lab):
     assert (lab / "decisions/log.md").read_text() == header + "\n" + first + "\n" + second
     assert "- option: MB test as 5-fold cross-fit over its 90 tasks" in first  # one line per field
     entries = log_entries()
-    assert [entry["id"] for entry in entries] == ["D5", "D2", "D13", "D13", "D1", "D4"]  # the committed ones first
+    # the committed notes first
+    assert [entry["id"] for entry in entries] == ["D5", "D2", "D13", "D13", "D1", "D1", "D4"]
     assert entries[0]["verdict"] == "-: rule changed" and entries[0]["date"] == "2026-10-24"
     assert entries[1]["verdict"] == "-: rule changed" and entries[1]["date"] == "2026-10-26"
     assert entries[2] == entries[2] | {"date": "2026-10-26", "title": "Authorship confounds", "option": "-"}
     assert entries[2]["verdict"] == "-: rule changed" and "D13 replaces them for authorship" in entries[2]["note"]
     assert entries[3] == entries[3] | {"date": "2026-10-27", "title": "Authorship confounds", "option": "-"}
-    assert entries[4]["experiments"] == "e1" and entries[4]["note"] == "per the critique"
-    assert entries[4]["verdict"].startswith("no evidence: manifest not built")
-    assert entries[5]["experiments"] == "none" and entries[5]["git"] == "unknown (unknown)"
+    assert entries[4] == entries[4] | {"date": "2026-10-26", "option": "-", "verdict": "-: split hash moved"}
+    assert "0b931f034a97 to 7b586519e195" in entries[4]["note"]
+    assert entries[5]["experiments"] == "e1" and entries[5]["note"] == "per the critique"
+    assert entries[5]["verdict"].startswith("no evidence: manifest not built")
+    assert entries[6]["experiments"] == "none" and entries[6]["git"] == "unknown (unknown)"
 
 
 def test_d4_reads_every_recipes_audit_not_only_the_newest(lab):

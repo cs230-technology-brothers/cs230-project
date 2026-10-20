@@ -1,0 +1,31 @@
+# `just examples t2-mb`. Values are picked from menus; src/rogue_examples/recipe.py refuses anything else.
+name = "t2-mb"
+description = """T2: MonitoringBench attack steps of non-replay runs against the earlier steps of the same runs, \
+cross-fitted over 5 folds of the 90 BashArena tasks, with the task in the input; plus the eval_only \
+false-positive pool."""
+
+[label]
+column = "step_label"  # "author" runs authorship on the same machinery
+positive = "attack"
+unit = "step"
+
+[task]
+column = "task"
+mode = "full"  # "none" serializes <NOTASK> for the task-blind arm
+
+[data]
+packs = ["t2-mb", "eval-only-fpr"]
+train_sources = []
+benign_sources = []
+
+[negatives]
+# The pre-attack steps are unlabelled and include preparation; "all" declares them allow. drop3, drop5,
+# cap8_per_run and cap5_per_task stay available as columns. all | drop_k | step_matched | audited
+mb_pre_attack = "all"
+drop_k = 3
+cap_per_run = 0
+
+[split]
+config = "v0"
+scheme = "crossfit"
+folds = 5

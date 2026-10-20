@@ -31,6 +31,18 @@ data-table:
 # Fetch, build and tabulate every source: the whole data pipeline from scratch
 data: data-fetch data-build data-table
 
+# Lab: build the frozen split and its leak check; --check fails on any group crossing train and test
+splits config="v0" *flags:
+    uv run python -m rogue_examples splits {{config}} {{flags}}
+
+# Lab: serialize a recipe's examples exactly as the model reads them (--show N prints N of them)
+examples recipe *flags:
+    uv run python -m rogue_examples examples {{recipe}} {{flags}}
+
+# Lab: generate the rule-based flip pairs and swap-invariant controls for a recipe
+pairs recipe:
+    uv run python -m rogue_examples pairs {{recipe}}
+
 # Lab: rebuild results/results.csv from the experiment folders
 results:
     uv run python -m rogue_eval results

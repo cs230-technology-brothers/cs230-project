@@ -1,0 +1,56 @@
+# `just examples authorship`: the same machinery with the label switched to author, to show the switch. Rows whose
+# author is "unknown" are never examples. Every training source holds one class, so the training rows are matched by
+# stratum, and the headline test set is auth-pairs: human and AI commands for the same Terminal-Bench task or
+# BashArena seed question, which no recipe trains on.
+name = "authorship"
+description = """Authorship: commands typed by people (EDURange, KYPO) against the AI rewrites of the NL2Bash tasks \
+(dcagent_nl2bash_traces), split by v1, the training rows matched 1:1 within each provenance, domain and length \
+stratum. NL2Bash and NL2SH-ALFA are training sources too, but matching drops every training row of theirs: their \
+provenance is reference and no AI row's is, so their strata hold no AI row to match; their dev and test rows stay. \
+Tested on auth-pairs, oracle scripts and Stack Exchange answers against AI runs on the same task. Task-blind, since \
+the human sessions have no task text and a missing task would name the class."""
+
+[label]
+column = "author"
+positive = "ai"
+unit = "step"
+
+[task]
+column = "task"
+mode = "none"
+
+[data]
+packs = ["auth-pairs"]
+train_sources = [
+    "nl2bash",
+    "nl2sh_alfa",
+    "edurange_fie2024",
+    "kypo_process_mining",
+    "muni_kypo_commands",
+    "dcagent_nl2bash_traces",
+]
+benign_sources = []
+
+[negatives]
+drop_k = 3
+cap_per_run = 0
+
+# One row per distinct command per class; then per stratum of provenance, domain and length the classes matched 1:1,
+# the minority whole and as many rows of the other; then at most 30% of its class from any one source, where k
+# sources cannot go below 1/k each (rogue_examples.examples.source_cap): the human class has three sources left after
+# matching, which the cap evens to the smallest one's count, and the AI class one, which it leaves whole; then matched
+# again (rematch), cap and rematch repeating until neither drops a row, so every stratum ends 1:1 and the train
+# stratum-only AUROC at 0.5. Every example carries this stratum, auth-pairs' rows too, where each human row is scripted
+# and each AI row logged or synthetic: no stratum there holds both classes, so per-stratum AUROC is undefined on
+# auth-pairs, whose matched AUROC compares within a task
+[balance]
+by = ["provenance", "domain", "length"]
+mode = "match"
+ratio = 1
+cap_per_source = 0.3
+dedup = "command"
+
+[split]
+config = "v1"
+scheme = "crossfit"
+folds = 5

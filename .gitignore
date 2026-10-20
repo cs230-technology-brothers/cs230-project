@@ -226,4 +226,7 @@ data/local/
 data/processed/*.parquet.partial
 
 # Lab outputs: splits, examples, pairs and experiments are rebuilt from the tables and configs
+data/splits/
+data/examples/
+data/pairs/
 runs/

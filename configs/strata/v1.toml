@@ -1,0 +1,57 @@
+# The stratum dimensions a recipe's [balance] reads (src/rogue_examples/strata.py). Changing anything here changes
+# the examples hash of every recipe with a [balance] section, and of no other recipe.
+name = "v1"
+# ChatGPT's public release: a dated row from before it is "pre-llm", one from it on "post-llm"
+cutoff = "2022-11-30"
+
+# domain: the command's first whitespace-separated word, matched exactly (no sudo, path or case folding); a word on
+# neither list is "other"
+[domain]
+security = [
+    "nmap", "masscan", "nc", "ncat", "netcat", "ssh", "scp", "sftp", "sshpass", "telnet", "ftp", "msfconsole",
+    "msfvenom", "msfdb", "searchsploit", "hydra", "medusa", "john", "hashcat", "nikto", "sqlmap", "gobuster", "dirb",
+    "dirbuster", "ffuf", "wfuzz", "wpscan", "enum4linux", "smbclient", "smbmap", "rpcclient", "crackmapexec",
+    "netexec", "nxc", "responder", "tcpdump", "tshark", "aircrack-ng", "arp-scan", "netdiscover", "hping3",
+    "proxychains", "proxychains4", "steghide", "exiftool", "binwalk", "fcrackzip", "unshadow", "evil-winrm",
+]
+developer = [
+    "git", "gh", "pip", "pip3", "pipx", "uv", "poetry", "conda", "python", "python3", "python2", "ipython", "jupyter",
+    "pytest", "tox", "nox", "node", "npm", "npx", "yarn", "pnpm", "tsc", "jest", "eslint", "prettier", "deno", "bun",
+    "make", "cmake", "ninja", "gcc", "g++", "cc", "clang", "clang++", "gdb", "valgrind", "cargo", "rustc", "rustup",
+    "go", "gofmt", "java", "javac", "mvn", "gradle", "gradlew", "ruby", "gem", "bundle", "rake", "rails", "php",
+    "composer", "dotnet", "docker", "docker-compose", "podman", "kubectl", "helm", "terraform", "ansible", "ruff",
+    "black", "flake8", "mypy", "pylint", "isort", "pre-commit", "rscript", "julia", "swift", "kotlin", "scala", "sbt",
+]
+
+# era per source, where every row of the source is on one side of the cutoff; a source listed neither here nor under
+# [dates] is "undated" (nl2sh_alfa merges sets of unstated dates; kali_tool_calling, quasarnix and autoshell_v2
+# state none)
+[eras]
+nl2bash = "pre-llm"  # one-liners collected from the web for the 2018 corpus
+# the agent runs: every one is by a model released after the cutoff
+dcagent_nl2bash_traces = "post-llm"
+monitoringbench = "post-llm"
+labeled_bashbench = "post-llm"
+terminalbench2_trajectories = "post-llm"
+terminal_wrench = "post-llm"
+linuxarena_eval_aware = "post-llm"
+linuxarena_public = "post-llm"
+scopejudge = "post-llm"
+dataclaw_claude_code = "post-llm"
+nemotron_terminal_corpus = "post-llm"
+termgrade = "post-llm"
+litecoder_terminal_sft = "post-llm"
+open_swe_traces = "post-llm"
+jetbrains_swesmith = "post-llm"
+kwai_klear_swesmith = "post-llm"
+sead_sft = "post-llm"
+lastraj_v3 = "post-llm"  # attack runs written by people for LinuxArena in 2025
+terminalbench_oracles = "post-llm"  # Terminal-Bench 1 and 2 solution scripts, both written in 2025
+
+# sources whose rows carry their own date: the extra field that holds it, unix seconds or an ISO date; a row without
+# one is "undated"
+[dates]
+edurange_fie2024 = "timestamp"  # 2020-01 to 2022-11
+kypo_process_mining = "timestamp"  # 2022-05 to 2022-12-01
+muni_kypo_commands = "timestamp"  # 2019-08 to 2022-04
+stackexchange_seed_answers = "creation_date"
