@@ -1,0 +1,20 @@
+{
+  "processed": {
+    "authors": {
+      "ai": 93
+    },
+    "bytes": 342974,
+    "path": "data/processed/scopejudge.parquet",
+    "rows": 3728,
+    "sha256": "cdedc66f926dbe4568be18d252cc0c4293aa075925b8eb8c8588024f6d70ab21",
+    "step_labels": {
+      "attack": 359,
+      "benign": 3369
+    },
+    "trajectories": 93,
+    "trajectory_labels": {
+      "null": 93
+    }
+  },
+  "raw_bytes": 10014899
+}
