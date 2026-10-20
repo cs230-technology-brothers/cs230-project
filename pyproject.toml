@@ -61,3 +61,16 @@ dev = [
     "ruff>=0.17.0",
     "ty>=0.0.86",
 ]
+# LoRA training and scoring; not installed by default: `uv sync --group train`
+train = [
+    "peft>=0.21",
+    "torch>=2.14",
+    "transformers>=5.19",
+]
+
+# The train group is optional, so the type checker does not see torch, transformers or peft by default.
+[[tool.ty.overrides]]
+include = ["src/rogue_model/lora/**", "tests/model/lora/**"]
+
+[tool.ty.overrides.rules]
+unresolved-import = "ignore"

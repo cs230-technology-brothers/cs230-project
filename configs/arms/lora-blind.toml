@@ -1,0 +1,32 @@
+# `just train t3-la lora-blind 0`. Values are picked from menus; src/rogue_model/lora/arms.py refuses anything else.
+name = "lora-blind"
+kind = "lora"
+description = """LoRA on the base model, task-blind: the task is replaced by <NOTASK> whatever the recipe says, so \
+the model reads only the history and the pending command."""
+task = "none"  # "recipe" keeps the recipe's task
+pairs = "score"  # flip pairs are scored as auto-pairs, never trained on: none | score | train
+model = "q06b"  # q06b | q17b | q4b
+
+[lora]
+r = 16
+alpha = 32
+dropout = 0.05
+
+[train]
+learning_rate = 2e-4  # cosine decay after the warmup
+warmup = 0.03  # share of the optimizer steps
+batch = 8
+accumulation = 8
+epochs = 1
+n_train = 0  # examples trained on per fold, sampled by a stable hash; 0 for all
+save_steps = 500  # optimizer steps between checkpoints; a spot run resumes from the last one
+eval_steps = 50  # optimizer steps between dev AUROC points on the curve
+dev_max = 2000
+gradient_checkpointing = true
+
+[score]
+batch = 16  # the most texts in a scoring or dev-evaluation batch; [train] batch caps a training batch
+# every batch, training ones too, pads to at most count x longest tokens: the old training micro-batch envelope
+# ([train] batch 8 x 4096), which activations and gradients make the binding one
+batch_tokens = 32768
+sample_max = 20000  # rows scored from each set no fold covers (eval-only-fpr, the pool's dev and test); 0 for all

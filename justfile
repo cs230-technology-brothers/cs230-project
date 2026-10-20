@@ -63,6 +63,31 @@ baseline recipe arm seed="0":
 import-pilots dir="../next-steps/monitor-pilot/out":
     uv run python -m rogue_model.baselines import-pilots {{dir}}
 
+# Lab: train a LoRA arm (needs the train group; downloads the pinned base model on first use); flags such as
+# --fold, --max-steps, --restart and --device pass through
+train recipe arm seed="0" *flags:
+    uv run --group train python -m rogue_model.lora train {{recipe}} {{arm}} --seed {{seed}} {{flags}}
+
+# Lab: the prompted Qwen3-1.7B instruct comparator, inference only
+prompted recipe arm="prompted" seed="0":
+    uv run --group train python -m rogue_model.lora prompted {{recipe}} --arm {{arm}} --seed {{seed}}
+
+# Lab: score every step of an experiment's test trajectories for the reader's score lane
+predict exp *flags:
+    uv run --group train python -m rogue_model.lora predict {{exp}} {{flags}}
+
+# Lab: measure training throughput on this machine
+bench model="q06b" *flags:
+    uv run --group train python -m rogue_model.lora bench {{model}} {{flags}}
+
+# Lab: plan a spot run on AWS; refuses past the spend guard or without a fresh shortcut audit (--go launches)
+aws-up recipe arm *flags:
+    uv run python -m rogue_model.aws up {{recipe}} {{arm}} {{flags}}
+
+# Lab: copy an experiment folder back from the instance, without the adapter
+aws-pull exp:
+    uv run python -m rogue_model.aws pull {{exp}}
+
 # Lab: rebuild results/results.csv from the experiment folders
 results:
     uv run python -m rogue_eval results
