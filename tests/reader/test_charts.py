@@ -123,3 +123,26 @@ def test_auroc_ticks_fall_every_tenth_from_the_axis_low_end():
     assert charts.tenths(0.5) == [0.5, 0.6, 0.7, 0.8, 0.9, 1.0]
     assert charts.tenths(0.45) == [0.5, 0.6, 0.7, 0.8, 0.9, 1.0]  # a lower bound below 0.5 adds no crowded tick
     assert charts.tenths(0.3) == [0.3, 0.4, 0.5, 0.6, 0.7, 0.8, 0.9, 1.0]
+
+
+def test_slices_set_arm_a_against_arm_b_per_slice_in_an_auroc_and_a_tpr_panel():
+    frame = pd.DataFrame(
+        {
+            "row": ["all positives (40)", "sudo_edit (20)", "(no family named) (2)"],
+            "auroc_a": [0.6, 0.55, 0.4],
+            "auroc_b": [0.9, 0.95, 0.7],
+            "tpr_a": [0.1, 0.2, None],  # no TPR at the rate: no dot
+            "tpr_b": [0.4, 0.5, None],
+        }
+    )
+    auroc, tpr = charts.slices(frame, "dark", "TPR at 1% FPR").to_dict()["hconcat"]
+    for panel, metric, title in ((auroc, "auroc", "AUROC"), (tpr, "tpr", "TPR at 1% FPR")):
+        rule, a, b = panel["layer"]
+        assert [layer["mark"]["type"] for layer in panel["layer"]] == ["rule", "point", "circle"]
+        assert (rule["encoding"]["x"]["field"], rule["encoding"]["x2"]["field"]) == (f"{metric}_a", f"{metric}_b")
+        assert a["encoding"]["x"]["title"] == title and a["mark"]["color"] == charts.MUTED  # A hollow and gray
+        assert b["mark"]["color"] == charts.SLOTS["dark"][0]
+        assert a["encoding"]["y"]["sort"] == list(frame["row"])
+    assert auroc["layer"][1]["encoding"]["x"]["scale"]["domain"] == [0.4, 1.0]  # down to the lowest AUROC
+    assert tpr["layer"][1]["encoding"]["x"]["scale"]["domain"] == [0, 1]
+    assert tpr["layer"][1]["encoding"]["y"]["axis"] is None  # the slices are named once, on the left

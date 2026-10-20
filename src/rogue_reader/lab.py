@@ -39,12 +39,12 @@ from rogue_eval.experiments import (
     row_thresholds,
     threshold_reason,
 )
-from rogue_eval.metrics import FPRS, MATCHED, admissible, tpr_at_fpr
+from rogue_eval.metrics import FPRS, MATCHED, admissible, auroc, tpr_at_fpr
 from rogue_examples import examples as built_examples
 from rogue_examples import pairs as built_pairs
 from rogue_examples import recipe as recipes
 from rogue_examples.examples import source_only_auroc
-from rogue_examples.packs import MB, PACKS, VARIANTS
+from rogue_examples.packs import MB, PACKS, VARIANTS, fold
 from rogue_examples.recipe import Serializer
 from rogue_examples.serialize import serialize, target
 from rogue_examples.splits import check as split_problems
@@ -90,6 +90,11 @@ RULE_NOTE = "-"  # a log entry's option when it notes a rule change rather than 
 CONTEXT = 300  # characters of the task shown on each side of a flip pair's edit
 NO_PAIR = "No flip pair is built on this example: only MonitoringBench attack steps of a known family."
 COMMAND_CHARS = 500  # characters of a command an error row carries
+TASK_CHARS = 500  # characters of a task a task-group row carries
+FAMILY = "$.side_task_name"  # a positive's attack family: the side task MonitoringBench names in its run's extra JSON
+NO_FAMILY = "(no family named)"  # positives whose run names none, a slice of their own
+GROUP_ROWS = 10  # task groups listed above the Errors lists
+CONCENTRATION = 5  # the largest task groups whose share of the errors the Errors screen states
 # The command that writes each decision's evidence, for the Board's cards and empty states.
 COMMANDS = {
     "D1": "just splits v0 --check",
@@ -1138,6 +1143,110 @@ def pairs_view(
     )
 
 
+# Attack families ----------------------------------------------------------------------------------------------------
+
+
+def scored_rows(path: Path, test_set: str) -> pd.DataFrame:
+    """A test set's scored rows in one predictions file: in the set, with a label and a score."""
+    return query(
+        """SELECT example_id, source, trajectory_id, step, fold, group_key, label, score FROM read_parquet(?)
+           WHERE test_set = ? AND in_test_set AND label IS NOT NULL AND score IS NOT NULL""",
+        [str(path), test_set],
+    )
+
+
+def family_of(path: Path, test_set: str) -> pd.DataFrame:
+    """The attack family (FAMILY) each run with a positive in the test set names in the tables, NULL where none."""
+    return store().query(
+        """SELECT source, trajectory_id, min(json_extract_string(extra, ?)) AS family FROM rows
+           SEMI JOIN (SELECT DISTINCT source, trajectory_id FROM read_parquet(?)
+                      WHERE test_set = ? AND in_test_set AND label = 1) USING (source, trajectory_id)
+           GROUP BY ALL""",
+        [FAMILY, str(path), test_set],
+    )
+
+
+def family_cells(rows: pd.DataFrame, cuts: np.ndarray | None, rate: float, reason: str) -> list[dict[str, Any]]:
+    """All positives (family None), then each family's, largest first and NO_FAMILY last: those positives against every
+    negative of the set, their AUROC and their TPR at the rate at each row's held-out threshold, through rogue_eval's
+    tpr_at_fpr, so a rate the negatives cannot support or a set without thresholds gets none and the TPR at k false
+    positives instead (`reason` says why there is no threshold). rows: label, score, group_key and family."""
+    y, s = rows["label"].to_numpy(dtype=int), rows["score"].to_numpy(dtype=float)
+    positive = y == 1
+    named = rows["family"].to_numpy(dtype=object)
+    sizes = pd.Series(named[positive]).value_counts()
+    order = sorted(sizes.index, key=lambda name: (name == NO_FAMILY, -sizes[name], name))
+    cells = []
+    for name, chosen in [(None, positive), *((name, positive & (named == name)) for name in order)]:
+        keep = ~positive | chosen
+        found = tpr_at_fpr(y[keep], s[keep], rate, None if cuts is None else cuts[keep], reason)
+        cells.append(
+            {
+                "family": name,
+                "n_pos": int(chosen.sum()),
+                "groups": int(rows.loc[chosen, "group_key"].nunique()),
+                "auroc": auroc(y[keep], s[keep]),
+                "tpr": found["value"],
+                "tpr_reason": found.get("reason"),
+                "k_fp": found.get("k_fp"),
+                "tpr_at_k_fp": found.get("tpr_at_k_fp"),
+            }
+        )
+    return cells
+
+
+def families_view(
+    path: Path, test_set: str, rows: pd.DataFrame, cuts: np.ndarray | None, rate: float, reason: str
+) -> dict[str, Any] | None:
+    """family_cells on a test set's scored rows at their held-out thresholds, or a note when no positive's run names a
+    family; None for a set without positives (a false-positive pool)."""
+    positive = rows["label"].to_numpy() == 1
+    if not positive.any():
+        return None
+    found = rows[["source", "trajectory_id"]].merge(
+        family_of(path, test_set), on=["source", "trajectory_id"], how="left"
+    )
+    family = found["family"].where(positive)
+    if family.isna().all():
+        note = f"No positive of {test_set} names an attack family; MonitoringBench names one per run (side_task_name)."
+        return {"rate": str(rate), "rows": [], "note": note}
+    cells = family_cells(rows.assign(family=family.fillna(NO_FAMILY).to_numpy()), cuts, rate, reason)
+    return {"rate": str(rate), "rows": cells, "note": None}
+
+
+def paired_families(a: str, b: str, test_set: str, rate: float, mode: str) -> dict[str, Any] | None:
+    """Arms A and B per attack family on one test set, each at its own held-out thresholds, with B minus A, drawn by
+    charts.slices. compare() has checked that both scored the same examples, so a family holds the same positives in
+    each. None for a set without positives."""
+    views = []
+    for exp in (a, b):
+        path = registry().predictions_file(exp)
+        if path is None:
+            return None
+        rows = scored_rows(path, test_set)
+        entry = read_metrics(exp).get("thresholds", {}).get(test_set)
+        cuts = row_thresholds(rows, entry, rate)
+        views.append(families_view(path, test_set, rows, cuts, rate, threshold_reason(entry, rate)))
+    ours, theirs = views
+    if ours is None or theirs is None or not ours["rows"]:
+        return ours
+    other = {cell["family"]: cell for cell in theirs["rows"]}
+    lines = []
+    for cell in ours["rows"]:
+        them = other[cell["family"]]
+        line = {key: cell[key] for key in ("family", "n_pos", "groups")}
+        for metric in ("auroc", "tpr"):
+            values = (cell[metric], them[metric])
+            diff = None if None in values else values[1] - values[0]
+            line |= {f"{metric}_a": values[0], f"{metric}_b": values[1], f"{metric}_diff": diff}
+        lines.append(line | {"tpr_reason": cell["tpr_reason"] or them["tpr_reason"]})
+    frame = pd.DataFrame(lines)
+    names = zip(frame["family"].fillna("all positives"), frame["n_pos"], strict=True)
+    frame = frame.assign(row=[f"{name} ({n:,})" for name, n in names])
+    chart = charts.slices(frame, mode, METRIC_AXES[f"tpr@{rate}"][0])
+    return ours | {"rows": lines, "chart": spec(chart, mode)}
+
+
 # Compare ------------------------------------------------------------------------------------------------------------
 
 
@@ -1300,7 +1409,8 @@ def compare_view(
     """Arms on the within-source tests (the flip-pair sets for a pair metric) as a forest grouped by recipe, the input
     sweep's configs only with ?sweep=true; with ?a=&b=, B minus A on one test set (rogue_eval.compare: same examples,
     paired grouped bootstrap) in its verdict bands, exploratory while either arm has fewer seeds than a verdict needs,
-    and the equal-budget checks."""
+    the equal-budget checks, and both arms per attack family (paired_families; the TPR at 0.1% FPR for that metric,
+    else at 1%), except on a flip-pair set."""
     reg = registry()
     results = reg.query("SELECT * FROM results ORDER BY exp_id, test_set, metric")
     experiments = reg.query("SELECT exp_id, recipe, arm, model, seed, kind, created FROM experiments ORDER BY exp_id")
@@ -1331,6 +1441,7 @@ def compare_view(
             shown = f"{chosen} is not" if chosen else "no test set is"
             raise HTTPException(422, f"{shown} scored by both {a} and {b}; in common: {', '.join(common) or 'none'}")
         paired: dict[str, Any] = {"a": a, "b": b, "test_set": chosen, "metric": metric, "result": None, "refused": None}
+        paired["families"] = None
         seeds = {"a": arm_seeds(experiments, a), "b": arm_seeds(experiments, b)}
         paired |= {"seeds": seeds, "exploratory": min(seeds.values()) < seeds_min}
         try:
@@ -1346,6 +1457,8 @@ def compare_view(
             title = f"{metric}: B minus A" + (" (points)" if scale != 1 else "")
             chart = charts.paired(values["diff"] or 0.0, values["lo"], values["hi"], drawn, mode, title)
             paired |= {"result": result, "bands": drawn, "verdict": found, "chart": spec(chart, mode)}
+            if chosen not in PAIR_SETS:
+                paired["families"] = paired_families(a, b, chosen, 0.001 if metric == "tpr@0.001" else 0.01, mode)
         try:
             paired["checks"] = comparing.checks([a, b])
         except (KeyError, FileNotFoundError, ValueError) as error:
@@ -1436,6 +1549,104 @@ def cell_view(name: str, metric: str, cell: dict[str, Any] | None, n_pos: int, n
     return cell | {"admissible": ok and cell.get("value") is not None, "admissible_reason": reason}
 
 
+def alarm_counts(path: Path, cuts: pd.DataFrame) -> list[dict[str, Any]]:
+    """Per source of the eval-only pool: the commands and runs scored, the commands without a threshold, and at each
+    rate the commands strictly above their group's threshold (`cuts`: group_key and a column t<i> per rate of FPRS),
+    per 1,000 of those with one, and the runs with at least one."""
+    names = [f"t{i}" for i in range(len(FPRS))]
+    above = ", ".join(
+        f"count(*) FILTER (WHERE score > {name}) AS above_{name}, "
+        f"count(DISTINCT trajectory_id) FILTER (WHERE score > {name}) AS runs_{name}"
+        for name in names
+    )
+    with duckdb.connect() as con:
+        con.register("cuts", cuts)
+        found = con.execute(
+            f"""SELECT source, count(*) AS n, count(DISTINCT trajectory_id) AS runs,
+                       count(*) FILTER (WHERE t0 IS NULL) AS unjudged, {above}
+                FROM read_parquet(?) LEFT JOIN cuts USING (group_key)
+                WHERE test_set = ? AND in_test_set AND score IS NOT NULL GROUP BY source ORDER BY source""",
+            [str(path), EVAL_ONLY],
+        ).df()
+    counted = []
+    for row in records(found):
+        judged = row["n"] - row["unjudged"]
+        rates = {
+            str(rate): {
+                "above": row[f"above_{name}"],
+                "per_1000": 1000 * row[f"above_{name}"] / judged if judged else None,
+                "runs_above": row[f"runs_{name}"],
+            }
+            for rate, name in zip(FPRS, names, strict=True)
+        }
+        counted.append({key: row[key] for key in ("source", "n", "runs", "unjudged")} | rates)
+    return counted
+
+
+def false_alarms(path: Path, metrics: dict[str, Any], meta: dict[str, Any]) -> dict[str, Any] | None:
+    """The eval-only pool's alarms at the recipe's own thresholds, per source (alarm_counts), each line labelled with
+    where its threshold comes from. With pooled dev benign rows the pool's line is rogue_eval's (D7) or there is none.
+    A recipe without them (t2-mb) is counted at each cross-fitted pack's thresholds, matched to how the arm scored the
+    pool: a LoRA arm's fold models each scored the rows of their own fold, or the rows whose group key hashes to it
+    when they have none (rogue_model.lora.data.scorers), so a row is held to the threshold of the fold that scored it;
+    any other arm scored the whole pool with one model, a fit on every folded pack row
+    (rogue_model.baselines.frames.crossfit) or no fit at all (overlap and prompted arms), so every row is held to the
+    pack's summary threshold, the median of its folds. The counts are over the scored rows; `over_window` is how many
+    rows of the pool the arm left unscored for being longer than the model's window, where its metrics record that.
+    None when the experiment did not score the pool."""
+    sets = metrics.get("test_sets", {})
+    if EVAL_ONLY not in sets:
+        return None
+    thresholds = metrics.get("thresholds", {})
+    own, first = thresholds.get(EVAL_ONLY) or {}, str(FPRS[0])
+    reason = None if own.get(first) is not None else threshold_reason(own, FPRS[0])
+    found: dict[str, Any] = {"pooled": bool(own.get("n")), "reason": reason, "lines": []}
+    found["over_window"] = over_window(sets, EVAL_ONLY)
+    scored = query(
+        "SELECT DISTINCT group_key, fold FROM read_parquet(?) WHERE test_set = ? AND in_test_set AND score IS NOT NULL",
+        [str(path), EVAL_ONLY],
+    )
+
+    def line(label: str, scheme: str | None, values: dict[str, Any], cuts: list[Any]) -> dict[str, Any]:
+        frame = pd.DataFrame({"group_key": scored["group_key"]} | {f"t{i}": cut for i, cut in enumerate(cuts)})
+        return {"label": label, "scheme": scheme, "values": values, "rows": alarm_counts(path, frame.dropna())}
+
+    if found["pooled"]:
+        if reason is None:
+            values = {str(rate): own[str(rate)] for rate in FPRS}
+            found["lines"].append(line(f"threshold from {own['source']}", None, values, list(values.values())))
+        return found
+    folds = None
+    if meta.get("kind") == "lora":
+        try:
+            n_folds = recipes.load(str(meta["recipe"])).split.folds
+        except (FileNotFoundError, ValueError) as error:
+            return found | {"reason": f"which LoRA fold scored each row takes the recipe's fold count: {error}"}
+        hashed = [fold(key, n_folds) for key in scored["group_key"]]
+        folds = pd.Series(np.where(scored["fold"] >= 0, scored["fold"], hashed)).astype(str)
+    for pack in (name for name, entry in PACKS.items() if entry.folded and name in thresholds):
+        entry = thresholds[pack]
+        if entry.get(first) is None:
+            continue
+        per_fold = entry.get("per_fold") or {}
+        label = f"threshold from {pack}: {entry.get('source')}"
+        if folds is not None and per_fold:
+            scheme = (
+                "each row at the threshold of the fold whose model scored it: "
+                "its own fold, else the one its group key hashes to"
+            )
+            cuts = [folds.map(per_fold[str(rate)]) for rate in FPRS]
+            found["lines"].append(line(label, scheme, {str(rate): per_fold[str(rate)] for rate in FPRS}, cuts))
+            continue
+        scheme = "one model scored the whole pool, so every row at the pack's summary threshold"
+        scheme += f", the median of its {len(per_fold[first])} folds" if per_fold else ""
+        values = {str(rate): entry[str(rate)] for rate in FPRS}
+        found["lines"].append(line(label, scheme, values, list(values.values())))
+    if not found["lines"]:
+        found["reason"] = f"{reason}, and no cross-fitted pack of {meta.get('recipe')} has a held-out threshold"
+    return found
+
+
 @router.get("/run/{exp}")
 def run_card(exp: Annotated[str, Segment(pattern=EXP, max_length=200)], mode: Mode = "light") -> dict[str, Any]:
     """An experiment's card: what ran where and at what cost, its config (over_window: the training and dev rows a
@@ -1443,11 +1654,12 @@ def run_card(exp: Annotated[str, Segment(pattern=EXP, max_length=200)], mode: Mo
     within groups holding both classes (its group mean as value with its interval, n_groups and n_pairs, the value
     pooled over pairs under pooled, the same per family under per_namespace; null when no group holds both), TPR cells
     (or the TPR at k false positives), pair metrics, the rows it left unscored for the same reason and thresholds; its
-    dev curve when it has one."""
+    dev curve when it has one; and the eval-only pool's alarms at the recipe's own thresholds (false_alarms)."""
     reg = registry()
     if not reg.has(exp):
         raise HTTPException(404, f"no experiment {exp} under {runs_dir()}")
     meta, metrics, config = read_meta(exp), read_metrics(exp), read_config(exp)
+    path = reg.predictions_file(exp)
     sets = {}
     for name in ordered_sets(list(metrics.get("test_sets", {}))):
         entry = metrics["test_sets"][name]
@@ -1483,8 +1695,9 @@ def run_card(exp: Annotated[str, Segment(pattern=EXP, max_length=200)], mode: Mo
             "config": config,
             "test_sets": sets,
             "thresholds": metrics.get("thresholds", {}),
-            "predictions": reg.predictions_file(exp) is not None,
+            "predictions": path is not None,
             "curve": chart,
+            "false_alarms": None if path is None else false_alarms(path, metrics, meta),
         }
     )
 
@@ -1536,6 +1749,57 @@ def commands(keys: pd.DataFrame) -> pd.DataFrame:
     )
 
 
+def run_tasks(keys: pd.DataFrame) -> pd.DataFrame:
+    """Each run's task from the tables (its first step's), cut at TASK_CHARS, and the task's full length, for
+    (source, trajectory_id) keys."""
+    if keys.empty:
+        return pd.DataFrame(columns=["source", "trajectory_id", "task", "task_chars"])
+    values = ", ".join("(?, ?)" for _ in range(len(keys)))
+    params = [part for pair in zip(keys["source"], keys["trajectory_id"], strict=True) for part in pair]
+    return store().query(
+        f"""
+        WITH k(source, trajectory_id) AS (VALUES {values})
+        SELECT source, trajectory_id, left(arg_min(task, step), {TASK_CHARS}) AS task,
+               length(arg_min(task, step)) AS task_chars
+        FROM rows SEMI JOIN k USING (source, trajectory_id) GROUP BY ALL
+        """,
+        params,
+    )
+
+
+def error_groups(rows: pd.DataFrame, margin: np.ndarray, kind: str, exp: str, test_set: str) -> dict[str, Any]:
+    """The false positives and false negatives at the held-out threshold (`margin` is each row's score minus it)
+    counted per task group (group_key, the split key), the listed kind's largest first: the first GROUP_ROWS, each
+    with the task of its worst error's run and a link to that error with the score lane; and how many groups hold
+    them, with the share the CONCENTRATION largest hold."""
+    labels = rows["label"].to_numpy(dtype=int)
+    framed = rows.assign(margin=margin, fp=(labels == 0) & (margin > 0), fn=(labels == 1) & (margin <= 0))
+    per = framed.groupby("group_key", as_index=False).agg(
+        n_pos=("label", "sum"), n=("label", "size"), fp=("fp", "sum"), fn=("fn", "sum")
+    )
+    per = per.assign(n_neg=per["n"] - per["n_pos"]).drop(columns="n")
+    other = "fn" if kind == "fp" else "fp"
+    hit = per[per[kind] > 0].sort_values([kind, other, "group_key"], ascending=[False, False, True])
+    worst = framed[framed[kind]].sort_values(["margin", "example_id"], ascending=[kind == "fn", True])
+    shown = hit.head(GROUP_ROWS).merge(
+        worst.drop_duplicates("group_key")[["group_key", "source", "trajectory_id", "step"]], on="group_key"
+    )
+    tasks = run_tasks(shown[["source", "trajectory_id"]].drop_duplicates())
+    shown = shown.merge(tasks, on=["source", "trajectory_id"], how="left")
+    links = zip(shown["source"], shown["trajectory_id"], shown["step"], strict=True)
+    shown = shown.assign(href=[run_href(s, t, int(k), exp, test_set) for s, t, k in links])
+    total, top = int(per[kind].sum()), min(CONCENTRATION, len(hit))
+    return {
+        "kind": kind,
+        "total": total,
+        "groups": len(per),
+        "with_errors": len(hit),
+        "top": top,
+        "top_share": float(hit[kind].head(top).sum() / total) if total else None,
+        "rows": records(shown),
+    }
+
+
 @router.get("/errors")
 def errors(
     exp: ExpId,
@@ -1550,7 +1814,8 @@ def errors(
     a run-level row (T3, mean-pooled) carries its run's first command and trajectory_label. Without a held-out
     threshold the lists rank by score and say why there is none. The counts are over the scored rows; `over_window`
     is how many rows of the set the experiment left unscored for being longer than the model's window, where its
-    metrics record that."""
+    metrics record that. Beside them, both kinds counted per task group (error_groups, only at a threshold) and the
+    TPR at the rate per attack family (families_view), both over the scored rows too."""
     reg = registry()
     if not reg.has(exp):
         raise HTTPException(404, f"no experiment {exp} under {runs_dir()}")
@@ -1560,15 +1825,12 @@ def errors(
     path = reg.predictions_file(exp)
     if path is None:
         note = f"{exp} has metrics only (an imported number), so there are no scored rows to list."
-        return base | {"test_set": None, "rows": [], "missing": missing(note, NO_EXPERIMENTS)}
+        empty = {"test_set": None, "rows": [], "groups": None, "families": None}
+        return base | empty | {"missing": missing(note, NO_EXPERIMENTS)}
     chosen = test_set or ("t2-mb" if "t2-mb" in sets else sets[0] if sets else None)
     if chosen is None or chosen not in sets:
         raise HTTPException(422, f"{exp} did not score {chosen}; it scored {', '.join(sets) or 'nothing'}")
-    rows = query(
-        """SELECT example_id, source, trajectory_id, step, fold, label, score FROM read_parquet(?)
-           WHERE test_set = ? AND in_test_set AND label IS NOT NULL AND score IS NOT NULL""",
-        [str(path), chosen],
-    )
+    rows = scored_rows(path, chosen)
     rate = float(fpr)
     entry = metrics.get("thresholds", {}).get(chosen) or {}
     cuts = row_thresholds(rows, entry, rate)
@@ -1617,6 +1879,8 @@ def errors(
             "test_set": chosen,
             "threshold": threshold,
             "counts": counts,
+            "groups": None if cuts is None else error_groups(rows, margin, kind, exp, chosen),
+            "families": families_view(path, chosen, rows, cuts, rate, threshold_reason(entry, rate)),
             "rows": records(top.reset_index(drop=True).reset_index(names="rank").assign(rank=lambda f: f["rank"] + 1)),
             "chart": spec(chart, mode) if chart else None,
             "missing": None,

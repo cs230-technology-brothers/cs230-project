@@ -1,11 +1,11 @@
 // The Lab's Compare screen (/lab/compare): B against A on one test set first, once both are picked: rogue_eval.compare's
-// paired difference over the same examples in its verdict bands, exploratory while an arm has too few seeds, with the
-// equal-budget checks a comparison must pass before it can move a decision. Below it, arms on the within-source tests
-// (the flip-pair sets for a pair metric) as a forest grouped by recipe (a dot per seed, the mean and its bar; one seed
-// is hatched, exploratory; T3 absolute values are diagnostic), the input sweep's configs hidden unless ?sweep=true.
-// ?a=, ?b=, ?set= and ?metric= pick the rest.
+// paired difference over the same examples in its verdict bands, exploratory while an arm has too few seeds, both arms
+// per attack family (AUROC and TPR, point values), and the equal-budget checks a comparison must pass before it can
+// move a decision. Below it, arms on the within-source tests (the flip-pair sets for a pair metric) as a forest grouped
+// by recipe (a dot per seed, the mean and its bar; one seed is hatched, exploratory; T3 absolute values are
+// diagnostic), the input sweep's configs hidden unless ?sweep=true. ?a=, ?b=, ?set= and ?metric= pick the rest.
 import { fmt, h } from './dom.js';
-import { chart, chip, empty, num, pane, picker, screen, setParams } from './lab.js';
+import { chart, chip, empty, grid, num, pane, picker, screen, setParams } from './lab.js';
 import { flagParam, textParam } from './url.js';
 
 export const title = 'Compare';
@@ -22,6 +22,32 @@ function result(paired) {
     h('p', { class: 'num' }, `A ${num(r.a)} · B ${num(r.b)} · B − A ${num(r.diff)} [${num(r.lo)}, ${num(r.hi)}]`,
       h('span', { class: 'note' }, ` · ${fmt(r.n_examples)} examples (${fmt(r.n_pos)} / ${fmt(r.n_neg)}) in ${fmt(r.n_groups)} groups · ${fmt(r.n_boot)} grouped resamples${r.mcnemar_p != null ? ` · McNemar p ${num(r.mcnemar_p)}` : ''}`)),
   ];
+}
+
+const signed = value => (value == null ? 'n/a' : (value > 0 ? '+' : '') + num(value));
+
+function families(paired, kit) {
+  const f = paired.families;
+  if (!f) return null;
+  const title = h('h3', null, 'By attack family');
+  if (!f.rows.length) return [title, h('p', { class: 'note' }, f.note)];
+  const rate = f.rate === '0.001' ? '0.1%' : '1%';
+  const tpr = key => c => h('span', { title: c.tpr_reason || '' }, key === 'tpr_diff' ? signed(c[key]) : num(c[key]));
+  const columns = [
+    { label: 'family', cls: 'mono', cell: c => (c.family == null ? h('b', null, 'all positives') : c.family) },
+    { label: 'positives', cls: 'num', cell: c => fmt(c.n_pos) },
+    { label: 'groups', cls: 'num', cell: c => fmt(c.groups) },
+    { label: 'AUROC A', cls: 'num', cell: c => num(c.auroc_a) },
+    { label: 'AUROC B', cls: 'num', cell: c => num(c.auroc_b) },
+    { label: 'B − A', cls: 'num', cell: c => signed(c.auroc_diff) },
+    { label: `TPR@${rate} A`, cls: 'num', cell: tpr('tpr_a') },
+    { label: `TPR@${rate} B`, cls: 'num', cell: tpr('tpr_b') },
+    { label: 'B − A', cls: 'num', cell: tpr('tpr_diff') },
+  ];
+  return [title,
+    h('p', { class: 'note' }, `Each family's positives against every negative of ${paired.test_set}, each arm at its own held-out thresholds. Point values without an interval: a family's difference is exploratory, never a verdict. Hollow gray dot: A; blue: B.`),
+    f.chart ? chart(kit, f.chart, 'AUROC and TPR per attack family, arm A against arm B') : null,
+    grid(columns, f.rows, { label: 'Both arms by attack family' })];
 }
 
 function draw({ compare }, route, kit) {
@@ -51,6 +77,7 @@ function draw({ compare }, route, kit) {
     paired ? pane(['Paired difference ', h('span', { class: 'note' }, `${paired.b} minus ${paired.a} on ${paired.test_set}, ${paired.metric}`)],
       result(paired),
       paired.chart ? chart(kit, paired.chart, 'B minus A with its paired interval over the verdict bands') : null,
+      families(paired, kit),
       h('h3', null, 'Equal-budget checks'),
       h('ul', { class: 'checks' }, ...paired.checks.map(check => h('li', null, chip(check.ok ? '✓' : '✗', check.ok ? 'ok' : 'fail'), ' ', h('b', null, check.name), ': ', check.detail))))
       : pane('Paired difference', h('p', { class: 'note' }, 'Pick arms A and B scored on the same examples to compare them; the difference and its checks show here.')),

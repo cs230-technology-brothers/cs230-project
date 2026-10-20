@@ -529,3 +529,27 @@ def comparators(frame: pd.DataFrame, mode: str, line: float):
         ),
     ]
     return alt.layer(*layers).properties(width=WIDE, height=alt.Step(20))
+
+
+def slices(frame: pd.DataFrame, mode: str, tpr_title: str):
+    """Arms A and B per slice of a test set's positives, in the frame's order: an AUROC panel and a TPR panel, each a
+    row per slice with A as a hollow gray dot and B as a blue one, a line between them; a slice with no TPR at the rate
+    draws none there. Columns: row, auroc_a, auroc_b, tpr_a, tpr_b."""
+    rows = list(frame["row"])
+    auroc, _ = auroc_scale(pd.concat([frame["auroc_a"], frame["auroc_b"]]))
+    share = alt.Scale(domain=[0, 1], nice=False)
+    panels = []
+    for metric, title, scale in (("auroc", "AUROC", auroc), ("tpr", tpr_title, share)):
+        a, b = f"{metric}_a", f"{metric}_b"
+        y = alt.Y("row:N", sort=rows, title=None, axis=NAMES if not panels else None)
+        tooltip = ["row", tip(a, ".3f"), tip(b, ".3f")]
+        x = alt.X(f"{a}:Q", scale=scale, title=title)
+        layers = [
+            mark("rule", frame, color=AXIS[mode], strokeWidth=2).encode(x=x, x2=f"{b}:Q", y=y),
+            mark("point", frame, size=64, color=MUTED, strokeWidth=1.6).encode(x=x, y=y, tooltip=tooltip),
+            mark("circle", frame, size=64, color=SLOTS[mode][0], opacity=1).encode(
+                x=alt.X(f"{b}:Q", scale=scale), y=y, tooltip=tooltip
+            ),
+        ]
+        panels.append(alt.layer(*layers).properties(width=WIDE, height=alt.Step(22)))
+    return alt.hconcat(*panels, spacing=16)

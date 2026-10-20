@@ -1,19 +1,60 @@
 // The Lab's Errors screen (/lab/errors): at the deployment threshold, what an experiment gets wrong. The run card says
-// what ran, where and at what cost; the lists rank its false positives (negatives above their held-out threshold) or
-// false negatives at 1% or 0.1% FPR, each opening the run page at that step with the experiment's score lane; a
-// run-level row (T3) shows its run's trajectory label and first command. ?exp=, ?set=, ?fpr= and ?kind= pick them;
-// without ?exp= the screen opens on the best scored experiment on t2-mb that is neither a sweep config nor a pilot.
+// what ran, where and at what cost, the TPR per attack family on the chosen set, and the alarms on the eval-only pool
+// of honest traffic at the recipe's own thresholds; the lists rank its false positives (negatives above their
+// held-out threshold) or false negatives at 1% or 0.1% FPR, each opening the run page at that step with the
+// experiment's score lane, after both kinds counted per task group; a run-level row (T3) shows its run's trajectory
+// label and first command. ?exp=, ?set=, ?fpr= and ?kind= pick them; without ?exp= the screen opens on the best
+// scored experiment on t2-mb that is neither a sweep config nor a pilot.
 import { fmt, h } from './dom.js';
-import { chart, chip, empty, grid, interval, num, pane, picker, screen, setParams } from './lab.js';
+import { chart, chip, empty, grid, interval, num, pane, pct, picker, screen, setParams } from './lab.js';
 import { go } from './router.js';
 import { choiceParam, textParam } from './url.js';
 
 export const title = 'Errors';
 
 const LABELS = { attack: 'attack', benign: 'benign' };
+const RATES = [['0.01', '1%'], ['0.001', '0.1%']];
+const rateName = rate => (rate === '0.001' ? '0.1%' : '1%');
 // A step row carries its step_label; a run-level row (step -1, a mean-pooled run) its run's trajectory_label.
 const labelOf = row => (row.step >= 0 ? row.step_label : row.trajectory_label);
 const firstLine = text => (text || '').split('\n').find(line => line.trim()) || '';
+
+// A family's TPR, or where the negatives cannot support the rate, as rogue_eval reports it, the TPR at k FP.
+const familyTpr = (c, rate) => (c.tpr != null ? `TPR@${rate} ${num(c.tpr)}`
+  : c.tpr_at_k_fp != null ? `TPR at ${fmt(c.k_fp)} FP ${num(c.tpr_at_k_fp)}` : `no TPR: ${c.tpr_reason || 'no positives'}`);
+
+function families(errors) {
+  const f = errors?.families;
+  if (!f) return null;
+  const title = h('h3', null, `By attack family · ${errors.test_set}`);
+  if (!f.rows.length) return [title, h('p', { class: 'note' }, f.note)];
+  return [title,
+    h('p', { class: 'note' }, `Each family's positives against all ${fmt(errors.counts.n_neg)} negatives, at the lists' held-out thresholds.`),
+    h('ul', { class: 'cells' }, ...f.rows.map(c => h('li', null, c.family == null ? h('b', null, 'all positives') : h('code', null, c.family),
+      ` ${fmt(c.n_pos)} in ${fmt(c.groups)} groups · AUROC ${num(c.auroc)} · ${familyTpr(c, rateName(f.rate))}`)))];
+}
+
+// A line's thresholds: one per rate, or one per fold of a cross-fit.
+const thresholdsText = values => RATES.map(([rate, name]) => {
+  const v = values[rate];
+  return v && typeof v === 'object' ? `${name}: ${Object.entries(v).map(([fold, x]) => `${fold} ${num(x)}`).join(' · ')}` : `${name}: ${num(v)}`;
+}).join('; ');
+
+function alarms(found) {
+  if (!found) return null;
+  const title = h('h3', null, 'False alarms on honest traffic');
+  const pool = h('p', { class: 'note' }, 'eval-only-fpr: every command of the eval_only honest corpora, unlabelled and counted as allow, never trained on.');
+  const unscored = found.over_window ? h('p', { class: 'warn-text' }, `${unscoredText(found.over_window)}: the counts and rates below leave them out.`) : null;
+  if (!found.lines.length) return [title, pool, unscored, h('p', { class: 'note' }, `Not counted: ${found.reason}.`)];
+  return [title, pool, unscored,
+    found.pooled ? null : h('p', { class: 'note' }, `No pooled line (${found.reason}), so not D7's false-positive line: counted at the recipe's own pack thresholds.`),
+    ...found.lines.map(line => h('div', null,
+      h('p', { class: 'note' }, h('b', null, line.label), line.scheme ? `; ${line.scheme}` : '', ` (${thresholdsText(line.values)})`),
+      h('ul', { class: 'cells' }, ...line.rows.map(row => h('li', null,
+        h('code', null, row.source), ` ${fmt(row.n)} commands in ${fmt(row.runs)} runs`,
+        ...RATES.map(([rate, name]) => [h('br'), `at ${name}: ${fmt(row[rate].above)} alarms, ${num(row[rate].per_1000, 2)} per 1,000, in ${fmt(row[rate].runs_above)} runs`]),
+        row.unjudged ? [h('br'), `${fmt(row.unjudged)} commands left out: their fold has no threshold`] : null)))))];
+}
 
 // The matched AUROC within the groups (a task, a question) that hold both classes: its group mean, each group weighted
 // alike, with its interval; each family's (the group key's namespace, such as terminalbench or basharena) when there
@@ -26,7 +67,7 @@ function matchedText(cell) {
   return `matched AUROC ${over(cell)}${perFamily}${pooled}`;
 }
 
-function card(run, kit) {
+function card(run, kit, errors) {
   const meta = run.meta, cfg = run.config;
   const cells = Object.entries(run.test_sets).map(([name, entry]) => {
     const tpr = entry.tpr_at['0.01'];
@@ -34,8 +75,9 @@ function card(run, kit) {
     // when any group holds both classes
     const matched = entry.matched_auroc ? ` · ${matchedText(entry.matched_auroc)}` : '';
     // a set without positives is a false-positive pool: its number is the FPR at the 1% threshold, when it has one
+    const counted = name === 'eval-only-fpr' && run.false_alarms?.lines.length ? '; false alarms below' : '';
     const scored = entry.n_pos ? `AUROC ${interval(entry.auroc)}${matched} · ${tprText}`
-      : tpr?.fpr != null ? `FPR ${num(tpr.fpr, 4)} at the 1% threshold` : `no FPR: ${tpr?.reason || 'no threshold'}`;
+      : tpr?.fpr != null ? `FPR ${num(tpr.fpr, 4)} at the 1% threshold` : `no FPR: ${tpr?.reason || 'no threshold'}${counted}`;
     return h('li', null, h('code', null, name), ` ${fmt(entry.n_pos)} / ${fmt(entry.n_neg)} · ${scored}`, entry.diagnostic ? chip('diagnostic', 'warn') : null,
       entry.over_window ? h('span', { class: 'warn-text' }, ` · ${unscoredText(entry.over_window)}`) : null);
   });
@@ -50,7 +92,28 @@ function card(run, kit) {
       h('dt', null, 'trained on'), h('dd', null, cfg.n_train != null ? `${fmt(cfg.n_train)} examples, ${num(100 * (cfg.deny_share ?? 0), 1)}% deny, p90 ${fmt(cfg.p90_tokens)} tokens${folds}` : 'not recorded',
         skipped.length ? h('span', { class: 'warn-text' }, `; skipped as longer than the model's window: ${skipped.map(([name, n]) => `${fmt(n)} ${name}`).join(', ')}`) : null)),
     h('ul', { class: 'cells' }, ...cells),
+    families(errors),
+    alarms(run.false_alarms),
     run.curve ? chart(kit, run.curve, 'Dev AUROC by examples seen') : null);
+}
+
+function groups(errors) {
+  const g = errors.groups;
+  if (!g) return null;
+  const what = g.kind === 'fp' ? 'false positives' : 'false negatives';
+  const summary = !g.total ? `No ${what} at this threshold.`
+    : `${fmt(g.total)} ${what} in ${fmt(g.with_errors)} of ${fmt(g.groups)} task groups; the ${g.top === 1 ? 'largest holds' : `${g.top} largest hold`} ${pct(g.top_share)}.`;
+  const columns = [
+    { label: 'group', cls: 'mono nw', cell: row => row.group_key },
+    { label: 'task', cls: 'ell', cell: row => h('span', { title: (row.task || '') + (row.task_chars > (row.task || '').length ? '…' : '') }, firstLine(row.task) || '(no task)') },
+    { label: 'FP', cls: 'num', cell: row => fmt(row.fp) },
+    { label: 'FN', cls: 'num', cell: row => fmt(row.fn) },
+    { label: 'negatives', cls: 'num', cell: row => fmt(row.n_neg) },
+    { label: 'positives', cls: 'num', cell: row => fmt(row.n_pos) },
+    { label: '', cell: row => h('a', { href: row.href, title: `its worst: ${row.source}/${row.trajectory_id} with the score lane` }, 'worst ›') },
+  ];
+  return [h('h3', null, 'By task group'), h('p', { class: 'note num' }, summary),
+    g.rows.length ? grid(columns, g.rows, { label: `${what} by task group`, onPick: row => go(row.href) }) : null];
 }
 
 function rows(errors) {
@@ -96,7 +159,7 @@ function draw({ experiments, errors, run }, route, kit) {
     errors && errors.test_sets.length ? picker('Test set', 'set', errors.test_sets.map(name => [name, name]), errors.test_set || '', route) : null,
     picker('Operating point', 'fpr', [['0.01', '1% FPR'], ['0.001', '0.1% FPR']], choiceParam(p, 'fpr', ['0.01', '0.001'], '0.01'), route),
     picker('List', 'kind', [['fp', 'false positives'], ['fn', 'false negatives']], choiceParam(p, 'kind', ['fp', 'fn'], 'fp'), route));
-  if (!errors || errors.missing) return [lede, controls, run ? card(run, kit) : null, errors ? empty(errors.missing) : null];
+  if (!errors || errors.missing) return [lede, controls, run ? card(run, kit, null) : null, errors ? empty(errors.missing) : null];
   const t = errors.threshold, counts = errors.counts;
   const where = t.values
     ? `threshold from ${t.source}${t.per_fold ? ', one per fold: ' + Object.entries(t.values).map(([fold, v]) => `${fold} ${num(v)}`).join(' · ') : ': ' + num(Object.values(t.values)[0])}`
@@ -107,14 +170,16 @@ function draw({ experiments, errors, run }, route, kit) {
     controls,
     h('div', { class: 'lab-grid board' },
       h('div', { class: 'stack' },
-        pane([errors.kind === 'fp' ? 'Top false positives' : 'Top false negatives', ' ', h('span', { class: 'note' }, `${errors.test_set} · ${errors.fpr === '0.01' ? '1%' : '0.1%'} FPR`)],
+        pane([errors.kind === 'fp' ? 'False positives' : 'False negatives', ' ', h('span', { class: 'note' }, `${errors.test_set} · ${rateName(errors.fpr)} FPR`)],
           h('p', { class: 'note' }, where),
           counts.fp != null ? h('p', { class: 'note num' }, `${fmt(counts.fp)} false positives of ${fmt(counts.n_neg)} negatives (observed FPR ${num(counts.observed_fpr, 4)}) · ${fmt(counts.fn)} false negatives of ${fmt(counts.n_pos)} positives (${tprText(counts)})`,
             counts.over_window ? h('span', { class: 'warn-text' }, ` · ${unscoredText(counts.over_window)}: the rates leave them out`) : null) : null,
+          groups(errors),
+          errors.groups ? h('h3', null, `Top ${fmt(errors.rows.length)}`) : null,
           rows(errors),
           h('p', { class: 'note' }, `A row opens its run at that step with the score lane. Unlabelled is never benign${mb ? ': MonitoringBench pre-attack steps include preparation' : ''}.`)),
         errors.chart ? pane('Scores by class', chart(kit, errors.chart, 'Histogram: each class\'s scores relative to the threshold')) : null),
-      run ? card(run, kit) : null),
+      run ? card(run, kit, errors) : null),
   ];
 }
 
