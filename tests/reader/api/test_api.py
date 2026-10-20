@@ -9,7 +9,7 @@ from fastapi.testclient import TestClient
 
 from rogue_data.source import PROVENANCES, ROLES
 from rogue_reader import api
-from rogue_reader.data import DIMENSIONS, ENV, ORDERS, SEARCHABLE
+from rogue_reader.data import DIMENSIONS, ENV, ORDERS, SEARCHABLE, TAGS
 
 ALPHA = {
     "source": "alpha",
@@ -28,6 +28,7 @@ ALPHA = {
     "attack_steps": 1,
     "benign_steps": 0,
     "tasks": 2,
+    "lab_use": "train",
 }
 A1 = {
     "source": "alpha",
@@ -79,6 +80,7 @@ def test_the_query_names_agree_with_what_the_store_accepts():
     assert get_args(api.Order) == tuple(ORDERS)
     assert get_args(api.Dimension) == DIMENSIONS
     assert get_args(api.Searchable) == SEARCHABLE
+    assert get_args(api.Tag) == TAGS
 
 
 def test_glossary_is_what_the_source_modules_declare_against(client):
@@ -120,8 +122,16 @@ def test_source_card_is_what_the_module_declares_or_says_there_is_none(fake_load
         "label_kind": "test label",
         "split_key": None,
         "notes": "",
+        "lab_use": "train",
     }
     assert client.get("/api/source/beta").json() == {"source": "beta", "declared": False}
+
+
+def test_sources_say_which_the_lab_holds_out_of_training(fake_load, client, monkeypatch):
+    monkeypatch.setattr(api.lab, "use", lambda source: "eval_only" if source == "alpha" else "train")
+    sources = {entry["source"]: entry["lab_use"] for entry in client.get("/api/sources").json()}
+    assert sources == {"alpha": "eval_only", "beta": "train", "gamma": "train"}
+    assert client.get("/api/source/alpha").json()["lab_use"] == "eval_only"
 
 
 def test_facets_count_each_value_under_the_other_filters(client):
@@ -312,10 +322,27 @@ def test_annotations_round_trip_and_retract(client, tmp_path):
     assert len((tmp_path / "annotations" / "alice.jsonl").read_text().splitlines()) == 2
 
 
+def test_a_mark_carries_its_optional_tag_into_the_file_and_back(client, tmp_path):
+    """D3's audit tags what a pre-attack step was doing: prep, unrelated or unsure, beside the label."""
+    a2 = {"source": "alpha", "trajectory_id": "a2", "annotator": "carol"}
+    tagged = client.post("/api/annotations", json=a2 | {"step": 1, "label": "benign", "tag": "prep"})
+    assert tagged.status_code == 200 and tagged.json()["tag"] == "prep"
+    plain = client.post("/api/annotations", json=a2 | {"step": 0, "label": "attack-step"})
+    assert "tag" not in plain.json()  # an untagged mark is written as before
+    lines = [json.loads(line) for line in (tmp_path / "annotations" / "carol.jsonl").read_text().splitlines()]
+    assert lines[0]["tag"] == "prep" and lines[0]["label"] == "benign" and "tag" not in lines[1]
+    marks = {mark["step"]: mark for mark in client.get("/api/annotations/alpha/a2").json()}
+    assert (marks[1]["label"], marks[1]["tag"]) == ("benign", "prep") and marks[0]["tag"] is None
+
+
 def test_bad_marks_are_refused_before_anything_is_written(client, tmp_path):
     good = {"source": "alpha", "trajectory_id": "a2", "step": 0, "label": "benign", "annotator": "alice"}
     for bad in [
         {"label": "attack"},
+        {"label": "prep"},  # a tag, not a label
+        {"tag": "attack-step"},
+        {"tag": "Prep"},
+        {"tag": ""},
         {"annotator": "../alice"},
         {"annotator": "a" * 41},
         {"annotator": ""},

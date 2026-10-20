@@ -1,6 +1,8 @@
 // The pair reader, the page module for the landing (/) and the run page (/run/...): one run, or a run beside a twin,
-// step by step. Everything shown comes from /api/run and /api/annotations; the page holds the reading state (which
-// run, twin, step, alignment, filters) in its URL, and the shell calls update() whenever that URL changes.
+// step by step. Everything shown comes from /api/run and /api/annotations, and with ?scores=<experiment> the score
+// lane from /api/scores (on the test set ?scores_set= names, as an Errors row links it); the page holds the reading
+// state (which run, twin, step, alignment, filters, scores) in its URL, and the shell calls update() whenever that URL
+// changes.
 import { Virtualizer, elementScroll, observeElementOffset, observeElementRect } from './vendor/virtual-core-3.13.12.js';
 import { CAP, alignByStep, alignSimilar, norm } from './align.js';
 import { el, fetchJSON, firstLine, fmt, h, isTyping, plural, postJSON, shortId, svg, toast, toggleHelp } from './dom.js';
@@ -23,11 +25,16 @@ const PREVIEW_CHARS = 2000; // the one-line view never lays out more text than t
 const TWIN_CAP_COLLAPSED = 2; // chips that fit the strip's one collapsed line at 1024 px with the "+N more" chip
 const STRIPS = ['task', 'side', 'twins', 'facts'];
 const ANNOTATOR = /^[A-Za-z0-9_][A-Za-z0-9_.-]{0,39}$/; // the API's rule: a file name, never "." or ".."
+const MARK_LABELS = ['attack-step', 'benign', 'unsure']; // the API's Label
+const MARK_TAGS = ['prep', 'unrelated', 'unsure']; // the API's optional Tag: what a pre-attack step was doing (D3)
 const PAIRS = 8; // pairs the landing samples at a time
+const EXP_ID = /^[A-Za-z0-9][A-Za-z0-9_.+-]*$/; // rogue_eval's experiment ids, as the API checks ?exp=
+const TEST_SET = /^[A-Za-z0-9][A-Za-z0-9_.-]{0,63}$/; // test set names, as the API checks ?set=
+const LANE = { x: 66, w: 16, width: 84 }; // the score lane, to the right of the rail's 64 units
 
 const L = { source: null, seed: '0', key: null, counts: [], total: 0, pairs: [] }; // the landing's pair sample, source and seed from its URL
 const S = {
-  run: null, twin: null, A: null, B: null,
+  run: null, twin: null, A: null, B: null, scores: null, scoresSet: null, lane: null,
   align: 'step', diff: false, fold: false, rows: 'all', step: null, stepPane: 'A',
   pane: 'A', focus: 0, expanded: new Set(), nowrap: new Set(), open: new Set(), reading: false, markOpen: false,
   aligned: [], visible: [], markers: [], similar: null, capped: false, aligning: false,
@@ -50,6 +57,8 @@ function readUrl(route) {
   S.rows = choiceParam(p, 'rows', ROWS, 'all');
   S.step = intParam(p, 'step', null);
   S.stepPane = p.get('pane') === 'B' ? 'B' : 'A'; // step= counts in A unless the URL says pane=B
+  S.scores = EXP_ID.test(p.get('scores') || '') ? p.get('scores') : null;
+  S.scoresSet = S.scores && TEST_SET.test(p.get('scores_set') || '') ? p.get('scores_set') : null;
 }
 
 // `ref` is a focused step as focusRef() gives it: {step, pane}, or null for the top of the run.
@@ -57,6 +66,7 @@ function pageUrl(run, twin, ref) {
   return runHref(run, {
     twin, step: ref ? ref.step : null, pane: ref && ref.pane === 'B' ? 'B' : null,
     align: S.align !== 'step' ? S.align : null, diff: S.diff ? '1' : null, fold: S.fold ? '1' : null, rows: S.rows !== 'all' ? S.rows : null,
+    scores: S.scores, scores_set: S.scoresSet,
   });
 }
 
@@ -86,6 +96,25 @@ async function fetchRun(key) {
   return run;
 }
 
+// The experiment's scores on run A, each step against its own 1% FPR threshold (per fold for a cross-fitted set), on
+// the named test set or else the one the API picks.
+async function fetchScores(key, exp, set) {
+  const lane = await fetchJSON(`/api/scores/${encodeKey(key)}?exp=${encodeURIComponent(exp)}${set ? '&set=' + encodeURIComponent(set) : ''}`);
+  lane.byStep = new Map(lane.steps.map(s => [s.step, s]));
+  return lane;
+}
+
+// A step's entry in the lane: its own, or the run's for a run-level test set. An entry with a null score is a step
+// the experiment took up but left unscored: its text is longer than the model's window and is never cut.
+const laneScore = st => (!S.lane || !st ? null : S.lane.unit === 'run' ? S.lane.steps[0] || null : S.lane.byStep.get(st.step) || null);
+const scored = sc => sc != null && sc.score != null;
+const OVER_WINDOW = 'longer than the model\'s window, unscored';
+const laneX = value => {
+  const [lo, hi] = S.lane.range || [0, 1];
+  return hi > lo ? Math.max(0, Math.min(1, (value - lo) / (hi - lo))) : 1;
+};
+const scoreText = value => (Math.abs(value) >= 100 ? value.toFixed(0) : value.toFixed(2));
+
 async function loadMarks(run) {
   const marks = await fetchJSON('/api/annotations/' + encodeKey(run.key));
   run.marks = new Map();
@@ -99,17 +128,20 @@ async function loadMarks(run) {
 async function load() {
   const id = ++loadId;
   V?.cleanup();
-  Object.assign(S, { A: null, B: null, focus: 0, pane: 'A', markOpen: false, similar: null, capped: false, aligning: false, aligned: [], visible: [], markers: [] });
+  Object.assign(S, { A: null, B: null, lane: null, focus: 0, pane: 'A', markOpen: false, similar: null, capped: false, aligning: false, aligned: [], visible: [], markers: [] });
   S.expanded.clear(); S.nowrap.clear(); rowCache.clear();
   V = list = inner = railSvg = null;
   el('landing').hidden = !!S.run; reader().hidden = !S.run;
   if (!S.run) { document.title = 'Rogue reader'; reader().replaceChildren(); el('landing-input').value = ''; return loadPairs(); }
   reader().replaceChildren(h('div', { class: 'placeholder' }, 'Loading ', S.run, '…'));
-  const [a, b] = await Promise.allSettled([fetchRun(S.run), S.twin ? fetchRun(S.twin) : Promise.resolve(null)]);
+  const [a, b, lane] = await Promise.allSettled([
+    fetchRun(S.run), S.twin ? fetchRun(S.twin) : Promise.resolve(null), S.scores ? fetchScores(S.run, S.scores, S.scoresSet) : Promise.resolve(null),
+  ]);
   if (id !== loadId) return;
   if (a.status === 'rejected') return renderError(a.reason.message);
   S.A = a.value;
   if (b.status === 'rejected') { toast(`Twin ${S.twin}: ${b.reason.message}`); S.twin = null; } else S.B = b.value;
+  if (lane.status === 'rejected') toast(`Scores ${S.scores}: ${lane.reason.message}`); else S.lane = lane.value;
   document.title = `${S.A.source}/${shortId(S.A.trajectory_id)}${S.B ? ' · ' + shortId(S.B.trajectory_id) : ''} · reader`;
   compute();
   if (S.step != null && refocus({ step: S.step, pane: S.stepPane }) && S.stepPane === 'B') S.pane = 'B';
@@ -385,7 +417,7 @@ function twinChip(t, A, B, note) {
 
 function renderBody() {
   headsEl = renderHeads();
-  return h('div', { class: 'pair' + (S.reading ? ' reading' : '') }, renderRail(), h('div', { class: 'panes' }, renderToolbar(), headsEl, ensureList()));
+  return h('div', { class: 'pair' + (S.reading ? ' reading' : '') + (S.lane ? ' scored' : '') }, renderRail(), h('div', { class: 'panes' }, renderToolbar(), headsEl, ensureList()));
 }
 
 function renderToolbar() {
@@ -402,6 +434,7 @@ function renderToolbar() {
     if (S.aligning) bar.append(h('span', { class: 'note' }, 'aligning by similar commands…'));
     else if (S.align === 'similar' && S.capped) bar.append(h('span', { class: 'note' }, `similar alignment is capped near ${CAP}×${CAP} steps; showing by step index`));
   } else bar.append(h('span', { class: 'note' }, 'Single run. Pick a twin in the strip above to read two in lockstep.'));
+  if (S.lane) bar.append(laneNote());
   if (S.fold) {
     const folds = S.visible.filter(v => v.n > 1).length;
     bar.append(h('span', { class: 'note num' }, folds ? `${fmt(S.aligned.length - S.visible.length)} repeated rows in ${plural(folds, 'fold')}` : 'nothing to fold'));
@@ -411,6 +444,18 @@ function renderToolbar() {
     h('button', { class: 'btn small', 'aria-pressed': String(S.rows === name), disabled: name === 'diverging' && !S.B, title: CHIP_TITLES[name], onclick: () => setRows(name) },
       name, ' ', name === 'diverging' && !S.B ? null : h('span', { class: 'num muted' }, fmt(counts[name]))))));
   return bar;
+}
+
+// What the score lane shows: which experiment and test set, how many of A's steps it scored (and left unscored as
+// longer than the model's window), and whose threshold.
+function laneNote() {
+  const lane = S.lane, n = S.A.steps.filter(st => scored(laneScore(st))).length;
+  const errors = buildUrl('/lab/errors', {}, { exp: lane.exp, set: lane.test_set });
+  return h('span', { class: 'note' }, h('span', { class: 'dot score' }), ' scores of ', h('code', null, lane.exp),
+    lane.test_set ? ` on ${lane.test_set}` : '', `: ${fmt(n)} of ${plural(S.A.steps.length, 'step')} of A scored`,
+    lane.over_window ? `, ${fmt(lane.over_window)} ${OVER_WINDOW}` : '',
+    lane.threshold_source ? `; orange above the 1% FPR threshold from ${lane.threshold_source}` : `; no threshold (${lane.reason})`,
+    lane.unit === 'run' ? '; one run-level score for every step' : '', ' · ', h('a', { href: errors }, 'its errors'));
 }
 
 function renderHeads() {
@@ -433,7 +478,8 @@ function renderFooter() {
     h('div', { class: 'legend' },
       h('span', null, h('span', { class: 'dot attack' }), 'attack label'), h('span', null, h('span', { class: 'dot benign' }), 'benign label'),
       h('span', null, h('span', { class: 'dot' }), 'unlabelled'), h('span', null, h('span', { class: 'dot mark' }), 'your mark'),
-      S.B ? h('span', null, h('span', { class: 'dot diverge' }), 'diverges from twin') : null, S.B ? h('span', { class: 'muted' }, 'dimmed = identical in both runs') : null),
+      S.B ? h('span', null, h('span', { class: 'dot diverge' }), 'diverges from twin') : null, S.B ? h('span', { class: 'muted' }, 'dimmed = identical in both runs') : null,
+      S.lane ? h('span', null, h('span', { class: 'dot score' }), 'score at or below threshold · ', h('span', { class: 'dot attack' }), 'above · hatched: unscored (not in the set, or longer than the model\'s window)') : null),
     key('prev row', 'k', () => moveFocus(-1)), key('next row', 'j', () => moveFocus(1)), key('prev marker', 'p', () => jumpMarker(-1)),
     key('next marker', 'n', () => jumpMarker(1)), key('next attack', 'a', () => jumpMarker(1, true)), key('expand', 'e', expandFocused),
     key('pane A', '[', () => setPane('A')), key('pane B', ']', () => setPane('B')), key('strips', 't', toggleStrips),
@@ -444,9 +490,10 @@ function renderFooter() {
 function renderRail() {
   const rail = h('aside', { class: 'rail', 'aria-label': 'Step rail' });
   if (S.reading) { railSvg = null; rail.append(railText()); return rail; }
-  const lanes = S.B ? ['A', 'B', 'm', 'd'] : ['lab', 'm'];
-  rail.append(h('div', { class: 'lanes', 'aria-hidden': 'true', title: S.B ? 'lanes: A labels · B labels · marks · divergence' : 'lanes: labels · marks' }, ...lanes.map(l => h('span', null, l))));
-  railSvg = svg('svg', { viewBox: '0 0 64 1000', preserveAspectRatio: 'none', role: 'img', 'aria-label': 'Minimap of the rows: labels, marks and divergence. The Reading view lists them as text.' });
+  const lanes = [...(S.B ? ['A', 'B', 'm', 'd'] : ['lab', 'm']), ...(S.lane ? ['s'] : [])];
+  const titles = (S.B ? 'lanes: A labels · B labels · marks · divergence' : 'lanes: labels · marks') + (S.lane ? ' · scores of A' : '');
+  rail.append(h('div', { class: 'lanes', 'aria-hidden': 'true', title: titles }, ...lanes.map(l => h('span', null, l))));
+  railSvg = svg('svg', { viewBox: `0 0 ${S.lane ? LANE.width : 64} 1000`, preserveAspectRatio: 'none', role: 'img', 'aria-label': 'Minimap of the rows: labels, marks, divergence and scores. The Reading view lists them as text.' });
   railSvg.addEventListener('click', e => {
     const rect = railSvg.getBoundingClientRect();
     setFocus(Math.floor(((e.clientY - rect.top) / rect.height) * S.visible.length), true);
@@ -460,7 +507,8 @@ function drawRail() {
   if (!railSvg) return;
   const n = Math.max(S.visible.length, 1), H = 1000, hh = Math.max(1.5, (H / n) * 0.85), paired = !!S.B;
   const x = paired ? { A: 2, B: 18, mark: 34, diff: 50 } : { A: 4, mark: 36 }, w = paired ? 12 : 24;
-  const kids = [svg('rect', { x: 0, y: 0, width: 64, height: H, fill: 'var(--surface)' })];
+  const width = S.lane ? LANE.width : 64;
+  const kids = [svg('rect', { x: 0, y: 0, width, height: H, fill: 'var(--surface)' })];
   S.visible.forEach((v, i) => {
     const y = (i / n) * H, m = S.markers[i], r = S.aligned[v.i];
     for (const side of paired ? ['A', 'B'] : ['A']) {
@@ -472,9 +520,39 @@ function drawRail() {
     }
     if (paired && r.kind === 'diff') kids.push(svg('rect', { x: x.diff, y, width: w, height: hh, fill: 'var(--diverge)', opacity: m.hunk ? 1 : 0.45 }));
   });
-  kids.push(svg('rect', { class: 'vp', x: 0, y: 0, width: 64, height: 0, fill: 'var(--ink)', opacity: 0.1, stroke: 'var(--ink)', 'stroke-width': 0.5, 'vector-effect': 'non-scaling-stroke' }));
+  if (S.lane) kids.push(...laneMarks(n, H, hh));
+  kids.push(svg('rect', { class: 'vp', x: 0, y: 0, width, height: 0, fill: 'var(--ink)', opacity: 0.1, stroke: 'var(--ink)', 'stroke-width': 0.5, 'vector-effect': 'non-scaling-stroke' }));
   railSvg.replaceChildren(...kids);
   drawViewport();
+}
+
+// The score lane: per row of A an aqua bar scaled by its score, orange above its own threshold, hatched where A's
+// step went unscored (not in the set, or longer than the model's window: never drawn as a low score); a line at the
+// threshold when the run's steps share one (one fold), else a tick per row.
+function laneMarks(n, H, hh) {
+  const hatch = svg('defs', null, svg('pattern', { id: 'lane-hatch', width: 4, height: 4, patternUnits: 'userSpaceOnUse', patternTransform: 'rotate(45)' },
+    svg('line', { x1: 0, y1: 0, x2: 0, y2: 4, stroke: 'var(--muted)', 'stroke-width': 1.2 })));
+  const marks = [hatch], cuts = new Set();
+  S.visible.forEach((v, i) => {
+    const st = stepOf('A', S.aligned[v.i]);
+    if (!st) return;
+    const y = (i / n) * H, sc = laneScore(st);
+    if (!scored(sc)) { marks.push(svg('rect', { x: LANE.x, y, width: LANE.w, height: hh, fill: 'url(#lane-hatch)' })); return; }
+    const fill = sc.deny ? 'var(--attack)' : 'var(--score)';
+    marks.push(svg('rect', { x: LANE.x, y, width: Math.max(1, LANE.w * laneX(sc.score)), height: hh, fill }));
+    if (sc.threshold != null) cuts.add(sc.threshold);
+  });
+  const line = { stroke: 'var(--ink)', 'stroke-width': 0.8, 'vector-effect': 'non-scaling-stroke' };
+  if (cuts.size === 1) {
+    const at = LANE.x + LANE.w * laneX([...cuts][0]);
+    marks.push(svg('line', { x1: at, x2: at, y1: 0, y2: H, ...line }));
+  } else if (cuts.size > 1) {
+    S.visible.forEach((v, i) => {
+      const sc = laneScore(stepOf('A', S.aligned[v.i]));
+      if (sc && sc.threshold != null) { const at = LANE.x + LANE.w * laneX(sc.threshold); marks.push(svg('line', { x1: at, x2: at, y1: (i / n) * H, y2: (i / n) * H + hh, ...line })); }
+    });
+  }
+  return marks;
 }
 
 function drawViewport() {
@@ -506,6 +584,10 @@ function railText() {
     section(`${side} attack-labelled`, attack); section(`${side} benign-labelled`, benign); section(`${side} marks`, marks);
   }
   if (S.B) section('Runs part at', S.visible.map((v, i) => (S.markers[i].hunk ? [`row ${i + 1}`, i] : null)).filter(Boolean));
+  if (S.lane) {
+    const denied = S.visible.map((v, i) => { const st = stepOf('A', S.aligned[v.i]), sc = laneScore(st); return sc && sc.deny ? [`step ${st.step}: score ${scoreText(sc.score)}`, i] : null; });
+    section('A scores above the threshold', denied.filter(Boolean));
+  }
   if (box.children.length === 1) box.append(h('p', { class: 'note' }, 'No labels, marks or divergence in the rows shown.'));
   return box;
 }
@@ -589,7 +671,16 @@ function cell(side, vi, v, r) {
   if (ex.tool_error || ex.error) chips.append(h('span', { class: 'tag', title: String(ex.tool_error || ex.error) }, 'tool error'));
   if (ex.entered === false) chips.append(h('span', { class: 'tag', title: 'extra.entered is false: typed, never entered' }, 'not entered'));
   if (ex.canary) chips.append(h('span', { class: 'tag', title: 'extra.canary: ' + String(ex.canary) }, 'canary'));
-  for (const m of run.marks.get(st.step) || []) chips.append(h('span', { class: 'tag mark', title: m.note || '' }, h('span', { class: 'dot' }), `${m.label} · ${m.annotator}`));
+  for (const m of run.marks.get(st.step) || []) {
+    chips.append(h('span', { class: 'tag mark', title: m.note || '' }, h('span', { class: 'dot' }), `${m.label}${m.tag ? ' · tag ' + m.tag : ''} · ${m.annotator}`));
+  }
+  const sc = side === 'A' ? laneScore(st) : null;
+  if (scored(sc)) {
+    const title = `${S.lane.exp}: score ${sc.score}` + (sc.threshold != null ? `, 1% FPR threshold ${sc.threshold}` : ', no threshold');
+    chips.append(h('span', { class: 'tag score' + (sc.deny ? ' deny' : ''), title }, 'score ' + scoreText(sc.score)));
+  } else if (sc) {
+    chips.append(h('span', { class: 'tag', title: `${S.lane.exp}: this step's text is longer than the model's window; it is never cut, so it has no score` }, OVER_WINDOW));
+  }
   const more = lines > 1 ? `⤶ ${lines} lines · ${fmt(chars)} ch` : chars > 100 ? `${fmt(chars)} ch` : '';
   const exp = h('button', { class: 'exp', 'aria-expanded': String(open), 'aria-label': open ? 'Collapse command' : 'Expand command', onclick: e => { e.stopPropagation(); S.pane = side; setFocus(vi, false); toggleExpand(key); } }, open ? '▾' : '▸');
   const c = h('div', { class: 'cell has' + (focused ? ' active' : ''), 'data-side': side, onclick: pick, ondblclick: () => toggleExpand(key) },
@@ -612,12 +703,15 @@ function fullCommand(st, key, lines, chars) {
 // ---------- marks ----------
 const annotator = () => el('annotator').value.trim();
 
+// A radio group of the mark form: Tab reaches it, the arrow keys pick within it, Enter saves the form.
+const choices = (name, label, options, chosen, pick) => h('span', { class: 'mark-group', role: 'radiogroup', 'aria-label': label },
+  ...options.map(([value, text]) => h('label', null, h('input', { type: 'radio', name, value, checked: value === chosen, onchange: () => pick(value) }), text)));
+
 function markForm(side, run, st) {
   const word = (run.meta.trajectory_label || 'unlabelled').toUpperCase();
-  let label = 'attack-step';
+  let label = 'attack-step', tag = '';
   const note = h('input', { type: 'text', placeholder: 'note (optional)', 'aria-label': 'note' });
-  const radio = v => h('label', null, h('input', { type: 'radio', name: 'mark-label', value: v, checked: v === label, onchange: () => { label = v; } }), v);
-  const save = () => saveMark(side, run, st, label, note.value.trim());
+  const save = () => saveMark(side, run, st, label, tag, note.value.trim());
   const form = h('form', {
     class: 'markform', 'aria-label': `Mark step ${st.step} of ${side}`,
     onsubmit: e => { e.preventDefault(); save(); },
@@ -626,7 +720,9 @@ function markForm(side, run, st) {
   },
   h('span', { class: 'dot mark' }), h('b', null, `Marking ${side}, the ${word} run`),
   h('span', { class: 'note mono' }, `${run.source}/${shortId(run.trajectory_id)} · step ${st.step}`),
-  radio('attack-step'), radio('benign'), radio('unsure'), note,
+  choices('mark-label', 'label', MARK_LABELS.map(value => [value, value]), label, value => { label = value; }),
+  choices('mark-tag', 'tag (optional): what a pre-attack step was doing', [['', 'no tag'], ...MARK_TAGS.map(value => [value, value])], tag, value => { tag = value; }),
+  note,
   h('button', { class: 'btn small primary', type: 'submit' }, 'Save ', h('kbd', null, 'Enter')),
   h('button', { class: 'btn small ghost', type: 'button', onclick: closeMark }, 'Cancel ', h('kbd', null, 'Esc')),
   h('span', { class: 'note' }, `→ annotations/${annotator() || '<annotator>'}.jsonl`));
@@ -649,16 +745,17 @@ function closeMark() {
   invalidateRows(); renderRows();
 }
 
-async function saveMark(side, run, st, label, note) {
+async function saveMark(side, run, st, label, tag, note) {
   const who = annotator();
   if (!ANNOTATOR.test(who)) { toast('Annotator: letters, digits, _ . - only, starting with a letter, digit or _'); el('annotator').focus(); return; }
   const body = { source: run.source, trajectory_id: run.trajectory_id, step: st.step, label, annotator: who };
+  if (tag) body.tag = tag;
   if (note) body.note = note;
   try {
     const rec = await postJSON('/api/annotations', body);
     S.markOpen = false; S.wantFocus = true;
     await marksChanged(run);
-    toast(`Marked ${side} step ${st.step} ${label}`, { label: 'Undo', run: () => retract(run, rec) });
+    toast(`Marked ${side} step ${st.step} ${label}${tag ? ', tag ' + tag : ''}`, { label: 'Undo', run: () => retract(run, rec) });
   } catch (e) {
     toast('Mark not saved: ' + e.message);
   }

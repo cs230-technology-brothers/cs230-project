@@ -20,6 +20,7 @@
       <a href="/runs" data-nav="runs" title="Runs (g r)">Runs</a>
       <a href="/commands" data-nav="commands" title="Commands (g c)">Commands</a>
       <a href="/provenance" data-nav="provenance" title="Provenance (g p)">Provenance</a>
+      <a href="/lab" data-nav="lab" title="Lab (g l)">Lab</a>
       <a href="/help" data-nav="help" title="Help (g h)">Help</a>
     </nav>
     <button class="omni-btn" id="open-btn" aria-haspopup="dialog">Open a run… <kbd>/</kbd></button>
@@ -47,12 +48,13 @@
         </section>
         <section class="explore" aria-labelledby="explore-h">
           <h2 id="explore-h">Explore</h2>
-          <p class="note">Five pages over the same tables; the filters rail on Sources, Runs, Commands and Provenance applies to all four and travels in the URL.</p>
+          <p class="note">Six pages over the same tables; the filters rail on Sources, Runs, Commands and Provenance applies to all four and travels in the URL.</p>
           <ul>
             <li><a href="/sources">Sources</a><span>every table with its counts, what each source is, what attack means there, and where to start</span></li>
             <li><a href="/runs">Runs</a><span>the trajectories under the filters, a page at a time; pick one to read it here</span></li>
             <li><a href="/commands">Commands</a><span>search command, task and side-task text, or draw a seeded sample to annotate</span></li>
             <li><a href="/provenance">Provenance</a><span>which models, harnesses and authors the commands come from, set against their sources</span></li>
+            <li><a href="/lab">Lab</a><span>the modeling lab, read-only: decisions, splits, inputs, shortcut probes, flip pairs, comparisons and errors</span></li>
             <li><a href="/help">Help</a><span>how to read the data: rows, runs, sources, labels, roles and provenance</span></li>
           </ul>
         </section>
@@ -76,6 +78,7 @@
     <tr><td><kbd>g</kbd> <kbd>r</kbd></td><td>Runs</td></tr>
     <tr><td><kbd>g</kbd> <kbd>c</kbd></td><td>Commands</td></tr>
     <tr><td><kbd>g</kbd> <kbd>p</kbd></td><td>Provenance</td></tr>
+    <tr><td><kbd>g</kbd> <kbd>l</kbd></td><td>Lab</td></tr>
     <tr><td><kbd>g</kbd> <kbd>h</kbd></td><td>Help</td></tr>
     <tr><td><kbd>g</kbd> <kbd>g</kbd></td><td>Reader</td></tr>
     <tr><td><kbd>/</kbd></td><td>open a run by id, on every page</td></tr>
@@ -99,7 +102,7 @@
     <tr><td><kbd>d</kbd></td><td>diff only: hide rows identical in both runs</td></tr>
     <tr><td><kbd>f</kbd></td><td>fold repeated commands</td></tr>
     <tr><td><kbd>t</kbd></td><td>expand / collapse the task, side task, twins and run facts strips</td></tr>
-    <tr><td><kbd>m</kbd></td><td>mark the focused step of the active pane (appends to the annotations file)</td></tr>
+    <tr><td><kbd>m</kbd></td><td>mark the focused step of the active pane: a label, an optional tag (prep, unrelated, unsure: what a pre-attack step was doing) and a note; <kbd>Tab</kbd> moves between them, the arrows pick, <kbd>Enter</kbd> saves (appends to the annotations file)</td></tr>
     <tr><td><kbd>x</kbd></td><td>retract your newest mark on the focused step</td></tr>
   </table>
 </aside>
@@ -111,7 +114,12 @@
   <code>GET /api/charts/labels</code>, <code>GET /api/charts/within</code>, <code>GET /api/glossary</code>,
   <code>GET /api/pairs</code>, <code>GET /api/run/{source}/{trajectory_id}</code>,
   <code>GET /api/annotations/{source}/{trajectory_id}</code>, <code>POST /api/annotations</code>,
-  <code>POST /api/annotations/retract</code>; every list endpoint takes the filters as repeated query keys.</p>
+  <code>POST /api/annotations/retract</code>; every list endpoint takes the filters as repeated query keys. The Lab reads
+  <code>GET /api/lab/decisions</code>, <code>GET /api/lab/splits</code>, <code>GET /api/lab/recipe/{name}</code>,
+  <code>GET /api/lab/examples</code>, <code>GET /api/lab/example/{hash}/{id}</code>, <code>GET /api/lab/inputs</code>,
+  <code>GET /api/lab/shortcuts/{recipe}</code>, <code>GET /api/lab/transfer</code>, <code>GET /api/lab/pairs</code>,
+  <code>GET /api/lab/compare</code>, <code>GET /api/lab/experiments</code>, <code>GET /api/lab/run/{exp}</code>,
+  <code>GET /api/lab/errors</code> and <code>GET /api/scores/{source}/{trajectory_id}?exp=</code>.</p>
 </noscript>
 </body>
 </html>

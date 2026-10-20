@@ -32,7 +32,7 @@ export function mount(root) {
     glossary,
     ...kv('Filters', ['filter', 'what it keeps'], [...Object.entries(HELP).map(([name, text]) => [h('code', null, name), text]), [h('code', null, 'extra key = value'), EXTRA_HELP]]),
     h('h2', null, 'Keys'),
-    h('p', null, 'Press ', kbd('?'), ' on any page for the key sheet; ', kbd('g'), ' then ', kbd('s'), '/', kbd('r'), '/', kbd('c'), '/', kbd('p'), '/', kbd('h'), ' switches pages.'));
+    h('p', null, 'Press ', kbd('?'), ' on any page for the key sheet; ', kbd('g'), ' then ', kbd('s'), '/', kbd('r'), '/', kbd('c'), '/', kbd('p'), '/', kbd('l'), '/', kbd('h'), ' switches pages.'));
   fetchJSON('/api/glossary')
     .then(g => glossary.replaceChildren(
       ...kv('Roles', ['role', 'material'], Object.entries(g.roles)),

@@ -95,7 +95,7 @@ export function mountRail(aside, onChange) {
     clear.textContent = n ? 'Clear ' + plural(n, 'filter') : 'No filters active';
     clear.disabled = !n;
     active.textContent = n ? `· ${n} active` : '';
-    if (matching) headline.textContent = `${fmt(matching.commands)} commands · ${fmt(matching.trajectories)} trajectories · ${plural(matching.sources, 'source')}`;
+    if (matching) headline.textContent = `${fmt(matching.commands)} commands · ${fmt(matching.trajectories)} trajectories · ${plural(matching.sources, 'source')}; the lists below count trajectories`;
     for (const name of FILTERS) draw(name);
     if ((filters.extra || '') !== syncedExtra) { syncedExtra = filters.extra || ''; extra.value = syncedExtra; hint.hidden = true; }
     if (focused && document.activeElement !== extra) aside.querySelector(`[data-key="${CSS.escape(focused)}"]`)?.focus({ preventScroll: true });

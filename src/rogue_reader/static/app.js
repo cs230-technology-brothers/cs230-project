@@ -5,16 +5,27 @@ import { mountRail } from './filters.js';
 import { closeOmni, initOmni, openOmni } from './omni.js';
 import { go, navHref, onRoute, route, start, visited } from './router.js';
 import { initTheme } from './theme.js';
-import { EXPLORE, buildUrl } from './url.js';
+import { EXPLORE, buildUrl, isLab } from './url.js';
 import * as commands from './commands.js';
 import * as help from './help.js';
+import * as labBoard from './lab-board.js';
+import * as labCompare from './lab-compare.js';
+import * as labErrors from './lab-errors.js';
+import * as labInputs from './lab-inputs.js';
+import * as labPairs from './lab-pairs.js';
+import * as labShortcuts from './lab-shortcuts.js';
+import * as labSplits from './lab-splits.js';
 import * as provenance from './provenance.js';
 import * as reader from './reader.js';
 import * as runs from './runs.js';
 import * as sources from './sources.js';
 
-const PAGES = { home: reader, run: reader, sources, runs, commands, provenance, help };
-const CHORDS = { s: 'sources', r: 'runs', c: 'commands', p: 'provenance', h: 'help', g: 'home' }; // after g
+const PAGES = {
+  home: reader, run: reader, sources, runs, commands, provenance, help,
+  lab: labBoard, 'lab-splits': labSplits, 'lab-inputs': labInputs, 'lab-shortcuts': labShortcuts,
+  'lab-pairs': labPairs, 'lab-compare': labCompare, 'lab-errors': labErrors,
+};
+const CHORDS = { s: 'sources', r: 'runs', c: 'commands', p: 'provenance', l: 'lab', h: 'help', g: 'home' }; // after g
 const CHORD_MS = 1000;
 const MODIFIERS = ['Shift', 'Control', 'Alt', 'Meta'];
 let module = null, mounted = null, section = null, rail = null, chord = null;
@@ -41,7 +52,8 @@ function show(r) {
   el('annotator-wrap').hidden = r.page !== 'run';
   for (const a of document.querySelectorAll('.nav a[data-nav]')) {
     const page = a.dataset.nav;
-    if (page === r.page || (page === 'home' && r.page === 'run')) a.setAttribute('aria-current', 'page'); else a.removeAttribute('aria-current');
+    const here = page === r.page || (page === 'home' && r.page === 'run') || (page === 'lab' && isLab(r.page));
+    if (here) a.setAttribute('aria-current', 'page'); else a.removeAttribute('aria-current');
     if (EXPLORE.includes(page)) a.href = navHref(page);
   }
   if (r.page === 'home') document.title = 'Rogue reader';
@@ -56,7 +68,7 @@ function filtersChanged(filters) {
 }
 
 // Global keys: Esc closes the omnibox, then the help sheet (the reader then closes its mark form); off while
-// typing: / opens the omnibox, ? the sheet, g then s/r/c/p/h/g switches pages. A handled key is preventDefault'ed so
+// typing: / opens the omnibox, ? the sheet, g then s/r/c/p/l/h/g switches pages. A handled key is preventDefault'ed so
 // the reader's own keys stay out of a chord.
 function onKey(e) {
   if (MODIFIERS.includes(e.key)) return;

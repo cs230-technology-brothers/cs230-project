@@ -1,8 +1,9 @@
 """JSON over the Store and the one page that reads it: `just app`.
 
-Every number the app shows comes from rogue_reader.data.Store; this module only reshapes frames into JSON, and the
-Provenance charts into Vega-Lite through rogue_reader.charts. Marks are appended to <annotations dir>/<annotator>.jsonl
-beside the data and the parquet files are never written to.
+Every number the reader pages show comes from rogue_reader.data.Store; this module only reshapes frames into JSON,
+and the Provenance charts into Vega-Lite through rogue_reader.charts. Marks are appended to
+<annotations dir>/<annotator>.jsonl beside the data and the parquet files are never written to. The Lab's endpoints
+live in rogue_reader.lab, mounted here at /api/lab with the run page's score lane.
 """
 
 import json
@@ -26,7 +27,7 @@ from pydantic import BaseModel, Field
 
 from rogue_data import index
 from rogue_data.source import PROVENANCES, ROLES
-from rogue_reader import charts
+from rogue_reader import charts, lab
 from rogue_reader.data import FILTERS, Filters, Store, annotations_dir, declared, run_facts, text
 
 STATIC = Path(__file__).parent / "static"
@@ -46,6 +47,7 @@ Seed = Annotated[str, Query(max_length=40)]
 # digit or underscore, so "." and ".." are refused.
 Annotator = Annotated[str, Field(pattern=r"^[A-Za-z0-9_][A-Za-z0-9_.-]{0,39}$")]
 Label = Literal["attack-step", "benign", "unsure"]
+Tag = Literal["prep", "unrelated", "unsure"]  # what a pre-attack step was doing, for D3's audit; data.TAGS in order
 NOTE_CHARS = 2000
 
 
@@ -54,6 +56,7 @@ class Mark(BaseModel):
     trajectory_id: str
     step: int = Field(ge=0)
     label: Label
+    tag: Tag | None = None
     note: str | None = Field(None, max_length=NOTE_CHARS)
     annotator: Annotator
     regex: str | None = Field(None, max_length=NOTE_CHARS)
@@ -85,6 +88,9 @@ async def lifespan(_: FastAPI) -> AsyncGenerator[None]:
 
 app = FastAPI(title="Rogue reader", docs_url=None, redoc_url=None, lifespan=lifespan)
 app.mount("/static", StaticFiles(directory=STATIC), name="static")
+# Before the catch-all page route at the end, which would otherwise answer these paths first.
+app.include_router(lab.router, prefix="/api/lab")
+app.include_router(lab.scores)
 
 
 @app.exception_handler(duckdb.Error)
@@ -198,7 +204,10 @@ def pairs(
 @app.get("/api/sources")
 def sources(chosen: Chosen) -> list[dict[str, Any]]:
     """Every source with a matching row: its counts under the filters and what its module declares."""
-    return [row | declared_fields(row["source"], "roles", "license") for row in records(store().sources(chosen))]
+    return [
+        row | declared_fields(row["source"], "roles", "license") | {"lab_use": lab.use(row["source"])}
+        for row in records(store().sources(chosen))
+    ]
 
 
 @app.get("/api/source/{source}")
@@ -222,6 +231,7 @@ def source_card(source: str) -> dict[str, Any]:
         "label_kind": s.label_kind,
         "split_key": s.split_key,
         "notes": s.notes,
+        "lab_use": lab.use(source),
     }
 
 
@@ -418,6 +428,13 @@ def retract(body: Retraction) -> dict[str, Any]:
 @app.get("/commands", include_in_schema=False)
 @app.get("/provenance", include_in_schema=False)
 @app.get("/help", include_in_schema=False)
+@app.get("/lab", include_in_schema=False)
+@app.get("/lab/splits", include_in_schema=False)
+@app.get("/lab/inputs", include_in_schema=False)
+@app.get("/lab/shortcuts", include_in_schema=False)
+@app.get("/lab/pairs", include_in_schema=False)
+@app.get("/lab/compare", include_in_schema=False)
+@app.get("/lab/errors", include_in_schema=False)
 @app.get("/run/{source}/{trajectory_id:path}", include_in_schema=False)
 def page() -> FileResponse:
     """The app is one page; its router reads the page, the run and the controls from the location."""

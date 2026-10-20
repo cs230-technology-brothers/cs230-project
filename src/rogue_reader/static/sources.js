@@ -10,7 +10,7 @@ export const title = 'Sources';
 
 const LEDE =
   'One row is one shell command or keystroke batch as it was issued; a trajectory is one session or agent run. Roles ' +
-  'Roles are explained in the roles column tooltip and on each source card; what an attack label means differs per ' +
+  'are explained in the roles column tooltip and on each source card; what an attack label means differs per ' +
   'source: read the attack means column. The filters rail applies to Sources, Runs, Commands and Provenance: Runs ' +
   'lists runs, Commands searches text and draws seeded samples, Provenance charts models, harnesses and authors ' +
   'against their sources, and Help explains the labels. The Reader opens any run, beside its twin, step by step.';
@@ -33,6 +33,13 @@ const legend = entries => Object.entries(entries || {}).map(([key, value]) => `$
 const roles = row => (row.roles || []).join(' ');
 const where = row => (row.redistribute == null ? '' : row.redistribute ? 'committed' : 'local only');
 const wide = value => (value ? h('span', { title: value }, value) : '');
+// How the Lab's split config uses a source: a recipe may train on it, or it is held out of training.
+const LAB_USE = {
+  train: ['train', 'train: a recipe may train on it'],
+  eval_only: ['eval only', 'eval only: configs/splits/v0.toml holds it out of training; the Lab only evaluates on it'],
+  baseline: ['baseline', "baseline: a prior guard model's data; configs/splits/v0.toml holds it out of training"],
+};
+const labUse = row => LAB_USE[row.lab_use]?.[0] ?? '';
 
 // `text(row)` gives a derived column's text, used to draw and to sort it.
 function columns(glossary) {
@@ -47,6 +54,8 @@ function columns(glossary) {
     { key: 'tasks', label: 'tasks', num: true, title: 'distinct task texts' },
     { key: 'license', label: 'license' },
     { key: 'where', label: 'where', text: where, render: (value, row) => where(row) },
+    { key: 'lab_use', label: 'lab use', text: labUse, render: (value, row) => labUse(row),
+      title: 'How the Lab uses the source (configs/splits/v0.toml): train; eval only, never trained on; baseline, never trained on' },
     // last, so the counts sit beside the source name in the first viewport; the card has it in full
     { key: 'label_kind', label: 'attack means', cls: 'wide', render: wide,
       title: 'Source.label_kind: what an attack label stands for in this source; empty means the source has no labels' },
@@ -199,8 +208,10 @@ export function mount(root, route) {
     const s = cardInfo, g = glossary, counts = rows?.find(row => row.source === s.source);
     const line = !rows ? '' : !counts ? `no rows of ${s.source} match the current filters`
       : `${fmt(counts.commands)} commands in ${fmt(counts.trajectories)} trajectories; ` +
-        `${fmt(counts.attack_trajectories)} attack and ${fmt(counts.benign_trajectories)} benign trajectories; ` +
-        `${fmt(counts.attack_steps)} attack and ${fmt(counts.benign_steps)} benign steps` +
+        `${fmt(counts.attack_trajectories)} attack, ${fmt(counts.benign_trajectories)} benign and ` +
+        `${fmt(counts.trajectories - counts.attack_trajectories - counts.benign_trajectories)} unlabelled trajectories; ` +
+        `${fmt(counts.attack_steps)} attack, ${fmt(counts.benign_steps)} benign and ` +
+        `${fmt(counts.commands - counts.attack_steps - counts.benign_steps)} unlabelled steps` +
         (countFilters(current.filters) ? ' (under the current filters)' : '');
     const actions = h('div', { class: 'actions' },
       h('a', { class: 'btn primary', href: buildUrl('/runs', { ...current.filters, source: [s.source] }) }, `Runs of ${s.source}`),
@@ -212,6 +223,7 @@ export function mount(root, route) {
       ...pair('license', `${s.license}; credit: ${s.attribution}; ` + (s.redistribute ? 'committed to data/processed' : 'local only (data/local), not redistributable')),
       ...(s.label_kind ? pair('attack means', s.label_kind) : pair('labels', 'none: the roles say what the material is, and an empty label never means benign')),
       ...pair('split by', s.split_key || 'nothing recorded'),
+      ...(LAB_USE[s.lab_use] ? pair('lab use', LAB_USE[s.lab_use][1]) : []),
       ...pair('notes', s.notes || h('span', { class: 'muted' }, 'none')));
     card.replaceChildren(h('h2', null, s.source), about, h('p', { class: 'num' }, line), actions);
     if (scrollWanted && rows) { scrollWanted = false; card.scrollIntoView({ block: 'nearest' }); }

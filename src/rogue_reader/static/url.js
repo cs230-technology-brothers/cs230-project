@@ -4,18 +4,29 @@
 export const FILTERS = ['source', 'provenance', 'author', 'harness', 'model', 'trajectory_label', 'step_label'];
 export const NONE = '(none)'; // a filter choice that stands for NULL
 export const EXPLORE = ['sources', 'runs', 'commands', 'provenance']; // the pages with the filters rail
-export const PAGE_PATHS = { home: '/', sources: '/sources', runs: '/runs', commands: '/commands', provenance: '/provenance', help: '/help' };
+// The Lab's screens are pages of their own, 'lab' (the Board) and 'lab-<screen>', each at /lab/<screen>.
+export const PAGE_PATHS = {
+  home: '/', sources: '/sources', runs: '/runs', commands: '/commands', provenance: '/provenance', lab: '/lab', help: '/help',
+  'lab-splits': '/lab/splits', 'lab-inputs': '/lab/inputs', 'lab-shortcuts': '/lab/shortcuts', 'lab-pairs': '/lab/pairs',
+  'lab-compare': '/lab/compare', 'lab-errors': '/lab/errors',
+};
 
 const IDENT = /^[A-Za-z_][A-Za-z0-9_]*$/;
+const LAB = /^\/lab(?:\/([a-z]+))?\/?$/;
 const decode = text => { try { return decodeURIComponent(text); } catch { return text; } };
 
-// Which page a path names, and the run ('source/id') when it is a run page; unknown paths read as the home page.
+// Which page a path names, and the run ('source/id') when it is a run page; an unknown Lab screen reads as the Board
+// and any other unknown path as the home page.
 export function parsePath(pathname) {
   const m = pathname.match(/^\/run\/(.+)$/);
   if (m) return { page: 'run', run: decode(m[1]) };
+  const lab = pathname.match(LAB);
+  if (lab) return { page: lab[1] && PAGE_PATHS['lab-' + lab[1]] ? 'lab-' + lab[1] : 'lab', run: null };
   const page = Object.keys(PAGE_PATHS).find(name => PAGE_PATHS[name] === pathname) || 'home';
   return { page, run: null };
 }
+
+export const isLab = page => page === 'lab' || page.startsWith('lab-');
 
 // A well-formed extra pair, as the API checks it: an identifier key, then '=', then any value.
 export function extraOk(text) {

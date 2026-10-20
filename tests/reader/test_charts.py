@@ -117,3 +117,9 @@ def test_colors_follow_the_label_and_the_theme(mode):
     cells = charts.spread(SPREAD, "model", mode).to_dict()["layer"][1]
     assert cells["encoding"]["color"]["scale"]["range"] == list(charts.RAMP[mode])
     assert "stroke" not in cells["mark"]  # a see-through gap separates the cells, so a theme switch cannot outline them
+
+
+def test_auroc_ticks_fall_every_tenth_from_the_axis_low_end():
+    assert charts.tenths(0.5) == [0.5, 0.6, 0.7, 0.8, 0.9, 1.0]
+    assert charts.tenths(0.45) == [0.5, 0.6, 0.7, 0.8, 0.9, 1.0]  # a lower bound below 0.5 adds no crowded tick
+    assert charts.tenths(0.3) == [0.3, 0.4, 0.5, 0.6, 0.7, 0.8, 0.9, 1.0]

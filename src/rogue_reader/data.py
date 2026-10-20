@@ -33,7 +33,8 @@ MEMORY_LIMIT = "4GB"  # DuckDB's memory per Store; a query past it spills to a d
 THREADS = 4
 ANNOTATIONS_ENV = "ROGUE_ANNOTATIONS"  # a directory of <annotator>.jsonl mark files instead of data/annotations
 # Marks live in files beside the data, keyed by (source, trajectory_id, step); the parquet stays raw.
-ANNOTATION_COLUMNS = ["step", "label", "note", "annotator", "ts", "regex", "retracted"]
+ANNOTATION_COLUMNS = ["step", "label", "tag", "note", "annotator", "ts", "regex", "retracted"]
+TAGS = ("prep", "unrelated", "unsure")  # a mark's optional tag, for D3's audit of what pre-attack steps were doing
 Filters = dict[str, list[str] | str]  # chosen values per filter column, plus an optional "extra" key=value string
 
 
@@ -420,7 +421,7 @@ class Store:
         """The standing mark per step and annotator on this run from <dir>/*.jsonl; an empty frame when the directory
         is absent.
 
-        A mark is a line {source, trajectory_id, step, label, note, annotator, ts, regex} and a retraction a line
+        A mark is a line {source, trajectory_id, step, label, tag, note, annotator, ts, regex} and a retraction a line
         {retract: <ts of the mark>, annotator, ts}; the files are only ever appended to. The standing mark is the
         newest one no retraction names, so retracting a re-mark restores the mark before it; when every mark on the
         step is retracted, the newest of those comes back flagged `retracted`. Merge scripts should apply the same rule.
