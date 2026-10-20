@@ -6,8 +6,8 @@ from typing import get_args
 
 from fastapi.routing import APIRoute
 
-from rogue_reader import api
-from rogue_reader.data import FILTERS, NONE
+from rogue_reader import api, charts
+from rogue_reader.data import CONTRASTS, FILTERS, NONE
 
 STATIC = Path(api.__file__).parent / "static"
 PAGES = ["sources", "runs", "commands", "provenance", "lab", "help"]
@@ -97,6 +97,8 @@ def test_the_page_holds_the_overlays_the_rail_and_the_key_sheet(client):
     assert noscript
     for path in ("GET /api/facets", "GET /api/runs", "GET /api/commands", "GET /api/pairs", "GET /api/glossary"):
         assert path in noscript.group(), path
+    for path in ("GET /api/words", "GET /api/charts/classes", "GET /api/elsewhere/{source}/{trajectory_id}?step="):
+        assert path in noscript.group(), path
     for path in ("GET /api/lab/decisions", "GET /api/lab/errors", "GET /api/scores/{source}/{trajectory_id}?exp="):
         assert path in noscript.group(), path
 
@@ -119,9 +121,10 @@ def test_every_module_the_page_imports_is_served_and_every_page_module_mounts(cl
 
 
 def test_the_client_literals_are_the_servers():
-    """url.js, filters.js and reader.js re-declare what rogue_reader.data and the API own: the filter columns, the NULL
-    stand-in, the page paths, the empty-table text and the mark form's labels and tags; a column, page or choice added
-    on one side must show up on the other."""
+    """url.js, filters.js, reader.js, commands.js and provenance.js re-declare what rogue_reader.data, charts and the
+    API own: the filter columns, the NULL stand-in, the page paths, the empty-table text, the mark form's labels and
+    tags, the predictive words' contrasts and the classes; a column, page or choice added on one side must show up on
+    the other."""
     url = (STATIC / "url.js").read_text()
     filters = re.search(r"export const FILTERS = \[([^\]]*)\];", url)
     assert filters and re.findall(r"'([^']*)'", filters.group(1)) == list(FILTERS)
@@ -142,6 +145,12 @@ def test_the_client_literals_are_the_servers():
     for name, literal in (("MARK_LABELS", api.Label), ("MARK_TAGS", api.Tag)):  # the mark form's choices
         found = re.search(rf"const {name} = \[([^\]]*)\];", reader)
         assert found and tuple(re.findall(r"'([^']*)'", found.group(1))) == get_args(literal), name
+    for module, name, values in (
+        ("commands.js", "CONTRASTS", tuple(CONTRASTS)),
+        ("provenance.js", "CLASSES", charts.LABELS),
+    ):
+        found = re.search(rf"const {name} = \[([^\]]*)\];", (STATIC / module).read_text())
+        assert found and tuple(re.findall(r"'([^']*)'", found.group(1))) == values, module
 
 
 def test_the_errors_card_shows_the_matched_aurocs_group_mean_its_families_and_the_value_pooled_over_pairs():

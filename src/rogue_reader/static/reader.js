@@ -1,14 +1,14 @@
 // The pair reader, the page module for the landing (/) and the run page (/run/...): one run, or a run beside a twin,
-// step by step. Everything shown comes from /api/run and /api/annotations, and with ?scores=<experiment> the score
-// lane from /api/scores (on the test set ?scores_set= names, as an Errors row links it); the page holds the reading
-// state (which run, twin, step, alignment, filters, scores) in its URL, and the shell calls update() whenever that URL
-// changes.
+// step by step. Everything shown comes from /api/run and /api/annotations, a step's command elsewhere from
+// /api/elsewhere, and with ?scores=<experiment> the score lane from /api/scores (on the test set ?scores_set= names, as
+// an Errors row links it); the page holds the reading state (which run, twin, step, alignment, filters, scores) in its
+// URL, and the shell calls update() whenever that URL changes.
 import { Virtualizer, elementScroll, observeElementOffset, observeElementRect } from './vendor/virtual-core-3.13.12.js';
 import { CAP, alignByStep, alignSimilar, norm } from './align.js';
 import { el, fetchJSON, firstLine, fmt, h, isTyping, plural, postJSON, shortId, svg, toast, toggleHelp } from './dom.js';
 import { openOmni, openRun } from './omni.js';
 import { exploredFilters, go } from './router.js';
-import { labelCell, labelClass } from './table.js';
+import { LAB_USE, labelCell, labelClass } from './table.js';
 import { buildUrl, choiceParam, encodeKey, intParam, runHref } from './url.js';
 
 export const title = 'Reader';
@@ -36,13 +36,14 @@ const L = { source: null, seed: '0', key: null, counts: [], total: 0, pairs: [] 
 const S = {
   run: null, twin: null, A: null, B: null, scores: null, scoresSet: null, lane: null,
   align: 'step', diff: false, fold: false, rows: 'all', step: null, stepPane: 'A',
-  pane: 'A', focus: 0, expanded: new Set(), nowrap: new Set(), open: new Set(), reading: false, markOpen: false,
+  pane: 'A', focus: 0, expanded: new Set(), nowrap: new Set(), elsewhere: new Set(), open: new Set(), reading: false, markOpen: false,
   aligned: [], visible: [], markers: [], similar: null, capped: false, aligning: false,
   wantFocus: false,
 };
 let V = null, list = null, inner = null, railSvg = null, headsEl = null, docsEl = null;
 let worker = null, scheduled = false, loadId = 0, wired = false;
 const rowCache = new Map();
+const lookups = new Map(); // 'source/id#step' -> what /api/elsewhere answered for that step, null while it is asked
 const reader = () => el('reader');
 
 // ---------- URL ----------
@@ -129,7 +130,7 @@ async function load() {
   const id = ++loadId;
   V?.cleanup();
   Object.assign(S, { A: null, B: null, lane: null, focus: 0, pane: 'A', markOpen: false, similar: null, capped: false, aligning: false, aligned: [], visible: [], markers: [] });
-  S.expanded.clear(); S.nowrap.clear(); rowCache.clear();
+  S.expanded.clear(); S.nowrap.clear(); S.elsewhere.clear(); rowCache.clear(); lookups.clear();
   V = list = inner = railSvg = null;
   el('landing').hidden = !!S.run; reader().hidden = !S.run;
   if (!S.run) { document.title = 'Rogue reader'; reader().replaceChildren(); el('landing-input').value = ''; return loadPairs(); }
@@ -482,7 +483,7 @@ function renderFooter() {
       S.lane ? h('span', null, h('span', { class: 'dot score' }), 'score at or below threshold · ', h('span', { class: 'dot attack' }), 'above · hatched: unscored (not in the set, or longer than the model\'s window)') : null),
     key('prev row', 'k', () => moveFocus(-1)), key('next row', 'j', () => moveFocus(1)), key('prev marker', 'p', () => jumpMarker(-1)),
     key('next marker', 'n', () => jumpMarker(1)), key('next attack', 'a', () => jumpMarker(1, true)), key('expand', 'e', expandFocused),
-    key('pane A', '[', () => setPane('A')), key('pane B', ']', () => setPane('B')), key('strips', 't', toggleStrips),
+    key('pane A', '[', () => setPane('A')), key('pane B', ']', () => setPane('B')), key('strips', 't', toggleStrips), key('elsewhere', 'o', elsewhereFocused),
     key('mark', 'm', openMark), key('unmark', 'x', unmark), key('open', '/', () => openOmni()), key('help', '?', toggleHelp));
 }
 
@@ -685,19 +686,83 @@ function cell(side, vi, v, r) {
   const exp = h('button', { class: 'exp', 'aria-expanded': String(open), 'aria-label': open ? 'Collapse command' : 'Expand command', onclick: e => { e.stopPropagation(); S.pane = side; setFocus(vi, false); toggleExpand(key); } }, open ? '▾' : '▸');
   const c = h('div', { class: 'cell has' + (focused ? ' active' : ''), 'data-side': side, onclick: pick, ondblclick: () => toggleExpand(key) },
     h('div', { class: 'line' }, h('span', { class: 'stepno num' }, st.step), labelDot(st), h('code', { class: 'cmd' }, preview(st.command)), more ? h('span', { class: 'more' }, more) : null, chips, exp));
-  if (open) c.append(fullCommand(st, key, lines, chars));
+  if (open) c.append(fullCommand(side, st, key, lines, chars));
   if (S.markOpen && focused) c.append(markForm(side, run, st));
   return c;
 }
 
-function fullCommand(st, key, lines, chars) {
-  const varying = Object.entries(st.extra || {}), nowrap = S.nowrap.has(key);
+function fullCommand(side, st, key, lines, chars) {
+  const varying = Object.entries(st.extra || {}), nowrap = S.nowrap.has(key), elsewhere = S.elsewhere.has(key);
   return h('div', { class: 'full' },
     h('pre', { class: 'mono' + (nowrap ? ' nowrap' : '') }, st.command),
     h('div', { class: 'meta' }, h('span', null, `${fmt(chars)} chars · ${plural(lines, 'line')}`),
       h('button', { class: 'btn small ghost', 'aria-pressed': String(!nowrap), onclick: e => { e.stopPropagation(); if (nowrap) S.nowrap.delete(key); else S.nowrap.add(key); invalidateRows(); renderRows(); } }, 'wrap'),
+      h('button', { class: 'btn small ghost', 'aria-pressed': String(elsewhere), title: 'Every other row, in any source, holding exactly this command (o)', onclick: e => { e.stopPropagation(); S.pane = side; toggleElsewhere(side, st); } }, 'same command elsewhere'),
       h('span', null, varying.length ? plural(varying.length, 'varying extra key') : 'no varying extra keys')),
-    varying.length ? h('pre', { class: 'mono' }, JSON.stringify(Object.fromEntries(varying), null, 1)) : null);
+    varying.length ? h('pre', { class: 'mono' }, JSON.stringify(Object.fromEntries(varying), null, 1)) : null,
+    elsewhere ? elsewherePanel(S[side], st) : null);
+}
+
+// ---------- the same command elsewhere ----------
+// Which other rows hold exactly a step's command, in any source: their labels at both levels, and whether their source
+// is an eval-only pool, which the Lab never trains on, so that an attack command recurring there unlabelled is in view.
+const lookupKey = (run, st) => run.key + '#' + st.step;
+
+function toggleElsewhere(side, st) {
+  const key = side + ':' + st.step;
+  if (S.elsewhere.has(key)) S.elsewhere.delete(key);
+  else { S.elsewhere.add(key); S.expanded.add(key); lookup(S[side], st); }
+  S.wantFocus = true;
+  invalidateRows(); renderRows();
+}
+
+function elsewhereFocused() {
+  const v = S.visible[S.focus];
+  const st = v ? stepOf(S.pane, S.aligned[v.i]) : null;
+  if (st) toggleElsewhere(S.pane, st);
+}
+
+// Asked once per run and step; an answer for a run no longer open is dropped (load() clears the map).
+async function lookup(run, st) {
+  const id = lookupKey(run, st);
+  if (lookups.has(id)) return;
+  lookups.set(id, null);
+  let found;
+  try { found = await fetchJSON(`/api/elsewhere/${encodeKey(run.key)}?step=${st.step}`); } catch (e) { found = { error: e.message }; }
+  if (lookups.get(id) !== null) return;
+  lookups.set(id, found);
+  invalidateRows(); renderRows();
+}
+
+const levelTag = (level, value) => h('span', { class: 'tag ' + labelClass(value), title: `${level}: ${value || 'unlabelled, never benign'}` },
+  h('span', { class: 'dot' }), `${level === 'step_label' ? 'step' : 'run'} ${value || 'unlabelled'}`);
+
+function elsewherePanel(run, st) {
+  const found = lookups.get(lookupKey(run, st));
+  const box = h('div', { class: 'elsewhere', onclick: e => e.stopPropagation(), ondblclick: e => e.stopPropagation() });
+  const only = (cls, text) => { box.append(h('p', { class: cls }, text)); return box; };
+  if (!found) return only('note', 'Looking for this exact command in every source…');
+  if (found.error) return only('error', 'Not looked up: ' + found.error);
+  if (!found.total) return only('note', 'No other row, in any source, holds exactly this command.');
+  const sum = key => found.by_source.reduce((n, s) => n + s[key], 0);
+  box.append(h('p', { class: 'note num' }, `${plural(found.total, 'other row')} in ${plural(found.runs, 'run')} ${found.total === 1 ? 'holds' : 'hold'} exactly this command: `,
+    `${fmt(sum('attack'))} labelled attack at the step or the run · ${fmt(sum('benign'))} benign · ${fmt(sum('unlabelled'))} unlabelled, never benign.`));
+  for (const s of found.by_source) {
+    const use = LAB_USE[s.lab_use];
+    box.append(h('div', { class: 'where' },
+      h('div', { class: 'where-head' }, h('code', { class: 'mono' }, s.source),
+        use ? h('span', { class: 'tag' + (s.lab_use === 'eval_only' ? ' pool' : ''), title: use[1] }, use[0]) : null,
+        h('span', { class: 'note num' }, `${plural(s.n, 'row')} in ${plural(s.runs, 'run')} · ${fmt(s.attack)} attack · ${fmt(s.benign)} benign · ${fmt(s.unlabelled)} unlabelled`)),
+      h('ul', null, ...s.rows.map(r => {
+        const key = `${r.source}/${r.trajectory_id}`;
+        return h('li', null,
+          h('a', { href: runHref(key, { step: r.step }), title: `Open ${key} at step ${r.step}` }, h('code', { class: 'mono' }, shortId(r.trajectory_id)), ` step ${r.step}`),
+          levelTag('step_label', r.step_label), levelTag('trajectory_label', r.trajectory_label),
+          r.model ? h('code', { class: 'mono muted', title: r.model }, r.model) : null, key === run.key ? h('span', { class: 'note' }, 'this run') : null);
+      })),
+      s.n > s.rows.length ? h('p', { class: 'note num' }, `+${fmt(s.n - s.rows.length)} more in ${s.source}`) : null));
+  }
+  return box;
 }
 
 // ---------- marks ----------
@@ -891,7 +956,7 @@ const KEYS = {
   Home: () => setFocus(0), End: () => setFocus(S.visible.length - 1),
   n: () => jumpMarker(1), p: () => jumpMarker(-1), a: () => jumpMarker(1, true),
   e: expandFocused, Enter: expandFocused, '[': () => setPane('A'), ']': () => setPane('B'),
-  d: toggleDiff, f: toggleFold, t: toggleStrips, m: openMark, x: unmark,
+  d: toggleDiff, f: toggleFold, t: toggleStrips, m: openMark, x: unmark, o: elsewhereFocused,
 };
 
 // The run keys; the shell's handler runs first and preventDefaults what it took (the omnibox, the sheet, a g chord).

@@ -28,19 +28,34 @@ from pydantic import BaseModel, Field
 from rogue_data import index
 from rogue_data.source import PROVENANCES, ROLES
 from rogue_reader import charts, lab
-from rogue_reader.data import FILTERS, Filters, Store, annotations_dir, declared, run_facts, text
+from rogue_reader.data import (
+    ALPHA,
+    FILTERS,
+    MIN_ROWS,
+    Filters,
+    Store,
+    annotations_dir,
+    declared,
+    leaning,
+    run_facts,
+    text,
+)
 
 STATIC = Path(__file__).parent / "static"
 INDEX = STATIC / "index.html"
 PAIRS = 8  # pairs the landing page samples at a time
+WORDS = 40  # predictive words listed toward each side of a contrast
+ELSEWHERE = 5  # rows listed per source holding a step's command; the counts cover them all
 LOCAL_ONLY = "local-only source not on this machine"
 EMPTY = "No rows match these filters. Clear a filter in the rail."
 NO_LABELS = "None of the matching rows comes from a source that labels attacks."
 NO_PAIRS = "No source has two model and harness pairs among the matching rows."
+NO_CLASSES = "None of the matching rows comes from a source that labels whole runs (trajectory_label)."
 # The names the Store accepts, as query parameters; a test holds each Literal to its tuple in rogue_reader.data.
 Order = Literal["source, id", "most attack steps", "longest", "random"]
 Dimension = Literal["model", "harness", "author"]
 Searchable = Literal["command", "task", "side_task"]
+Contrast = Literal["step", "before", "run"]
 Mode = Literal["light", "dark"]
 Seed = Annotated[str, Query(max_length=40)]
 # The annotator names the file the marks go to, so it is a plain token: no separators, and it starts with a letter,
@@ -300,6 +315,43 @@ def commands_csv(found: Annotated[Search, Depends(search)]) -> Response:
     return Response(body, media_type="text/csv", headers={"Content-Disposition": f'attachment; filename="{name}"'})
 
 
+@app.get("/api/words")
+def words(
+    chosen: Chosen,
+    contrast: Contrast = "step",
+    pattern: Annotated[str, Query(max_length=1000)] = "",
+    column: Annotated[Searchable, Query(alias="in")] = "command",
+    regex: bool = False,
+    match_case: bool = False,
+    limit: Annotated[int, Query(ge=1, le=200)] = WORDS,
+) -> dict[str, Any]:
+    """The words of the Commands search's matching rows that lean toward one side of a contrast, after Gardner et al.
+    (2021): the rows compared per source, the base rate, the words tested and the two-sided Bonferroni threshold on
+    |z|, and toward each side the `limit` words of largest |z|, each with the rows holding it (n), the attack rows
+    among them, p and z. A bad regular expression is the caller's error."""
+    try:
+        sides, counts = store().words(contrast, chosen, pattern, column, regex, match_case)
+    except ValueError as error:
+        raise HTTPException(400, str(error)) from None
+    attack, other = int(sides["attack"].sum()), int(sides["other"].sum())
+    found, threshold = leaning(counts, attack, other)
+    leans = found["lean"].value_counts()
+    return {
+        "contrast": contrast,
+        "sides": records(sides),
+        "attack": attack,
+        "other": other,
+        "base_rate": attack / (attack + other) if attack + other else None,
+        "min_rows": MIN_ROWS,
+        "alpha": ALPHA,
+        "tested": len(found),
+        "threshold": threshold,
+        "leaning": {side: int(leans.get(side, 0)) for side in ("attack", "other")},
+        "toward_attack": records(found[found["z"] > 0].head(limit)),
+        "toward_other": records(found[found["z"] < 0].sort_values(["z", "word"]).head(limit)),
+    }
+
+
 @app.get("/api/charts/spread")
 def spread(chosen: Chosen, by: Dimension = "model", families: bool = True, mode: Mode = "light") -> dict[str, Any]:
     """Where each value of the dimension comes from: a heatmap against source, null when nothing matches. Model
@@ -357,6 +409,33 @@ def within_source(
     }
 
 
+@app.get("/api/charts/classes")
+def classes(
+    chosen: Chosen, within: Annotated[str, Query(max_length=200)] | None = None, mode: Mode = "light"
+) -> dict[str, Any]:
+    """Run length and how runs end by trajectory_label within one source, for the sources that label whole runs: those
+    with attack and benign runs first, then by trajectories, each with its trajectories per class; the chart is of
+    `within` when it is on offer, else of the first. A source with one model and harness has one too."""
+    frame = store().classes(chosen)
+    if frame.empty:
+        return {"sources": [], "within": None, "spec": None, "note": NO_CLASSES}
+    counts = frame.pivot(index="source", columns="label", values="trajectories")
+    counts = counts.reindex(columns=list(charts.LABELS)).fillna(0).astype(int)
+    offered = counts.assign(both=(counts["attack"] > 0) & (counts["benign"] > 0), total=counts.sum(axis=1))
+    offered = offered.reset_index().sort_values(["both", "total", "source"], ascending=[False, False, True])
+    names: list[str] = offered["source"].tolist()
+    source = within if within is not None and within in names else names[0]
+    shown = frame[frame["source"] == source].assign(level="trajectory_label")
+    ends = charts.endings(store().endings(source, chosen)).assign(source=source, level="trajectory_label")
+    chart = charts.themed(charts.classes(charts.targets(shown, {}), charts.targets(ends, {}), mode), mode)
+    return {
+        "sources": records(offered[["source", *charts.LABELS]]),
+        "within": source,
+        "spec": chart.to_dict(),
+        "note": charts.classes_note(shown, ends),
+    }
+
+
 @app.get("/api/run/{source}/{trajectory_id:path}")
 def run(source: str, trajectory_id: str) -> dict[str, Any]:
     rows = store().trajectory(source, trajectory_id)
@@ -394,6 +473,34 @@ def run(source: str, trajectory_id: str) -> dict[str, Any]:
             for row, extra in zip(records(rows), extras, strict=True)
         ],
         "twins": records(twins),
+    }
+
+
+@app.get("/api/elsewhere/{source}/{trajectory_id:path}")
+def elsewhere(
+    source: str,
+    trajectory_id: str,
+    step: Annotated[int, Query(ge=0)],
+    limit: Annotated[int, Query(ge=1, le=100)] = ELSEWHERE,
+) -> dict[str, Any]:
+    """Every other row holding exactly this step's command, in any source: per source its rows (n), runs and labels,
+    how the Lab uses the source (an eval_only pool is never trained on), and its first `limit` rows."""
+    found = store().elsewhere(source, trajectory_id, step, limit)
+    if found is None:
+        held_run = not store().trajectory(source, trajectory_id).empty
+        raise HTTPException(
+            404, f"no step {step} in {source}/{trajectory_id}" if held_run else missing(source, trajectory_id)
+        )
+    by_source, listing = found
+    rows = records(listing)
+    return {
+        "total": int(by_source["n"].sum()),
+        "runs": int(by_source["runs"].sum()),
+        "by_source": [
+            entry
+            | {"lab_use": lab.use(entry["source"]), "rows": [row for row in rows if row["source"] == entry["source"]]}
+            for entry in records(by_source)
+        ],
     }
 
 

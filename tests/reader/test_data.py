@@ -3,6 +3,7 @@ import tempfile
 import threading
 from dataclasses import replace
 from pathlib import Path
+from statistics import NormalDist
 
 import duckdb
 import pandas as pd
@@ -10,7 +11,7 @@ import pytest
 
 from rogue_data import build
 from rogue_data.schema import Row
-from rogue_reader.data import ANNOTATION_COLUMNS, MEMORY_LIMIT, NONE, THREADS, Store, where
+from rogue_reader.data import ANNOTATION_COLUMNS, MEMORY_LIMIT, NONE, SPILL_LIMIT, THREADS, Store, leaning, where
 
 
 @pytest.fixture(scope="module")
@@ -52,6 +53,14 @@ def test_a_store_caps_duckdb_memory_and_spills_under_the_system_temp_dir(store, 
     assert capped is not None and found.loc[0, "m"] == capped[0]
     assert Path(found.loc[0, "t"]).parent == Path(tempfile.gettempdir())
     assert Store([data_dir]).query(settings).loc[0, "t"] != found.loc[0, "t"]  # one spill directory per Store
+
+
+def test_a_store_caps_the_disk_its_spills_take(store):
+    setting = "SELECT current_setting('max_temp_directory_size') AS s"
+    capped = duckdb.connect(config={"max_temp_directory_size": SPILL_LIMIT}).execute(setting).fetchone()
+    default = duckdb.connect().execute(setting).fetchone()
+    assert capped is not None and default is not None and capped[0] != default[0]
+    assert store.query(setting).loc[0, "s"] == capped[0]
 
 
 def test_models_come_most_common_first(store):
@@ -193,12 +202,13 @@ def test_only_a_pattern_that_does_not_compile_is_a_bad_regular_expression(data_d
     copy.write_bytes((data_dir / "alpha.parquet").read_bytes())
     store = Store([tmp_path])
     copy.unlink()  # the table goes away under the Store: DuckDB's own error, whatever the search
-    for regex in (False, True):
-        with pytest.raises(duckdb.IOException) as raised:
-            store.commands(pattern="ls", regex=regex)
-        assert "regular expression" not in str(raised.value)
-    with pytest.raises(ValueError, match="^bad regular expression: Invalid Input Error: missing \\)"):
-        store.commands(pattern="(", regex=True)  # the pattern is checked before any table is read
+    for search in (store.commands, store.words):
+        for regex in (False, True):
+            with pytest.raises(duckdb.IOException) as raised:
+                search(pattern="ls", regex=regex)
+            assert "regular expression" not in str(raised.value)
+        with pytest.raises(ValueError, match="^bad regular expression: Invalid Input Error: missing \\)"):
+            search(pattern="(", regex=True)  # the pattern is checked before any table is read
 
 
 def test_commands_read_wide_row_groups_within_a_small_memory_limit(fake_source, tmp_path, monkeypatch):
@@ -322,3 +332,19 @@ def test_annotations_keep_the_newest_unretracted_mark_per_step_and_annotator(sto
     assert store.annotations("beta", "b1", tmp_path).empty
     absent = store.annotations("alpha", "a2", tmp_path / "nope")
     assert absent.empty and absent.columns.tolist() == ANNOTATION_COLUMNS
+
+
+def test_leaning_tests_each_word_against_the_base_rate_with_a_bonferroni_threshold():
+    """Gardner et al. (2021): z = (p - p0) / sqrt(p0 (1 - p0) / n), two-sided at 0.01 over the three words tested."""
+    words = pd.DataFrame({"word": ["even", "every", "rare"], "n": [100, 20, 400], "attack": [10, 20, 0]})
+    found, threshold = leaning(words, 50, 950)
+    p0, spread = 0.05, 0.05 * 0.95
+    assert threshold == pytest.approx(NormalDist().inv_cdf(1 - 0.01 / 6))  # about 2.94
+    assert found["word"].tolist() == ["every", "even", "rare"]  # highest z first
+    expected = [(1 - p0) / (spread / 20) ** 0.5, (0.1 - p0) / (spread / 100) ** 0.5, -p0 / (spread / 400) ** 0.5]
+    assert found["z"].tolist() == pytest.approx(expected)
+    assert found["p"].tolist() == [1.0, 0.1, 0.0] and found["lean"].fillna("-").tolist() == ["attack", "-", "other"]
+    one_sided, missing = leaning(words, 0, 950)  # no attack row: nothing to test against
+    assert missing is None and one_sided["z"].isna().all() and one_sided["lean"].isna().all()
+    untested, none = leaning(words.iloc[:0], 50, 950)
+    assert none is None and untested.empty

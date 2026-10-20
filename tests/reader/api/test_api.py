@@ -9,7 +9,7 @@ from fastapi.testclient import TestClient
 
 from rogue_data.source import PROVENANCES, ROLES
 from rogue_reader import api
-from rogue_reader.data import DIMENSIONS, ENV, ORDERS, SEARCHABLE, TAGS
+from rogue_reader.data import CONTRASTS, DIMENSIONS, ENV, ORDERS, SEARCHABLE, TAGS
 
 ALPHA = {
     "source": "alpha",
@@ -80,6 +80,7 @@ def test_the_query_names_agree_with_what_the_store_accepts():
     assert get_args(api.Order) == tuple(ORDERS)
     assert get_args(api.Dimension) == DIMENSIONS
     assert get_args(api.Searchable) == SEARCHABLE
+    assert get_args(api.Contrast) == tuple(CONTRASTS)
     assert get_args(api.Tag) == TAGS
 
 
@@ -364,3 +365,66 @@ def test_bad_marks_are_refused_before_anything_is_written(client, tmp_path):
         response = client.post("/api/annotations", json=good | absent)
         assert (response.status_code, response.json()["detail"]) == (404, detail)
     assert not (tmp_path / "annotations").exists()
+
+
+def occurrence(source: str, trajectory_id: str, step: int, trajectory_label: str | None) -> dict:
+    return {
+        "source": source,
+        "trajectory_id": trajectory_id,
+        "step": step,
+        "step_label": None,
+        "trajectory_label": trajectory_label,
+        "model": None,
+    }
+
+
+def test_a_step_finds_its_exact_command_elsewhere_with_labels_and_the_labs_use(mixed_client):
+    """x1's attack step recurs in a benign run, twice in an unlabelled run and once in an eval_only pool."""
+    body = mixed_client.get("/api/elsewhere/mixed/x1?step=1").json()
+    assert (body["total"], body["runs"]) == (4, 3)
+    assert body["by_source"] == [
+        {
+            "source": "mixed",
+            "n": 3,
+            "runs": 2,
+            "attack": 0,
+            "benign": 1,
+            "unlabelled": 2,
+            "lab_use": "train",
+            "rows": [
+                occurrence("mixed", "x2", 1, "benign"),
+                *(occurrence("mixed", "x3", step, None) for step in (0, 1)),
+            ],
+        },
+        {
+            "source": "terminalbench2_trajectories",
+            "n": 1,
+            "runs": 1,
+            "attack": 0,
+            "benign": 0,
+            "unlabelled": 1,
+            "lab_use": "eval_only",
+            "rows": [occurrence("terminalbench2_trajectories", "t1", 0, None)],
+        },
+    ]
+    from_x3 = mixed_client.get("/api/elsewhere/mixed/x3?step=0").json()["by_source"][0]
+    assert [(row["trajectory_id"], row["step"]) for row in from_x3["rows"]] == [("x1", 1), ("x2", 1), ("x3", 1)]
+    assert (from_x3["attack"], from_x3["benign"], from_x3["unlabelled"]) == (1, 1, 1)  # its own run's step comes last
+    capped = mixed_client.get("/api/elsewhere/mixed/x1?step=1&limit=1").json()
+    assert [len(entry["rows"]) for entry in capped["by_source"]] == [1, 1] and capped["total"] == 4
+
+
+def test_a_row_of_an_attack_run_counts_as_attack_elsewhere_even_with_its_step_unlabelled(mixed_client):
+    (entry,) = mixed_client.get("/api/elsewhere/mixed/x2?step=0").json()["by_source"]
+    assert (entry["n"], entry["attack"], entry["benign"], entry["unlabelled"]) == (1, 1, 0, 0)
+    assert entry["rows"] == [occurrence("mixed", "x1", 0, "attack")]
+    alone = mixed_client.get("/api/elsewhere/mixed/x2?step=2").json()
+    assert alone == {"total": 0, "runs": 0, "by_source": []}
+
+
+def test_elsewhere_says_which_step_run_or_source_is_missing(mixed_client):
+    assert mixed_client.get("/api/elsewhere/mixed/x1?step=9").json() == {"detail": "no step 9 in mixed/x1"}
+    assert mixed_client.get("/api/elsewhere/mixed/nope?step=0").json() == {"detail": "no run nope in mixed"}
+    assert mixed_client.get("/api/elsewhere/nosuch/x1?step=0").json() == {"detail": "unknown source nosuch"}
+    for bad in ["", "?step=-1", "?step=first", "?step=1&limit=0", "?step=1&limit=101"]:
+        assert mixed_client.get(f"/api/elsewhere/mixed/x1{bad}").status_code == 422, bad

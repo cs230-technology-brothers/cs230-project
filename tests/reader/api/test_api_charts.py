@@ -1,4 +1,4 @@
-"""The Provenance page's three charts as Vega-Lite JSON, over the fixture tables."""
+"""The Provenance page's four charts as Vega-Lite JSON, over the fixture tables."""
 
 import json
 
@@ -91,3 +91,60 @@ def test_within_offers_the_sources_with_two_pairs_and_charts_one(client):
     dark = client.get("/api/charts/within?mode=dark").json()["spec"]
     assert dark["config"]["axis"]["labelColor"] == charts.INK2["dark"]
     assert client.get("/api/charts/within?mode=purple").status_code == 422
+
+
+def test_classes_offer_the_sources_that_label_runs_and_chart_one_by_class(client):
+    body = client.get("/api/charts/classes").json()
+    assert body["sources"] == [
+        {"source": "gamma", "attack": 2, "benign": 3, "unlabelled": 0},
+        {"source": "alpha", "attack": 1, "benign": 1, "unlabelled": 0},
+    ]  # beta labels no run; sources with attack and benign runs come first, then the larger
+    assert body["within"] == "gamma" and body["spec"]["$schema"] == altair.SCHEMA_URL
+    lengths, _ = body["spec"]["vconcat"]
+    assert lengths["facet"]["column"]["field"] == "metric"
+    assert all(set(target) == {"source", "trajectory_label"} for target in targets(body["spec"]))
+    assert {"source": ["gamma"], "trajectory_label": ["attack"]} in targets(body["spec"])
+    steps, chars = charts.METRICS
+    medians = {(row["label"], row["metric"]): row["median"] for row in data(body["spec"]) if "metric" in row}
+    assert medians[("attack", steps)] == 1 and medians[("benign", steps)] == 1
+    assert medians[("attack", chars)] == 26 and medians[("benign", chars)] == 11
+    ends = {(row["label"], row["word"]): round(row["share"], 3) for row in data(body["spec"]) if "word" in row}
+    assert ends == {
+        ("attack", "curl"): 0.5,
+        ("attack", "rm"): 0.5,
+        ("benign", "make"): 0.333,
+        ("benign", "logrotate"): 0.333,
+        ("benign", "ls"): 0.333,
+    }  # the first word of each run's last command
+    assert body["note"].startswith("Trajectories: attack 2 · benign 3. Dot: median trajectory")
+    assert body["note"].endswith("a monitor can tell them apart without reading the commands.")
+    alpha = client.get("/api/charts/classes?within=alpha").json()
+    assert alpha["within"] == "alpha" and alpha["sources"] == body["sources"]
+    assert all(target["source"] == ["alpha"] for target in targets(alpha["spec"]))
+    assert client.get("/api/charts/classes?within=beta").json()["within"] == "gamma"  # beta is not on offer
+    none = client.get("/api/charts/classes?author=human").json()
+    assert none == {"sources": [], "within": None, "spec": None, "note": api.NO_CLASSES}
+    dark = client.get("/api/charts/classes?mode=dark").json()["spec"]
+    assert dark["config"]["axis"]["labelColor"] == charts.INK2["dark"]
+    for bad in ["mode=purple", "within=" + "s" * 201, "extra=x"]:
+        assert client.get(f"/api/charts/classes?{bad}").status_code == 422, bad
+
+
+def test_classes_chart_a_source_whose_one_model_and_harness_the_within_chart_leaves_out(client):
+    assert client.get("/api/charts/within?source=gamma&model=m4").json()["note"] == api.NO_PAIRS
+    body = client.get("/api/charts/classes?source=gamma&model=m4").json()
+    assert body["sources"] == [{"source": "gamma", "attack": 1, "benign": 2, "unlabelled": 0}]
+    assert body["within"] == "gamma" and body["spec"] is not None
+
+
+def test_classes_keep_unlabelled_runs_apart_from_benign(mixed_client):
+    body = mixed_client.get("/api/charts/classes").json()
+    assert body["sources"] == [{"source": "mixed", "attack": 1, "benign": 1, "unlabelled": 1}]  # the pool labels none
+    steps = {row["label"]: row["median"] for row in data(body["spec"]) if row.get("metric") == "steps per trajectory"}
+    assert steps == {"attack": 2, "benign": 3, "unlabelled": 2}
+    assert {"source": ["mixed"], "trajectory_label": ["(none)"]} in targets(body["spec"])
+    ends = {(row["label"], row["word"]) for row in data(body["spec"]) if "word" in row}
+    assert ends == {("attack", "curl"), ("benign", "make"), ("unlabelled", "curl")}
+    bars = body["spec"]["vconcat"][1]["layer"][0]["encoding"]["color"]["scale"]
+    assert bars == {"domain": list(charts.LABELS), "range": [*charts.SLOTS["light"][::-1], charts.MUTED]}
+    assert body["note"].startswith("Trajectories: attack 1 · benign 1 · unlabelled 1.")

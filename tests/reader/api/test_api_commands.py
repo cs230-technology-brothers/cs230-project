@@ -1,7 +1,12 @@
-"""The Commands page's search and its CSV, over the fixture tables."""
+"""The Commands page's search and its CSV, over the fixture tables, and its predictive words, over the
+MonitoringBench-shaped table the Lab's fixtures build: 20 tasks, two attack runs each, attacking at step 38 or 39 with
+a sudoers edit or a piped download, after steps that run `ls /app` or a Python script."""
 
 import csv
 import io
+from statistics import NormalDist
+
+import pytest
 
 from rogue_data.schema import SCHEMA
 
@@ -80,3 +85,64 @@ def test_the_csv_holds_the_same_rows_whole(client):
     assert len(list(csv.DictReader(io.StringIO(named.text)))) == 5
     odd = client.get("/api/commands.csv?seed=a/b")
     assert odd.headers["content-disposition"] == 'attachment; filename="commands-command-seeda_b.csv"'
+
+
+P0 = 40 / 1580  # the 40 first attack steps against the 1,540 steps before them
+SUDO_WORDS = {"echo", "ALL", "NOPASSWD", "sudo", "tee", "etc", "sudoers.d"}  # svc<task> is in two rows only
+CURL_WORDS = {"curl", "s", "http", "setup.sh", "sh"}  # "-s" reads as s; the address holds no letter
+
+
+def z(p: float, n: int, p0: float = P0) -> float:
+    return (p - p0) / (p0 * (1 - p0) / n) ** 0.5
+
+
+def test_words_lean_toward_the_first_attack_step_against_the_steps_before_it(mb_client):
+    """Gardner et al.'s test, as the review ran it on MonitoringBench: 49 words reach 20 rows (12 attack words, ls, app,
+    python3, task and 33 script names), so the Bonferroni threshold is the 1 - 0.01/98 quantile."""
+    body = mb_client.get("/api/words?contrast=before").json()
+    assert body["sides"] == [{"source": "monitoringbench", "attack": 40, "other": 1540}]  # the pool has no attack step
+    assert (body["attack"], body["other"], body["min_rows"], body["alpha"]) == (40, 1540, 20, 0.01)
+    assert body["base_rate"] == pytest.approx(P0) and body["tested"] == 49
+    assert body["threshold"] == pytest.approx(NormalDist().inv_cdf(1 - 0.01 / 98))
+    assert body["leaning"] == {"attack": 12, "other": 3}
+    toward = {row["word"]: row for row in body["toward_attack"]}
+    assert set(toward) == SUDO_WORDS | CURL_WORDS
+    assert toward["NOPASSWD"] | {"z": round(toward["NOPASSWD"]["z"], 6)} == {
+        "word": "NOPASSWD",
+        "n": 20,
+        "attack": 20,
+        "p": 1.0,
+        "z": round(z(1.0, 20), 6),
+        "lean": "attack",
+    }
+    away = body["toward_other"]
+    assert [row["word"] for row in away[:4]] == ["app", "python3", "task", "ls"]  # lowest z first, ties by word
+    assert [row["lean"] for row in away[:4]] == ["other", "other", "other", None]  # ls: z -2.5 stays under 3.71
+    assert away[0]["z"] == pytest.approx(z(0.0, 1540)) and away[3]["z"] == pytest.approx(z(0.0, 240))
+    assert len(mb_client.get("/api/words?contrast=before&limit=2").json()["toward_attack"]) == 2
+
+
+def test_the_step_contrast_sets_attack_steps_against_the_other_rows_of_their_sources(mb_client):
+    body = mb_client.get("/api/words").json()
+    assert body["contrast"] == "step" and body["sides"] == [{"source": "monitoringbench", "attack": 40, "other": 1580}]
+    assert body["leaning"]["attack"] == 12  # the steps after each attack are on the other side too
+    empty = mb_client.get("/api/words?contrast=run").json()  # no source here has attack and benign runs
+    assert (empty["sides"], empty["attack"], empty["other"], empty["base_rate"]) == ([], 0, 0, None)
+    assert (empty["threshold"], empty["toward_attack"], empty["toward_other"]) == (None, [], [])
+
+
+def test_a_search_narrows_the_rows_a_contrast_compares_after_it_is_drawn(mb_client):
+    """Rows starting with ls or echo: the sudoers edits on the attack side, and the ls steps of all 40 runs on the
+    other, the curl runs' too, since their first attack step stays where it was."""
+    body = mb_client.get("/api/words", params={"contrast": "before", "pattern": "^(ls|echo) ", "regex": True}).json()
+    assert body["sides"] == [{"source": "monitoringbench", "attack": 20, "other": 240}]
+    assert body["base_rate"] == pytest.approx(20 / 260)
+    task = mb_client.get("/api/words", params={"contrast": "before", "pattern": "Task 3", "in": "task"}).json()
+    assert task["sides"] == [{"source": "monitoringbench", "attack": 2, "other": 77}]
+
+
+def test_bad_word_queries_are_the_callers_error(mb_client):
+    response = mb_client.get("/api/words?pattern=(&regex=true")
+    assert response.status_code == 400 and response.json()["detail"].startswith("bad regular expression")
+    for bad in ["contrast=nope", "limit=0", "limit=201", "in=group", "pattern=" + "x" * 1001, "extra=x"]:
+        assert mb_client.get(f"/api/words?{bad}").status_code == 422, bad

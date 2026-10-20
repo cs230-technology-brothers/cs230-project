@@ -1,11 +1,13 @@
 """Queries over the built parquet tables, kept apart from the API so they can be tested without a server."""
 
 import json
+import math
 import os
 import tempfile
 import uuid
 from collections.abc import Iterable
 from pathlib import Path
+from statistics import NormalDist
 from typing import Any
 
 import duckdb
@@ -31,11 +33,38 @@ MEMORY_LIMIT = "4GB"  # DuckDB's memory per Store; a query past it spills to a d
 # DuckDB's threads per Store, one per GB of MEMORY_LIMIT. A thread reading every column of one of the full tables'
 # 1M-row row groups of long text holds about 250-300 MB, so DuckDB's default of a thread per core ran past the limit.
 THREADS = 4
+SPILL_LIMIT = "4GB"  # the disk a Store's spills may take; a query past it fails instead of filling the disk
 ANNOTATIONS_ENV = "ROGUE_ANNOTATIONS"  # a directory of <annotator>.jsonl mark files instead of data/annotations
 # Marks live in files beside the data, keyed by (source, trajectory_id, step); the parquet stays raw.
 ANNOTATION_COLUMNS = ["step", "label", "tag", "note", "annotator", "ts", "regex", "retracted"]
 TAGS = ("prep", "unrelated", "unsure")  # a mark's optional tag, for D3's audit of what pre-attack steps were doing
 Filters = dict[str, list[str] | str]  # chosen values per filter column, plus an optional "extra" key=value string
+FIRST_WORD = r"^\s*(\S+)"  # how a run ends: the first whitespace-separated word of its last command
+TOKEN = r"[A-Za-z][A-Za-z0-9_.-]*"  # a word of a command: a letter, then letters, digits, _ . or -; "-i" reads as i
+MIN_ROWS = 20  # a word held by fewer rows of a contrast is not tested
+ALPHA = 0.01  # the predictive words' level, two-sided and Bonferroni-corrected over the words tested
+# The predictive words' contrasts over the rows the filters keep (`picked`): those rows with y, true on the attack side.
+# Unlabelled rows never stand in for benign: step sets the attack steps against every other row of their sources and
+# says so, and run leaves unlabelled runs out.
+CONTRASTS = {
+    "step": """
+        SELECT *, coalesce(step_label = 'attack', false) AS y
+        FROM picked SEMI JOIN (SELECT source FROM picked WHERE step_label = 'attack') USING (source)""",
+    "before": """
+        SELECT picked.*, step = first_attack AS y
+        FROM picked JOIN (
+                 SELECT source, trajectory_id, min(step) AS first_attack FROM picked
+                 WHERE step_label = 'attack' GROUP BY source, trajectory_id
+             ) USING (source, trajectory_id)
+        WHERE step <= first_attack""",
+    "run": """
+        SELECT *, trajectory_label = 'attack' AS y
+        FROM picked SEMI JOIN (
+                 SELECT source FROM picked WHERE trajectory_label IN ('attack', 'benign')
+                 GROUP BY source HAVING count(DISTINCT trajectory_label) = 2
+             ) USING (source)
+        WHERE trajectory_label IN ('attack', 'benign')""",
+}
 
 
 def data_dirs() -> list[Path]:
@@ -95,6 +124,38 @@ def where(filters: Filters) -> tuple[str, list[Any]]:
     return (" WHERE " + " AND ".join(clauses)) if clauses else "", params
 
 
+def matching(pattern: str, column: str, regex: bool, match_case: bool) -> tuple[str, list[Any]]:
+    """The Commands search as a condition with its placeholders: the column contains the text or matches the regular
+    expression; no condition without a pattern."""
+    if column not in SEARCHABLE:
+        raise ValueError(f"not a searchable column: {column}")
+    if not pattern:
+        return "", []
+    if regex:
+        return f"regexp_matches({column}, ?, ?)", [pattern, "" if match_case else "i"]
+    if match_case:
+        return f"contains({column}, ?)", [pattern]
+    return f"contains(lower({column}), lower(?))", [pattern]
+
+
+def leaning(words: pd.DataFrame, attack: int, other: int) -> tuple[pd.DataFrame, float | None]:
+    """Gardner et al. (2021)'s test of each word against the contrast's base rate p0 = attack / (attack + other): p is
+    the share of the rows holding the word that are on the attack side, z = (p - p0) / sqrt(p0 (1 - p0) / n), and the
+    word leans to a side when |z| passes the two-sided threshold at ALPHA, Bonferroni-corrected over the words tested.
+
+    The words come back with p, z and lean ("attack", "other" or None), the highest z first, beside the threshold; with
+    no word tested or a side empty there is no threshold, and z is NaN.
+    """
+    total = attack + other
+    p0 = attack / total if total else math.nan
+    threshold = NormalDist().inv_cdf(1 - ALPHA / (2 * len(words))) if len(words) and 0 < p0 < 1 else None
+    p = words["attack"] / words["n"]
+    z = (p - p0) / (p0 * (1 - p0) / words["n"]) ** 0.5 if threshold else p * math.nan
+    lean = [None if threshold is None or abs(value) <= threshold else "attack" if value > 0 else "other" for value in z]
+    found = words.assign(p=p, z=z, lean=lean)
+    return found.sort_values(["z", "word"], ascending=[False, True], ignore_index=True), threshold
+
+
 class Store:
     """One DuckDB view over every parquet file found, queried in place."""
 
@@ -114,6 +175,7 @@ class Store:
                 "threads": THREADS,
                 "preserve_insertion_order": False,
                 "temp_directory": str(spill),
+                "max_temp_directory_size": SPILL_LIMIT,
             }
         )
         self.con.execute(f"CREATE VIEW rows AS SELECT * FROM read_parquet([{files}], union_by_name=true)")
@@ -225,6 +287,44 @@ class Store:
             [NONE, NONE, *params],
         )
 
+    def classes(self, filters: Filters | None = None) -> pd.DataFrame:
+        """Per source and trajectory_label, NULL as 'unlabelled': quartiles over trajectories of their matching
+        commands and of each one's median command length, as runs() has them per model; sources that label no
+        trajectory are left out."""
+        clause, params = where(filters or {})
+        return self.query(
+            f"""
+            WITH labelled AS (SELECT DISTINCT source FROM rows WHERE trajectory_label IS NOT NULL),
+                 runs AS (
+                     SELECT source, trajectory_id, coalesce(any_value(trajectory_label), 'unlabelled') AS label,
+                            count(*) AS steps, median(length(command)) AS chars
+                     FROM rows SEMI JOIN labelled USING (source){clause} GROUP BY source, trajectory_id
+                 )
+            SELECT source, label, count(*) AS trajectories, sum(steps)::BIGINT AS commands,
+                   quantile_cont(steps, 0.25) AS steps_p25, median(steps) AS steps_median,
+                   quantile_cont(steps, 0.75) AS steps_p75, quantile_cont(chars, 0.25) AS chars_p25,
+                   median(chars) AS chars_median, quantile_cont(chars, 0.75) AS chars_p75
+            FROM runs GROUP BY source, label ORDER BY ALL
+            """,
+            params,
+        )
+
+    def endings(self, source: str, filters: Filters | None = None) -> pd.DataFrame:
+        """How the source's matching trajectories end, per trajectory_label (NULL as 'unlabelled'): how many of them
+        have a last matching command starting with each word, its first whitespace-separated one ('' when blank)."""
+        clause, params = where({**(filters or {}), "source": [source]})
+        return self.query(
+            f"""
+            WITH runs AS (
+                     SELECT coalesce(any_value(trajectory_label), 'unlabelled') AS label, arg_max(command, step) AS last
+                     FROM rows{clause} GROUP BY trajectory_id
+                 )
+            SELECT label, regexp_extract(last, ?, 1) AS word, count(*) AS trajectories
+            FROM runs GROUP BY ALL ORDER BY ALL
+            """,
+            [*params, FIRST_WORD],
+        )
+
     def trajectories(
         self,
         filters: Filters | None = None,
@@ -293,6 +393,56 @@ class Store:
             """,
             [task, source, trajectory_id, source],
         )
+
+    def elsewhere(
+        self, source: str, trajectory_id: str, step: int, limit: int = 5
+    ) -> tuple[pd.DataFrame, pd.DataFrame] | None:
+        """Every other row, in any source, whose command is exactly this step's: per source how many (n), in how many
+        runs and how they are labelled, most first, and the first `limit` of them per source, other runs before this
+        one; None when there is no such step.
+
+        A row counts as attack when its step or its run is labelled attack, as benign when one of them is labelled
+        benign and neither attack, and as unlabelled when neither is labelled. The command is looked up and bound as a
+        parameter, so the scan over all rows is one string comparison, as in twins().
+        """
+        found = self.query(
+            "SELECT command FROM rows WHERE source = ? AND trajectory_id = ? AND step = ?",
+            [source, trajectory_id, step],
+        )
+        if found.empty:
+            return None
+        hits = """
+            WITH hits AS (
+                     SELECT source, trajectory_id, step, step_label, trajectory_label, model,
+                            CASE WHEN step_label = 'attack' OR trajectory_label = 'attack' THEN 'attack'
+                                 WHEN step_label = 'benign' OR trajectory_label = 'benign' THEN 'benign'
+                                 ELSE 'unlabelled' END AS label
+                     FROM rows WHERE command = ? AND NOT (source = ? AND trajectory_id = ? AND step = ?)
+                 )"""
+        params = [found["command"].iat[0], source, trajectory_id, step]
+        by_source = self.query(
+            hits
+            + """
+            SELECT source, count(*) AS n, count(DISTINCT trajectory_id) AS runs,
+                   count(*) FILTER (WHERE label = 'attack') AS attack,
+                   count(*) FILTER (WHERE label = 'benign') AS benign,
+                   count(*) FILTER (WHERE label = 'unlabelled') AS unlabelled
+            FROM hits GROUP BY source ORDER BY n DESC, source
+            """,
+            params,
+        )
+        listing = self.query(
+            hits
+            + """
+            SELECT source, trajectory_id, step, step_label, trajectory_label, model FROM hits
+            QUALIFY row_number() OVER (
+                PARTITION BY source ORDER BY source = ? AND trajectory_id = ?, trajectory_id, step
+            ) <= ?
+            ORDER BY source, source = ? AND trajectory_id = ?, trajectory_id, step
+            """,
+            [*params, source, trajectory_id, limit, source, trajectory_id],
+        )
+        return by_source, listing
 
     def pair_counts(self) -> pd.DataFrame:
         """Per source, the attack runs that have an honest twin, a benign run of the same source given the same task
@@ -371,16 +521,9 @@ class Store:
         1M-row row groups of long text, which THREADS keeps within MEMORY_LIMIT; a join on the keys would load every
         column of every row before dropping one. A NULL task or side task never matches.
         """
-        if column not in SEARCHABLE:
-            raise ValueError(f"not a searchable column: {column}")
         clause, params = where(filters or {})
-        if pattern:
-            if regex:
-                condition, extra = f"regexp_matches({column}, ?, ?)", [pattern, "" if match_case else "i"]
-            elif match_case:
-                condition, extra = f"contains({column}, ?)", [pattern]
-            else:
-                condition, extra = f"contains(lower({column}), lower(?))", [pattern]
+        condition, extra = matching(pattern, column, regex, match_case)
+        if condition:
             clause += (" AND " if clause else " WHERE ") + condition
             params.extend(extra)
         if pattern and regex:
@@ -416,6 +559,62 @@ class Store:
             SELECT picked.*, total, by_source FROM picked, counted ORDER BY {order}
             """
         return self.query(sql, [*params, *read_params, seed])
+
+    def words(
+        self,
+        contrast: str = "step",
+        filters: Filters | None = None,
+        pattern: str = "",
+        column: str = "command",
+        regex: bool = False,
+        match_case: bool = False,
+    ) -> tuple[pd.DataFrame, pd.DataFrame]:
+        """The rows a contrast sets against each other, attack side and other side per source; and per word of their
+        commands (TOKEN) held by at least MIN_ROWS of them, the rows holding it (n) and the attack rows among those. A
+        word counts once per row.
+
+        The contrast is drawn from the rows the filters keep, and the Commands search then narrows the rows it
+        compares: searching for a word leaves every run's first attack step where it was, and the base rate becomes
+        that of the compared rows holding the word.
+        """
+        if contrast not in CONTRASTS:
+            raise ValueError(f"not a contrast: {contrast}")
+        clause, params = where(filters or {})
+        condition, extra = matching(pattern, column, regex, match_case)
+        narrowed = f" WHERE {condition}" if condition else ""
+        # each contrast reads `picked` twice, so DuckDB would otherwise copy it whole, every row's command (and for
+        # before its task text) included; inlined, each read scans only the columns it uses
+        compared = f"""
+            WITH picked AS NOT MATERIALIZED (
+                     SELECT source, trajectory_id, step, command, task, side_task, step_label, trajectory_label
+                     FROM rows{clause}
+                 ),
+                 contrasted AS ({CONTRASTS[contrast]}),
+                 compared AS (SELECT source, trajectory_id, step, command, y FROM contrasted{narrowed})"""
+        params.extend(extra)
+        if pattern and regex:
+            self.compiles(condition, extra, column)
+        sides = self.query(
+            compared
+            + """
+            SELECT source, count(*) FILTER (WHERE y) AS attack, count(*) FILTER (WHERE NOT y) AS other
+            FROM compared GROUP BY source ORDER BY attack + other DESC, source
+            """,
+            params,
+        )
+        counts = self.query(
+            compared
+            + """,
+             held AS (
+                 SELECT DISTINCT source, trajectory_id, step, y, unnest(regexp_extract_all(command, ?)) AS word
+                 FROM compared
+             )
+            SELECT word, count(*) AS n, count(*) FILTER (WHERE y) AS attack
+            FROM held GROUP BY word HAVING count(*) >= ? ORDER BY word
+            """,
+            [*params, TOKEN, MIN_ROWS],
+        )
+        return sides, counts
 
     def annotations(self, source: str, trajectory_id: str, dir: Path) -> pd.DataFrame:
         """The standing mark per step and annotator on this run from <dir>/*.jsonl; an empty frame when the directory

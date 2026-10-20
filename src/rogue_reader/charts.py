@@ -33,6 +33,9 @@ LABELS_NOTE = (
     "source and model."
 )
 METRICS = {"steps per trajectory": "steps", "characters per command (median of each trajectory)": "chars"}
+ENDS = 10  # first words the class chart names; the other words add up to OTHER
+OTHER = "(other)"
+BLANK = "(blank)"  # the first word of a blank command
 NAMES = alt.Axis(labelLimit=440)  # the longest row, a labels row with its count and [both], is about 65 characters
 ARMS = alt.Axis(labelLimit=260, minExtent=200)  # a forest's arm labels, one width in every recipe's block
 GAP = alt.Scale(paddingInner=0.1)  # a see-through gap between heatmap cells, whatever the page's theme
@@ -147,6 +150,46 @@ def within_note(shown: pd.DataFrame, groups: int) -> str:
     return note
 
 
+def classes_note(shown: pd.DataFrame, ends: pd.DataFrame) -> str:
+    """How many trajectories of the source each class holds, and what the dot, the bar and the endings are."""
+    counts = " · ".join(f"{label} {n:,}" for label, n in zip(shown["label"], shown["trajectories"], strict=True))
+    words = ends.loc[ends["word"] != OTHER, "word"].nunique()
+    note = (
+        f"Trajectories: {counts}. Dot: median trajectory; bar: middle half; log scale. Endings: the first word of each "
+        f"trajectory's last matching command, as a share of its class; the {words} words with the largest share in "
+        "any class, the others as (other). Gray is unlabelled (NULL), never benign."
+    )
+    if {"attack", "benign"} <= set(shown["label"]):
+        note += (
+            " Where the classes differ in length or ending, a monitor can tell them apart without reading the commands."
+        )
+    return note
+
+
+def quartiles(frame: pd.DataFrame) -> pd.DataFrame:
+    """A row per metric of METRICS with its p25, median and p75, from the columns runs() and classes() name."""
+    return pd.concat(
+        frame.assign(metric=name, p25=frame[f"{key}_p25"], median=frame[f"{key}_median"], p75=frame[f"{key}_p75"])
+        for name, key in METRICS.items()
+    )
+
+
+def endings(frame: pd.DataFrame, top: int = ENDS) -> pd.DataFrame:
+    """The words that end the largest share of any class's trajectories, at most `top`, and the other words summed as
+    OTHER; each row with its class's trajectories (total), its share of them, and `rank`, its place on the axis.
+    Columns in: label, word ('' for a blank command), trajectories."""
+    frame = frame.assign(word=frame["word"].replace("", BLANK))
+    frame = frame.assign(share=frame["trajectories"] / frame.groupby("label")["trajectories"].transform("sum"))
+    best = frame.groupby("word", as_index=False).agg(share=("share", "max"), n=("trajectories", "sum"))
+    kept = best.sort_values(["share", "n", "word"], ascending=[False, False, True])["word"].head(top).tolist()
+    rest = frame[~frame["word"].isin(kept)].groupby("label", as_index=False)["trajectories"].sum().assign(word=OTHER)
+    parts = [frame[frame["word"].isin(kept)][["label", "word", "trajectories"]], *([rest] if len(rest) else [])]
+    shown = pd.concat(parts, ignore_index=True)
+    total = shown.groupby("label")["trajectories"].transform("sum")
+    rank = {word: i for i, word in enumerate([*kept, OTHER])}
+    return shown.assign(total=total, share=shown["trajectories"] / total, rank=shown["word"].map(rank))
+
+
 def spread(frame: pd.DataFrame, dimension: str, mode: str) -> alt.LayerChart:
     """A row per value of the dimension, labelled with its trajectories, and a column per source; a cell is the share
     of the row's trajectories that come from the source. Rows follow their largest source, so values that live in one
@@ -225,10 +268,7 @@ def within(frame: pd.DataFrame, mode: str) -> alt.FacetChart:
     """A row per model and harness of one source: the median trajectory as a dot and the middle half as a bar, each
     metric on its own log axis, drawn at the bottom and again at the top. A click anywhere on a row picks it."""
     frame = frame.assign(unit=frame["model"] + " · " + frame["harness"])
-    long = pd.concat(
-        frame.assign(metric=name, p25=frame[f"{key}_p25"], median=frame[f"{key}_median"], p75=frame[f"{key}_p75"])
-        for name, key in METRICS.items()
-    )
+    long = quartiles(frame)
     log = alt.Scale(type="log", nice=False, padding=8)
     tooltip = ["model", "harness", "metric", tip("median", ",.0f"), tip("p25", ",.0f"), tip("p75", ",.0f")]
     tooltip += [tip("trajectories"), tip("groups")]
@@ -251,6 +291,58 @@ def within(frame: pd.DataFrame, mode: str) -> alt.FacetChart:
         .facet(column=alt.Column("metric:N", sort=list(METRICS), title=None))
         .resolve_scale(x="independent")
     )
+
+
+def classes(frame: pd.DataFrame, ends: pd.DataFrame, mode: str) -> alt.VConcatChart:
+    """One source's trajectories by trajectory_label. Above, per metric a row per class, labelled with its trajectories:
+    the median trajectory as a dot and the middle half as a bar on a log axis, drawn as within() draws model and
+    harness pairs; a see-through band under each row takes a click anywhere on it, since a selection cannot be lifted
+    out of a facet in a concatenation. Below, how the runs end: a bar per class for each first word (endings()), its
+    share of the class. Attack and benign keep their hues and unlabelled stays gray, as in labels()."""
+    color = alt.Color(
+        "label:N",
+        scale=alt.Scale(domain=list(LABELS), range=[SLOTS[mode][1], SLOTS[mode][0], MUTED]),
+        legend=alt.Legend(orient="top", title=None, symbolOpacity=1),  # not the faded bar's opacity
+    )
+    frame = frame.assign(row=frame["label"] + frame["trajectories"].map(" ({:,})".format))
+    long = quartiles(frame)
+    log = alt.Scale(type="log", nice=False, padding=8)
+    tooltip = ["label", "metric", tip("median", ",.0f"), tip("p25", ",.0f"), tip("p75", ",.0f"), tip("trajectories")]
+    y = alt.Y("row:N", sort=frame.sort_values("label", key=lambda s: s.map(LABELS.index))["row"].tolist(), title=None)
+
+    def x(field: str, orient: Literal["top", "bottom"] | None) -> alt.X:
+        axis = alt.Axis(orient=orient, values=TICKS, format=",") if orient else None
+        return alt.X(f"{field}:Q", scale=log, title=None, axis=axis)
+
+    band = alt.Chart(long, mark=alt.MarkDef("rect", fill="transparent", cursor="pointer")).encode(y=y)
+    top = alt.Chart(long, mark=alt.MarkDef("tick", opacity=0)).encode(x=x("median", "top"), y=y)
+    bar = alt.Chart(long, mark=alt.MarkDef("rule", strokeWidth=2, opacity=0.45)).encode(
+        x=x("p25", "bottom"), x2="p75:Q", y=y, color=color, tooltip=tooltip
+    )
+    dot = alt.MarkDef("circle", size=80, opacity=1, stroke=SURFACE[mode], strokeWidth=2, cursor="pointer")
+    median = alt.Chart(long, mark=dot).encode(x=x("median", None), y=y, color=color, tooltip=tooltip)
+    lengths = (
+        alt.layer(band, top, bar, median)
+        .resolve_axis(x="independent")
+        .properties(width=FACET, height=alt.Step(24))
+        .facet(column=alt.Column("metric:N", sort=list(METRICS), title=None))
+        .resolve_scale(x="independent")
+    )
+    words = ends.sort_values("rank").drop_duplicates("word")["word"].tolist()
+    by_word: dict[str, Any] = {
+        "y": alt.Y("word:N", sort=words, title=None, axis=alt.Axis(labelLimit=200)),
+        "yOffset": alt.YOffset("label:N", sort=list(LABELS)),
+    }
+    share = alt.X("share:Q", title="share of the class's trajectories", axis=alt.Axis(format="%"))
+    tips = ["word", "label", tip("trajectories"), tip("total"), tip("share", ".1%")]
+    bars = mark("bar", ends, cornerRadiusEnd=2, cursor="pointer").encode(x=share, color=color, tooltip=tips, **by_word)
+    text = mark("text", ends, align="left", dx=3, color=INK2[mode], fontSize=10).encode(
+        x="share:Q", text=alt.Text("share:Q", format=".0%"), **by_word
+    )
+    named = alt.TitleParams("How the runs end", anchor="start", color=INK[mode], fontSize=12, fontWeight=600)
+    bar_height = alt.Step(12, **{"for": "offset"})  # per class's bar; "for" is a Python keyword
+    ending = alt.layer(bars, text).properties(width=WIDE, height=bar_height, title=named)
+    return alt.vconcat(lengths, ending, spacing=18)
 
 
 # Lab ----------------------------------------------------------------------------------------------------------------

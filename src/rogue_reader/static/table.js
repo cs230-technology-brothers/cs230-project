@@ -54,6 +54,13 @@ export function table({ columns, rows, rowKey, rowHref, onPick, selectedKey, emp
 }
 
 export const labelClass = value => (value === 'attack' ? 'attack' : value === 'benign' ? 'benign' : 'unlab');
+// How the Lab's split config uses a source (rogue_reader.lab.use): a recipe may train on it, or it is held out of
+// training; its short name and what it means.
+export const LAB_USE = {
+  train: ['train', 'train: a recipe may train on it'],
+  eval_only: ['eval only', 'eval only: configs/splits/v0.toml holds it out of training; the Lab only evaluates on it'],
+  baseline: ['baseline', "baseline: a prior guard model's data; configs/splits/v0.toml holds it out of training"],
+};
 export const labelCell = value => h('span', { class: 'tag ' + labelClass(value) }, h('span', { class: 'dot' }), value || 'unlabelled');
 export const monoCell = value => (value == null || value === '' ? '' : h('code', { class: 'mono ell', title: String(value) }, String(value)));
 export const idCell = value => h('code', { class: 'mono ell', title: value }, shortId(value));

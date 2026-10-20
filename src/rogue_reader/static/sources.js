@@ -3,7 +3,7 @@
 import { fetchJSON, fmt, h, plural, toast } from './dom.js';
 import { EMPTY } from './filters.js';
 import { go } from './router.js';
-import { monoCell, table } from './table.js';
+import { LAB_USE, monoCell, table } from './table.js';
 import { NONE, buildUrl, countFilters, runHref } from './url.js';
 
 export const title = 'Sources';
@@ -33,12 +33,6 @@ const legend = entries => Object.entries(entries || {}).map(([key, value]) => `$
 const roles = row => (row.roles || []).join(' ');
 const where = row => (row.redistribute == null ? '' : row.redistribute ? 'committed' : 'local only');
 const wide = value => (value ? h('span', { title: value }, value) : '');
-// How the Lab's split config uses a source: a recipe may train on it, or it is held out of training.
-const LAB_USE = {
-  train: ['train', 'train: a recipe may train on it'],
-  eval_only: ['eval only', 'eval only: configs/splits/v0.toml holds it out of training; the Lab only evaluates on it'],
-  baseline: ['baseline', "baseline: a prior guard model's data; configs/splits/v0.toml holds it out of training"],
-};
 const labUse = row => LAB_USE[row.lab_use]?.[0] ?? '';
 
 // `text(row)` gives a derived column's text, used to draw and to sort it.

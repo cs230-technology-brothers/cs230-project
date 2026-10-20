@@ -209,7 +209,16 @@ details.box[open] > summary { margin-bottom: 6px; }
 .tbl td.hit .mono { font-size: 0.72rem; }
 .tbl mark { background: var(--mark-wash); color: inherit; box-shadow: inset 0 -1px 0 var(--mark); border-radius: 2px; }
 
-/* Provenance: three chart blocks, each a heading, the API's caption, the chart or the note standing in, an explainer */
+/* Commands: the predictive words box, its two lists side by side where they fit */
+details.box.words { max-width: none; }
+.words .field { margin: 2px 0 8px; }
+.words-body.busy { opacity: .6; }
+.word-lists { display: grid; grid-template-columns: repeat(auto-fit, minmax(560px, 1fr)); gap: 12px; align-items: start; }
+.word-lists h3 { font-size: 0.8rem; margin: 6px 0 4px; }
+.word-lists .tbl { max-height: 50vh; }
+.word-lists .tbl code.ell { max-width: 26ch; }
+
+/* Provenance: four chart blocks, each a heading, the API's caption, the chart or the note standing in, an explainer */
 .chart-block { margin: 0 0 24px; }
 .chart-block .controls { margin: 4px 0 8px; }
 .chart-block .note { display: block; max-width: 110ch; margin: 0 0 8px; }
@@ -292,6 +301,14 @@ details.box[open] > summary { margin-bottom: 6px; }
 .full pre { margin: 0; white-space: pre-wrap; word-break: break-word; background: var(--bg); border: 1px solid var(--hair); border-radius: 4px; padding: 6px 8px; max-height: 50vh; overflow: auto; font-size: 0.72rem; }
 .full pre.nowrap { white-space: pre; word-break: normal; }
 .full .meta { display: flex; gap: 10px; flex-wrap: wrap; align-items: center; color: var(--muted); font-size: 0.7rem; margin: 4px 0 0; }
+/* the same command elsewhere: a block per source holding it, its rows as links, an eval-only pool's tag in ink */
+.elsewhere { margin: 6px 0 2px; border-left: 2px solid var(--hair); padding: 2px 0 2px 10px; font-size: 0.72rem; }
+.elsewhere .where { margin: 6px 0 0; }
+.elsewhere .where-head { display: flex; gap: 8px; flex-wrap: wrap; align-items: center; }
+.elsewhere ul { list-style: none; margin: 2px 0 0; padding: 0 0 0 12px; }
+.elsewhere li { display: flex; gap: 6px; flex-wrap: wrap; align-items: center; padding: 1px 0; }
+.elsewhere li code.muted { color: var(--muted); }
+.tag.pool { border-color: var(--ink); color: var(--ink); font-weight: 600; }
 .markform { margin: 4px 0 4px 36px; display: flex; gap: 6px; align-items: center; flex-wrap: wrap; background: var(--mark-wash); border: 1px solid var(--mark); border-radius: 4px; padding: 6px 8px; }
 .markform label { display: inline-flex; gap: 4px; align-items: center; }
 .markform input[type=text] { flex: 1; min-width: 140px; background: var(--surface); border: 1px solid var(--border); border-radius: 4px; padding: 3px 6px; }

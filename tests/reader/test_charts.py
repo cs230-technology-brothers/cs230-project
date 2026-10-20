@@ -123,3 +123,26 @@ def test_auroc_ticks_fall_every_tenth_from_the_axis_low_end():
     assert charts.tenths(0.5) == [0.5, 0.6, 0.7, 0.8, 0.9, 1.0]
     assert charts.tenths(0.45) == [0.5, 0.6, 0.7, 0.8, 0.9, 1.0]  # a lower bound below 0.5 adds no crowded tick
     assert charts.tenths(0.3) == [0.3, 0.4, 0.5, 0.6, 0.7, 0.8, 0.9, 1.0]
+
+
+def test_endings_keep_the_words_with_the_largest_share_in_any_class_and_sum_the_rest():
+    frame = pd.DataFrame(
+        {
+            "label": ["attack", "attack", "attack", "benign", "benign", "benign"],
+            "word": ["#", "cat", "", "cat", "ls", "git"],
+            "trajectories": [6, 2, 2, 1, 1, 8],
+        }
+    )
+    ends = charts.endings(frame, top=2)  # git ends 80% of benign runs and # 60% of attack runs
+    shares = {
+        (row["label"], row["word"]): (row["trajectories"], row["share"], row["rank"]) for row in ends.to_dict("records")
+    }
+    assert shares == {
+        ("attack", "#"): (6, 0.6, 1),
+        ("attack", charts.OTHER): (4, 0.4, 2),
+        ("benign", "git"): (8, 0.8, 0),
+        ("benign", charts.OTHER): (2, 0.2, 2),
+    }
+    assert set(ends["total"]) == {10}
+    every = charts.endings(frame)
+    assert charts.OTHER not in set(every["word"]) and charts.BLANK in set(every["word"])  # a blank command's word

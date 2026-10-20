@@ -102,6 +102,7 @@
     <tr><td><kbd>d</kbd></td><td>diff only: hide rows identical in both runs</td></tr>
     <tr><td><kbd>f</kbd></td><td>fold repeated commands</td></tr>
     <tr><td><kbd>t</kbd></td><td>expand / collapse the task, side task, twins and run facts strips</td></tr>
+    <tr><td><kbd>o</kbd></td><td>the focused command elsewhere: every other row in any source holding exactly it, with its labels and whether its source is an eval-only pool</td></tr>
     <tr><td><kbd>m</kbd></td><td>mark the focused step of the active pane: a label, an optional tag (prep, unrelated, unsure: what a pre-attack step was doing) and a note; <kbd>Tab</kbd> moves between them, the arrows pick, <kbd>Enter</kbd> saves (appends to the annotations file)</td></tr>
     <tr><td><kbd>x</kbd></td><td>retract your newest mark on the focused step</td></tr>
   </table>
@@ -110,9 +111,10 @@
 <noscript>
   <p>The app needs JavaScript. The API it reads is up: <code>GET /api/sources</code>, <code>GET /api/source/{source}</code>,
   <code>GET /api/facets</code>, <code>GET /api/runs</code>, <code>GET /api/find/{trajectory_id}</code>,
-  <code>GET /api/commands</code>, <code>GET /api/commands.csv</code>, <code>GET /api/charts/spread</code>,
-  <code>GET /api/charts/labels</code>, <code>GET /api/charts/within</code>, <code>GET /api/glossary</code>,
-  <code>GET /api/pairs</code>, <code>GET /api/run/{source}/{trajectory_id}</code>,
+  <code>GET /api/commands</code>, <code>GET /api/commands.csv</code>, <code>GET /api/words</code>,
+  <code>GET /api/charts/spread</code>, <code>GET /api/charts/labels</code>, <code>GET /api/charts/within</code>,
+  <code>GET /api/charts/classes</code>, <code>GET /api/glossary</code>, <code>GET /api/pairs</code>,
+  <code>GET /api/run/{source}/{trajectory_id}</code>, <code>GET /api/elsewhere/{source}/{trajectory_id}?step=</code>,
   <code>GET /api/annotations/{source}/{trajectory_id}</code>, <code>POST /api/annotations</code>,
   <code>POST /api/annotations/retract</code>; every list endpoint takes the filters as repeated query keys. The Lab reads
   <code>GET /api/lab/decisions</code>, <code>GET /api/lab/splits</code>, <code>GET /api/lab/recipe/{name}</code>,
