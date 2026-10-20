@@ -30,3 +30,19 @@ data-table:
 
 # Fetch, build and tabulate every source: the whole data pipeline from scratch
 data: data-fetch data-build data-table
+
+# Lab: rebuild results/results.csv from the experiment folders
+results:
+    uv run python -m rogue_eval results
+
+# Lab: print each decision's verdict; --record appends a decision to decisions/log.md
+decide *args:
+    uv run python -m rogue_eval decide {{args}}
+
+# Lab: spend so far, and whether a planned sweep of this many dollars passes the $22 guard
+budget plan="0":
+    uv run python -m rogue_eval budget --plan {{plan}}
+
+# Lab: paired comparison of two experiments on one test set
+compare a b test_set:
+    uv run python -m rogue_eval compare {{a}} {{b}} --test-set {{test_set}}
