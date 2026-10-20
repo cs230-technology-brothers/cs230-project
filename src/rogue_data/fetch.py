@@ -4,8 +4,10 @@ import hashlib
 import urllib.request
 from pathlib import Path
 
+from huggingface_hub import hf_hub_download
+
 from rogue_data import RAW_DIR, index
-from rogue_data.source import Source, UrlFile
+from rogue_data.source import HfFiles, Source, UrlFile
 
 USER_AGENT = "cs230-project-data-fetch"
 
@@ -23,14 +25,22 @@ def _download_url(item: UrlFile, target: Path) -> None:
     target.write_bytes(data)
 
 
+def _download(item: HfFiles | UrlFile, raw: Path) -> list[Path]:
+    if isinstance(item, UrlFile):
+        _download_url(item, raw / item.filename)
+        return [raw / item.filename]
+    for path in item.paths:
+        hf_hub_download(item.repo_id, path, repo_type="dataset", revision=item.revision, local_dir=raw)
+    return [raw / path for path in item.paths]
+
+
 def fetch(source: Source) -> None:
-    """Download every file of the source, each checked against its pinned sha256, and record the bytes."""
+    """Download every file of the source; a UrlFile is checked against its pinned sha256, an HfFiles by its commit."""
     raw = RAW_DIR / source.id
     total = 0
     for item in source.download:
-        path = raw / item.filename
-        _download_url(item, path)
-        size = path.stat().st_size
-        total += size
-        print(f"  {size / 1e6:>10.1f} MB  {item.filename}")
+        for path in _download(item, raw):
+            size = path.stat().st_size
+            total += size
+            print(f"  {size / 1e6:>10.1f} MB  {path.relative_to(raw).as_posix()}")
     index.update(source.id, raw_bytes=total)

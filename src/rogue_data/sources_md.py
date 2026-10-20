@@ -1,5 +1,6 @@
 """Render data/SOURCES.md from the source declarations and their entries in data/index/."""
 
+import importlib
 from collections.abc import Iterable
 
 from rogue_data import index
@@ -14,9 +15,14 @@ COLUMNS = (
     "trajectories",
     "author",
     "labels",
-    "raw MB",
-    "built MB",
+    "where",
 )
+
+
+def summary(source_id: str) -> str:
+    """What a source's data is, in the one sentence that opens its module's docstring."""
+    doc = importlib.import_module(f"rogue_data.sources.{source_id}").__doc__ or ""
+    return " ".join(doc.strip().split("\n\n")[0].split())
 
 
 def _licenses() -> list[str]:
@@ -32,10 +38,6 @@ def _licenses() -> list[str]:
     ]
 
 
-def _mb(size: int) -> str:
-    return f"{size / 1e6:.1f}"
-
-
 def _labels(processed: dict) -> str:
     parts = [f"{count} {label}" for label, count in processed["trajectory_labels"].items() if label != "null"]
     steps = {label: count for label, count in processed["step_labels"].items() if label != "null"}
@@ -45,24 +47,21 @@ def _labels(processed: dict) -> str:
 
 
 def _cells(source: Source) -> dict[str, str]:
-    entry = index.read(source.id)
     cells = {
         "source": f"[{source.id}]({source.url})",
         "roles": " ".join(source.roles),
         "provenance": source.provenance,
         "license": source.license,
-        "raw MB": _mb(entry.get("raw_bytes", 0)),
     }
-    processed = entry.get("processed")
+    processed = index.read(source.id).get("processed")
     if processed is None:
-        return cells | {"commands": "not built", "trajectories": "", "author": "", "labels": "", "built MB": ""}
-    where = "committed" if source.redistribute else "local only"
+        return cells | {"commands": "not built", "trajectories": "", "author": "", "labels": "", "where": ""}
     return cells | {
         "commands": str(processed["rows"]),
         "trajectories": str(processed["trajectories"]),
         "author": ", ".join(processed["authors"]),
         "labels": _labels(processed),
-        "built MB": f"{_mb(processed['bytes'])} {where}",
+        "where": "committed" if source.redistribute else "local only",
     }
 
 
@@ -78,10 +77,11 @@ def _sources_table(sources: list[Source]) -> list[str]:
     return lines
 
 
-def _source_notes(source: Source) -> list[str]:
+def _source_notes(source: Source, what: str) -> list[str]:
     return [
         f"### {source.id}",
         "",
+        f"- **What:** {what}",
         f"- **Source:** [{source.name}]({source.url})",
         f"- **License:** {source.license}. Credit: {source.attribution}",
         f"- **Labels:** {source.label_kind or 'none'}",
@@ -91,8 +91,8 @@ def _source_notes(source: Source) -> list[str]:
     ]
 
 
-def render(sources: list[Source]) -> str:
-    """The whole of data/SOURCES.md for these sources, with their counts and sizes from data/index/."""
+def render(sources: list[Source], summaries: dict[str, str]) -> str:
+    """The whole of data/SOURCES.md for these sources: their counts from data/index/ and what each one is."""
     lines = [
         "# Data sources",
         "",
@@ -104,11 +104,16 @@ def render(sources: list[Source]) -> str:
         *_licenses(),
         "## Sources",
         "",
+        (
+            "`where`: committed means the built table is in the repository (Git LFS); local only means `just data` "
+            "builds it on your machine from the pinned raw files and it is never committed."
+        ),
+        "",
         *_sources_table(sources),
         "",
         "## Notes and attribution",
         "",
     ]
     for source in sources:
-        lines += _source_notes(source)
+        lines += _source_notes(source, summaries[source.id])
     return "\n".join(lines)

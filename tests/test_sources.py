@@ -4,7 +4,7 @@ import re
 
 import pytest
 
-from rogue_data.source import PROVENANCES, ROLES, UrlFile, all_ids, declaration, load
+from rogue_data.source import PROVENANCES, ROLES, HfFiles, UrlFile, all_ids, declaration, load
 
 
 @pytest.mark.parametrize("source_id", all_ids())
@@ -18,7 +18,10 @@ def test_declaration(source_id):
     assert len(source.notes) <= 600 and len(source.split_key or "") <= 400, "say less: caveats, not narration"
     assert source.download, "a source without files cannot be reproduced"
     for item in source.download:
-        assert isinstance(item, UrlFile) and re.fullmatch(r"[0-9a-f]{64}", item.sha256)
+        if isinstance(item, HfFiles):
+            assert item.paths and re.fullmatch(r"[0-9a-f]{40}", item.revision), "pin a commit sha, not a branch"
+        else:
+            assert isinstance(item, UrlFile) and re.fullmatch(r"[0-9a-f]{64}", item.sha256)
     if source.license.lower().startswith("none"):
         assert not source.redistribute, "unlicensed data stays local"
 
