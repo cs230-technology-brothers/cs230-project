@@ -7,7 +7,9 @@ authors = [
     { name = "chris", email = "1373858+sciencectn@users.noreply.github.com" }
 ]
 requires-python = ">=3.13"
-dependencies = []
+dependencies = [
+    "pyarrow>=26.0.0",
+]
 
 [build-system]
 requires = ["hatchling"]

@@ -15,3 +15,14 @@ test:
 # Download the pinned raw files for the given sources (default: all) into data/raw/
 data-fetch *ids:
     uv run python -m rogue_data fetch {{ids}}
+
+# Normalize the given sources (default: all) to one row per command typed into the terminal
+data-build *ids:
+    uv run python -m rogue_data build {{ids}}
+
+# Regenerate data/SOURCES.md from the source modules and data/index/
+data-table:
+    uv run python -m rogue_data table
+
+# Fetch, build and tabulate every source: the whole data pipeline from scratch
+data: data-fetch data-build data-table
