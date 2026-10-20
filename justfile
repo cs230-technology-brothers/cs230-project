@@ -52,6 +52,10 @@ pairs recipe:
 audit recipe:
     uv run python -m rogue_model.baselines audit {{recipe}}
 
+# Lab: tfidf_blind on a recipe's t2-mb pack again with the names only BashArena defines rewritten, before and after
+rename recipe="t2-mb" seed="0":
+    uv run python -m rogue_model.baselines rename {{recipe}} --seed {{seed}}
+
 # Lab: negatives transfer and leave-one-source-out
 transfer:
     uv run python -m rogue_model.baselines transfer
