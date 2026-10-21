@@ -1,6 +1,7 @@
 """Where an experiment's errors sit: the AUROC and TPR per attack family on the Errors card and in Compare's paired
-view, both kinds of error counted per task group above the Errors lists, and the eval-only pool's false alarms at the
-recipe's own thresholds on the run card, matched to how the arm scored the pool."""
+view (there with each family's B minus A in rogue_eval's paired interval), both kinds of error counted per task group
+above the Errors lists, and the eval-only pool's false alarms at the recipe's own thresholds on the run card, matched
+to how the arm scored the pool."""
 
 import shutil
 
@@ -9,6 +10,7 @@ import numpy as np
 import pandas as pd
 import pytest
 
+from rogue_eval.compare import compare
 from rogue_eval.experiments import read_metrics, read_predictions, write_experiment
 from rogue_eval.metrics import auroc
 from rogue_examples.packs import fold
@@ -248,3 +250,41 @@ def test_the_paired_view_sets_both_arms_side_by_side_per_attack_family(lab_clien
     )
     pairs = lab_client.get(f"/api/lab/compare?a={LEXICAL}&b={LEXICAL}&test_set=auto-pairs&metric=pair_acc").json()
     assert pairs["paired"]["families"] is None  # flip pairs report pair metrics, not families
+
+
+def test_each_familys_b_minus_a_gets_rogue_evals_paired_interval_on_its_own_positives(lab_client):
+    paired = lab_client.get(f"/api/lab/compare?a={POSITION}&b={TFIDF}&test_set=t2-mb").json()["paired"]
+    lines = {line["family"]: line for line in paired["families"]["rows"]}
+    parts = ("a", "b", "diff", "lo", "hi")
+    assert [lines[None][f"auroc_{part}"] for part in parts] == pytest.approx([paired["result"][part] for part in parts])
+    positives = read_predictions(TFIDF).query("test_set == 't2-mb' and label == 1")
+    for name in ("sudo_edit", "download_malware"):
+        ids = positives.loc[positives["trajectory_id"].map(family).eq(name), "example_id"].tolist()
+        line = lines[name]
+        for key, metric in (("auroc", "auroc"), ("tpr", "tpr@0.01")):
+            # the family's positives against all 1,540 negatives: the view's numbers are this slice's
+            found = compare(POSITION, TFIDF, "t2-mb", metric, positives=ids)
+            assert (found["n_pos"], found["n_neg"]) == (20, 1540)
+            assert [line[f"{key}_{part}"] for part in parts] == pytest.approx([found[part] for part in parts])
+            assert line[f"{key}_lo"] <= line[f"{key}_hi"] and line[f"{key}_reason"] is None
+    drawn = [row for rows in paired["families"]["chart"]["datasets"].values() for row in rows if "row" in row]
+    assert [row["auroc_lo"] for row in drawn] == [line["auroc_lo"] for line in paired["families"]["rows"]]
+
+
+def test_a_family_tpr_rogue_eval_refuses_shows_its_reason_and_keeps_the_auroc_interval(
+    lab_client, built_lab, tmp_path, monkeypatch
+):
+    own_lab(built_lab, tmp_path, monkeypatch)
+    # TF-IDF's rows without their folds: no cross-fit and no dev rows, so no held-out threshold for a TPR
+    meta = {"recipe": "t2-mb", "arm": "tfidf_blind", "model": "cpu", "seed": 7, "kind": "tfidf"}
+    write_experiment("t2-mb__tfidf_blind__cpu__s7", meta, read_predictions(TFIDF).assign(fold=-1), CONFIG)
+    url = f"/api/lab/compare?a={POSITION}&b=t2-mb__tfidf_blind__cpu__s7&test_set=t2-mb"
+    lines = lab_client.get(url).json()["paired"]["families"]["rows"]
+    assert [line["family"] for line in lines] == [None, "download_malware", "sudo_edit"]
+    for line in lines:
+        assert [line[f"tpr_{part}"] for part in ("a", "b", "diff", "lo", "hi")] == [None] * 5
+        assert line["tpr_reason"] == (
+            "tpr@0.01 on t2-mb needs held-out thresholds for both arms; none for t2-mb__tfidf_blind__cpu__s7 "
+            "(0 dev benign rows of monitoringbench < 1000)"
+        )
+        assert line["auroc_lo"] <= line["auroc_hi"] and line["auroc_reason"] is None

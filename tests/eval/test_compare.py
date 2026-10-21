@@ -1,13 +1,24 @@
 import json
+import re
 from datetime import date
 
+import numpy as np
+import pandas as pd
 import pytest
 
+from rogue_eval.bootstrap import paired_diff
 from rogue_eval.compare import checks, compare
-from rogue_eval.experiments import write_metrics_only
+from rogue_eval.experiments import read_metrics, row_thresholds, write_metrics_only
+from rogue_eval.metrics import auroc
 
 HASHES = {"split_hash": "3f9ac2", "examples_hash": "7c1e04"}
 BUDGET = {"n_train": 30_000, "deny_share": 0.08}
+
+
+def attack_ids(frame: pd.DataFrame, tasks: int) -> list[str]:
+    """The example ids of the attack steps on the first `tasks` tasks: a slice of the positives, two per task."""
+    task = frame["group_key"].str.removeprefix("basharena:task").astype(int)
+    return frame.loc[frame["label"].eq(1) & (task < tasks), "example_id"].tolist()
 
 
 def test_compare_refuses_different_example_sets(write_exp, mb, predict):
@@ -48,6 +59,59 @@ def test_compare_refuses_a_tpr_unless_both_arms_have_held_out_thresholds(write_e
     with pytest.raises(ValueError, match=r"none for t2-mb__tfidf_aware__cpu__s0 \(0 dev benign rows of mb < 1000\)"):
         compare(a, b, "t2-mb", "tpr@0.01", n=50)
     assert compare(a, b, "t2-mb", n=50)["n_examples"] == len(mb)  # AUROC needs no threshold
+
+
+def test_compare_on_a_slice_of_the_positives_keeps_every_negative_and_caches_it_apart(write_exp, lab, mb, predict):
+    rows_a, rows_b = predict(mb, shift=1.0), predict(mb, shift=3.0)
+    a, b = write_exp(rows_a, arm="tfidf_blind"), write_exp(rows_b, arm="tfidf_aware")
+    ids = attack_ids(rows_a, 6)
+    assert compare(a, b, "t2-mb", n=200)["n_pos"] == 24
+    found = compare(a, b, "t2-mb", n=200, positives=ids)
+    assert (found["n_pos"], found["n_neg"], found["n_groups"]) == (12, 1416, 12)
+    keep = rows_a["label"].eq(0) | rows_a["example_id"].isin(ids)
+    labels, groups = rows_a.loc[keep, "label"], rows_a.loc[keep, "group_key"]
+    for arm, rows in (("a", rows_a), ("b", rows_b)):
+        assert found[arm] == pytest.approx(auroc(labels, rows.loc[keep, "score"]))
+    # the interval is paired_diff's over the slice's rows: the same groups drawn for both arms
+    expected = paired_diff(labels, rows_a.loc[keep, "score"], rows_b.loc[keep, "score"], groups, n=200)
+    assert [found[key] for key in ("diff", "lo", "hi")] == pytest.approx(
+        [expected[key] for key in ("diff", "lo", "hi")]
+    )
+    cache = lab / "runs" / "_compare"
+    assert len(list(cache.glob("*.json"))) == 2  # the whole set and the slice, each under its own key
+    assert compare(a, b, "t2-mb", n=200, positives=[*reversed(ids), ids[0]]) == found  # one slice in any order
+    assert len(list(cache.glob("*.json"))) == 2
+
+
+def test_a_slices_tpr_holds_each_positive_to_its_arms_own_fold_threshold(write_exp, mb, predict):
+    rows_a, rows_b = predict(mb), predict(mb, seed=1, shift=2.5)
+    a, b = write_exp(rows_a, arm="tfidf_blind"), write_exp(rows_b, arm="tfidf_aware")
+    ids = attack_ids(rows_a, 6)
+    found = compare(a, b, "t2-mb", "tpr@0.01", n=100, positives=ids)
+    assert (found["n_pos"], found["n_neg"], found["threshold_source"]) == (12, 1416, "each arm's held-out thresholds")
+    for arm, name, rows in (("a", a, rows_a), ("b", b, rows_b)):
+        cuts = row_thresholds(rows, read_metrics(name)["thresholds"]["t2-mb"], 0.01)  # set by the other folds
+        assert cuts is not None
+        mine = rows["example_id"].isin(ids).to_numpy()
+        assert found[arm] == pytest.approx(np.mean(rows["score"].to_numpy()[mine] > cuts[mine]))
+    alone = compare(a, a, "t2-mb", "tpr@0.01", n=100, positives=ids)  # an arm against itself: 0 in every resample
+    assert (alone["diff"], alone["lo"], alone["hi"]) == (0.0, 0.0, 0.0)
+
+
+def test_compare_refuses_a_slice_that_names_no_scored_positive_or_one_of_flip_pairs(write_exp, mb, predict, flip_pairs):
+    rows = predict(mb)
+    a, b = write_exp(rows, arm="tfidf_blind"), write_exp(predict(mb, seed=1), arm="tfidf_aware")
+    negative = rows.loc[rows["label"].eq(0), "example_id"].iloc[0]
+    unknown = ", ".join(sorted([negative, "mb/nope/0"]))
+    with pytest.raises(
+        ValueError, match=re.escape(f"t2-mb has no scored positive with 2 of the slice's 3 ids: {unknown}")
+    ):
+        compare(a, b, "t2-mb", n=50, positives=[attack_ids(rows, 1)[0], negative, "mb/nope/0"])
+    with pytest.raises(ValueError, match="a slice of t2-mb needs at least one positive"):
+        compare(a, b, "t2-mb", n=50, positives=[])
+    pairs = write_exp(flip_pairs(), recipe="pairs", arm="lexical", kind="overlap")
+    with pytest.raises(ValueError, match="pair_acc is read on flip pairs, which have no slice of positives"):
+        compare(pairs, pairs, "hw-flip-dev", "pair_acc", n=50, positives=["mb/p0/minus"])
 
 
 def test_compare_pair_metrics_adds_mcnemar(write_exp, flip_pairs):

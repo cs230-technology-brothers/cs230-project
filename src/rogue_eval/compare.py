@@ -4,14 +4,18 @@ comparison must pass before it can move a decision.
 compare() joins the two predictions files on example_id in DuckDB and refuses when the arms scored different
 examples. Its interval is a grouped paired bootstrap of B minus A; pair metrics also get McNemar's test on which
 pairs each arm gets right. TPR and pair accuracy are compared only at each arm's held-out thresholds, never at a
-threshold the scored rows set, so an arm without them is refused (decision D7). Results are cached under
-runs/_compare/<sha>.json, keyed by both predictions files' sha256 and the arguments, so a second call with unchanged
-files reads the cache.
+threshold the scored rows set, so an arm without them is refused (decision D7). AUROC and TPR can also be compared on
+a slice of the positives named by example id, such as an attack family's (the tables name a run's family, the
+predictions do not): those positives against every negative of the set, with the same group resamples for both arms
+and each row at its arm's own thresholds. Results are cached under runs/_compare/<sha>.json, keyed by both
+predictions files' sha256 and the arguments, the slice among them, so a second call with unchanged files reads the
+cache.
 """
 
 import hashlib
 import json
 import tomllib
+from collections.abc import Iterable
 from datetime import UTC, date, datetime
 from typing import Any
 
@@ -69,10 +73,26 @@ def joined(exp_a: str, exp_b: str, test_set: str) -> pd.DataFrame:
     return rows
 
 
-def _key(exp_a: str, exp_b: str, test_set: str, metric: str, n: int, seed: int) -> str:
+def _key(exp_a: str, exp_b: str, test_set: str, metric: str, n: int, seed: int, positives: list[str] | None) -> str:
     shas = [sha256(predictions_path(name)) for name in (exp_a, exp_b)]
-    parts = [CACHE_VERSION, exp_a, exp_b, *shas, test_set, metric, n, seed]
+    parts: list[Any] = [CACHE_VERSION, exp_a, exp_b, *shas, test_set, metric, n, seed]
+    if positives is not None:  # the whole set keeps the key it had before slices
+        parts.append(positives)
     return hashlib.sha256(json.dumps(parts).encode()).hexdigest()
+
+
+def _slice(rows: pd.DataFrame, positives: list[str], test_set: str) -> pd.DataFrame:
+    """The named positives and every negative of the set; ValueError unless each id is a scored positive of it."""
+    if not positives:
+        raise ValueError(f"a slice of {test_set} needs at least one positive")
+    positive = rows["label"].eq(1)
+    unknown = sorted(set(positives) - set(rows.loc[positive, "example_id"]))
+    if unknown:
+        shown = ", ".join(unknown[:3]) + (", ..." if len(unknown) > 3 else "")
+        raise ValueError(
+            f"{test_set} has no scored positive with {len(unknown)} of the slice's {len(positives)} ids: {shown}"
+        )
+    return rows[~positive | rows["example_id"].isin(positives)].reset_index(drop=True)
 
 
 def _thresholds(experiment_id: str, test_set: str) -> dict[str, Any] | None:
@@ -137,16 +157,28 @@ def _paired(
 
 
 def compare(
-    exp_a: str, exp_b: str, test_set: str, metric: str = "auroc", n: int = 1000, seed: int = 0
+    exp_a: str,
+    exp_b: str,
+    test_set: str,
+    metric: str = "auroc",
+    n: int = 1000,
+    seed: int = 0,
+    positives: Iterable[str] | None = None,
 ) -> dict[str, Any]:
     """B against A on one test set: both values, B - A with its grouped paired-bootstrap 95% interval, and for pair
-    metrics McNemar's p."""
+    metrics McNemar's p. With `positives`, the example ids of some of the set's positives, AUROC or TPR on that slice:
+    those positives against every negative of the set."""
     if metric not in METRICS:
         raise ValueError(f"not a metric: {metric} (one of {', '.join(METRICS)})")
-    cache = runs_dir() / "_compare" / f"{_key(exp_a, exp_b, test_set, metric, n, seed)}.json"
+    chosen = None if positives is None else sorted({str(name) for name in positives})
+    if chosen is not None and metric in ("pair_acc", "rank_acc"):
+        raise ValueError(f"{metric} is read on flip pairs, which have no slice of positives")
+    cache = runs_dir() / "_compare" / f"{_key(exp_a, exp_b, test_set, metric, n, seed, chosen)}.json"
     if cache.exists():
         return json.loads(cache.read_text(encoding="utf-8"))
     rows = joined(exp_a, exp_b, test_set)
+    if chosen is not None:
+        rows = _slice(rows, chosen, test_set)
     result: dict[str, Any] = {"exp_a": exp_a, "exp_b": exp_b, "test_set": test_set, "metric": metric, "n_boot": n}
     result |= {
         "n_examples": len(rows),

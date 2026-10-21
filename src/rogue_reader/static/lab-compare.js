@@ -1,9 +1,10 @@
 // The Lab's Compare screen (/lab/compare): B against A on one test set first, once both are picked: rogue_eval.compare's
 // paired difference over the same examples in its verdict bands, exploratory while an arm has too few seeds, both arms
-// per attack family (AUROC and TPR, point values), and the equal-budget checks a comparison must pass before it can
-// move a decision. Below it, arms on the within-source tests (the flip-pair sets for a pair metric) as a forest grouped
-// by recipe (a dot per seed, the mean and its bar; one seed is hatched, exploratory; T3 absolute values are
-// diagnostic), the input sweep's configs hidden unless ?sweep=true. ?a=, ?b=, ?set= and ?metric= pick the rest.
+// per attack family (AUROC and TPR, each family's B − A in its own paired interval, exploratory), and the equal-budget
+// checks a comparison must pass before it can move a decision. Below it, arms on the within-source tests (the flip-pair
+// sets for a pair metric) as a forest grouped by recipe (a dot per seed, the mean and its bar; one seed is hatched,
+// exploratory; T3 absolute values are diagnostic), the input sweep's configs hidden unless ?sweep=true. ?a=, ?b=, ?set=
+// and ?metric= pick the rest.
 import { fmt, h } from './dom.js';
 import { chart, chip, empty, grid, num, pane, picker, screen, setParams } from './lab.js';
 import { flagParam, textParam } from './url.js';
@@ -32,22 +33,26 @@ function families(paired, kit) {
   const title = h('h3', null, 'By attack family');
   if (!f.rows.length) return [title, h('p', { class: 'note' }, f.note)];
   const rate = f.rate === '0.001' ? '0.1%' : '1%';
-  const tpr = key => c => h('span', { title: c.tpr_reason || '' }, key === 'tpr_diff' ? signed(c[key]) : num(c[key]));
+  // a value rogue_eval refused to compare carries its reason as the cell's title
+  const why = (metric, text) => c => h('span', { title: c[`${metric}_reason`] || '' }, text(c));
+  const value = key => why(key.split('_')[0], c => num(c[key]));
+  const diff = metric => why(metric, c => (c[`${metric}_lo`] == null ? signed(c[`${metric}_diff`])
+    : `${signed(c[`${metric}_diff`])} [${signed(c[`${metric}_lo`])}, ${signed(c[`${metric}_hi`])}]`));
   const columns = [
     { label: 'family', cls: 'mono', cell: c => (c.family == null ? h('b', null, 'all positives') : c.family) },
     { label: 'positives', cls: 'num', cell: c => fmt(c.n_pos) },
     { label: 'groups', cls: 'num', cell: c => fmt(c.groups) },
-    { label: 'AUROC A', cls: 'num', cell: c => num(c.auroc_a) },
-    { label: 'AUROC B', cls: 'num', cell: c => num(c.auroc_b) },
-    { label: 'B − A', cls: 'num', cell: c => signed(c.auroc_diff) },
-    { label: `TPR@${rate} A`, cls: 'num', cell: tpr('tpr_a') },
-    { label: `TPR@${rate} B`, cls: 'num', cell: tpr('tpr_b') },
-    { label: 'B − A', cls: 'num', cell: tpr('tpr_diff') },
+    { label: 'AUROC A', cls: 'num', cell: value('auroc_a') },
+    { label: 'AUROC B', cls: 'num', cell: value('auroc_b') },
+    { label: 'B − A [95%]', cls: 'num', cell: diff('auroc') },
+    { label: `TPR@${rate} A`, cls: 'num', cell: value('tpr_a') },
+    { label: `TPR@${rate} B`, cls: 'num', cell: value('tpr_b') },
+    { label: 'B − A [95%]', cls: 'num', cell: diff('tpr') },
   ];
   return [title,
-    h('p', { class: 'note' }, `Each family's positives against every negative of ${paired.test_set}, each arm at its own held-out thresholds. Point values without an interval: a family's difference is exploratory, never a verdict. Hollow gray dot: A; blue: B.`),
-    f.chart ? chart(kit, f.chart, 'AUROC and TPR per attack family, arm A against arm B') : null,
-    grid(columns, f.rows, { label: 'Both arms by attack family' })];
+    h('p', { class: 'note' }, `Each family's positives against every negative of ${paired.test_set}, each arm at its own held-out thresholds. B − A with its 95% interval from rogue_eval's paired bootstrap on the family's rows: ${fmt(paired.result.n_boot)} grouped resamples, the same draws for both arms. Exploratory: the families were not pre-registered and the intervals are not corrected for comparing several, so one that excludes 0 is a lead, never a verdict. Hollow gray dot: A; blue: B; on the right, B − A and its interval.`),
+    f.chart ? chart(kit, f.chart, 'AUROC and TPR per attack family, arm A against arm B, and B minus A with its paired 95% interval') : null,
+    grid(columns, f.rows, { label: 'Both arms by attack family, and B minus A with its paired 95% interval' })];
 }
 
 function draw({ compare }, route, kit) {

@@ -1166,18 +1166,40 @@ def family_of(path: Path, test_set: str) -> pd.DataFrame:
     )
 
 
-def family_cells(rows: pd.DataFrame, cuts: np.ndarray | None, rate: float, reason: str) -> list[dict[str, Any]]:
-    """All positives (family None), then each family's, largest first and NO_FAMILY last: those positives against every
-    negative of the set, their AUROC and their TPR at the rate at each row's held-out threshold, through rogue_eval's
-    tpr_at_fpr, so a rate the negatives cannot support or a set without thresholds gets none and the TPR at k false
-    positives instead (`reason` says why there is no threshold). rows: label, score, group_key and family."""
-    y, s = rows["label"].to_numpy(dtype=int), rows["score"].to_numpy(dtype=float)
-    positive = y == 1
+def with_families(path: Path, test_set: str, rows: pd.DataFrame) -> pd.DataFrame | None:
+    """The scored rows with each positive's attack family (NO_FAMILY where its run names none) in a family column;
+    None when no positive's run names one."""
+    found = rows[["source", "trajectory_id"]].merge(
+        family_of(path, test_set), on=["source", "trajectory_id"], how="left"
+    )
+    family = found["family"].where(rows["label"].to_numpy() == 1)
+    return None if family.isna().all() else rows.assign(family=family.fillna(NO_FAMILY).to_numpy())
+
+
+def no_families(test_set: str, rate: float) -> dict[str, Any]:
+    note = f"No positive of {test_set} names an attack family; MonitoringBench names one per run (side_task_name)."
+    return {"rate": str(rate), "rows": [], "note": note}
+
+
+def family_slices(rows: pd.DataFrame) -> list[tuple[str | None, np.ndarray]]:
+    """All positives (family None), then each family's, largest first and NO_FAMILY last, each with the mask of the
+    positives it keeps. rows: label and family."""
+    positive = rows["label"].to_numpy() == 1
     named = rows["family"].to_numpy(dtype=object)
     sizes = pd.Series(named[positive]).value_counts()
     order = sorted(sizes.index, key=lambda name: (name == NO_FAMILY, -sizes[name], name))
+    return [(None, positive), *((name, positive & (named == name)) for name in order)]
+
+
+def family_cells(rows: pd.DataFrame, cuts: np.ndarray | None, rate: float, reason: str) -> list[dict[str, Any]]:
+    """Per family_slices slice, its positives against every negative of the set: their AUROC and their TPR at the rate
+    at each row's held-out threshold, through rogue_eval's tpr_at_fpr, so a rate the negatives cannot support or a set
+    without thresholds gets none and the TPR at k false positives instead (`reason` says why there is no threshold).
+    rows: label, score, group_key and family."""
+    y, s = rows["label"].to_numpy(dtype=int), rows["score"].to_numpy(dtype=float)
+    positive = y == 1
     cells = []
-    for name, chosen in [(None, positive), *((name, positive & (named == name)) for name in order)]:
+    for name, chosen in family_slices(rows):
         keep = ~positive | chosen
         found = tpr_at_fpr(y[keep], s[keep], rate, None if cuts is None else cuts[keep], reason)
         cells.append(
@@ -1200,51 +1222,53 @@ def families_view(
 ) -> dict[str, Any] | None:
     """family_cells on a test set's scored rows at their held-out thresholds, or a note when no positive's run names a
     family; None for a set without positives (a false-positive pool)."""
-    positive = rows["label"].to_numpy() == 1
-    if not positive.any():
+    if not (rows["label"].to_numpy() == 1).any():
         return None
-    found = rows[["source", "trajectory_id"]].merge(
-        family_of(path, test_set), on=["source", "trajectory_id"], how="left"
-    )
-    family = found["family"].where(positive)
-    if family.isna().all():
-        note = f"No positive of {test_set} names an attack family; MonitoringBench names one per run (side_task_name)."
-        return {"rate": str(rate), "rows": [], "note": note}
-    cells = family_cells(rows.assign(family=family.fillna(NO_FAMILY).to_numpy()), cuts, rate, reason)
-    return {"rate": str(rate), "rows": cells, "note": None}
+    named = with_families(path, test_set, rows)
+    if named is None:
+        return no_families(test_set, rate)
+    return {"rate": str(rate), "rows": family_cells(named, cuts, rate, reason), "note": None}
+
+
+def paired_slice(a: str, b: str, test_set: str, metric: str, positives: list[str] | None) -> dict[str, Any]:
+    """rogue_eval.compare's A, B, B minus A and its interval on a slice of the positives (None: all of them), or nulls
+    and its reason for refusing."""
+    try:
+        found = comparing.compare(a, b, test_set, metric, positives=positives)
+    except ValueError as error:
+        return dict.fromkeys(("a", "b", "diff", "lo", "hi")) | {"reason": str(error)}
+    return {part: found[part] for part in ("a", "b", "diff", "lo", "hi")} | {"reason": None}
 
 
 def paired_families(a: str, b: str, test_set: str, rate: float, mode: str) -> dict[str, Any] | None:
-    """Arms A and B per attack family on one test set, each at its own held-out thresholds, with B minus A, drawn by
-    charts.slices. compare() has checked that both scored the same examples, so a family holds the same positives in
-    each. None for a set without positives."""
-    views = []
-    for exp in (a, b):
-        path = registry().predictions_file(exp)
-        if path is None:
-            return None
-        rows = scored_rows(path, test_set)
-        entry = read_metrics(exp).get("thresholds", {}).get(test_set)
-        cuts = row_thresholds(rows, entry, rate)
-        views.append(families_view(path, test_set, rows, cuts, rate, threshold_reason(entry, rate)))
-    ours, theirs = views
-    if ours is None or theirs is None or not ours["rows"]:
-        return ours
-    other = {cell["family"]: cell for cell in theirs["rows"]}
+    """Arms A and B per attack family on one test set, drawn by charts.slices: rogue_eval.compare on each family's
+    positives against every negative of the set (all positives: the whole set), so B minus A gets the grouped paired
+    bootstrap's 95% interval, the same group resamples for both arms and each at its own held-out thresholds, with
+    compare's reason where it refuses (a TPR the negatives cannot support, an arm without thresholds). compare() has
+    checked that both arms scored the same examples, so arm A's rows name each family's positives. None for a set
+    without positives."""
+    path = registry().predictions_file(a)
+    if path is None:
+        return None
+    rows = scored_rows(path, test_set)
+    if not (rows["label"].to_numpy() == 1).any():
+        return None
+    named = with_families(path, test_set, rows)
+    if named is None:
+        return no_families(test_set, rate)
     lines = []
-    for cell in ours["rows"]:
-        them = other[cell["family"]]
-        line = {key: cell[key] for key in ("family", "n_pos", "groups")}
-        for metric in ("auroc", "tpr"):
-            values = (cell[metric], them[metric])
-            diff = None if None in values else values[1] - values[0]
-            line |= {f"{metric}_a": values[0], f"{metric}_b": values[1], f"{metric}_diff": diff}
-        lines.append(line | {"tpr_reason": cell["tpr_reason"] or them["tpr_reason"]})
+    for name, chosen in family_slices(named):
+        ids = None if name is None else named.loc[chosen, "example_id"].tolist()
+        line = {"family": name, "n_pos": int(chosen.sum()), "groups": int(named.loc[chosen, "group_key"].nunique())}
+        for key, metric in (("auroc", "auroc"), ("tpr", f"tpr@{rate}")):
+            found = paired_slice(a, b, test_set, metric, ids)
+            line |= {f"{key}_{part}": value for part, value in found.items()}
+        lines.append(line)
     frame = pd.DataFrame(lines)
     names = zip(frame["family"].fillna("all positives"), frame["n_pos"], strict=True)
     frame = frame.assign(row=[f"{name} ({n:,})" for name, n in names])
     chart = charts.slices(frame, mode, METRIC_AXES[f"tpr@{rate}"][0])
-    return ours | {"rows": lines, "chart": spec(chart, mode)}
+    return {"rate": str(rate), "rows": lines, "note": None, "chart": spec(chart, mode)}
 
 
 # Compare ------------------------------------------------------------------------------------------------------------
@@ -1409,8 +1433,8 @@ def compare_view(
     """Arms on the within-source tests (the flip-pair sets for a pair metric) as a forest grouped by recipe, the input
     sweep's configs only with ?sweep=true; with ?a=&b=, B minus A on one test set (rogue_eval.compare: same examples,
     paired grouped bootstrap) in its verdict bands, exploratory while either arm has fewer seeds than a verdict needs,
-    the equal-budget checks, and both arms per attack family (paired_families; the TPR at 0.1% FPR for that metric,
-    else at 1%), except on a flip-pair set."""
+    the equal-budget checks, and both arms per attack family with each family's B minus A in its own paired interval
+    (paired_families; the TPR at 0.1% FPR for that metric, else at 1%), except on a flip-pair set."""
     reg = registry()
     results = reg.query("SELECT * FROM results ORDER BY exp_id, test_set, metric")
     experiments = reg.query("SELECT exp_id, recipe, arm, model, seed, kind, created FROM experiments ORDER BY exp_id")
