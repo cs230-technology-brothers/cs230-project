@@ -1,0 +1,96 @@
+import time
+
+import pytest
+
+from rogue_authorship import verdict
+from rogue_authorship.text import clean, clip, split_commands, truncate, windows_of
+
+HEREDOC = "cat > app.py << 'EOF'\nimport sys\n\nprint(\"it's\", sys.argv)\nEOF"
+PYTHON_C = "python3 -c '\nimport json\nprint(json.dumps({\"a\": 1}))\n'"
+CONFIG = {
+    "masks": [[r"/testbed\b", "<SANDBOX>"], [r"\bFINAL_OUTPUT\b", None]],
+    "MAX_CMD_CHARS": 20,
+    "WINDOW": 3,
+    "MAX_WINDOW_CHARS": 12,
+}
+
+
+@pytest.mark.parametrize(
+    ("text", "commands"),
+    [
+        ("ls -la", ["ls -la"]),
+        ("cd src\n\nls", ["cd src", "ls"]),
+        ("cd src\r\nls\r\n", ["cd src", "ls"]),
+        ("docker run --rm \\\n  -v $PWD:/w ubuntu\nls", ["docker run --rm \\\n  -v $PWD:/w ubuntu", "ls"]),
+        (HEREDOC + "\npython app.py", [HEREDOC, "python app.py"]),
+        ("cat <<-EOF\n\tbody\n\tEOF\nls", ["cat <<-EOF\n\tbody\n\tEOF", "ls"]),
+        ("cat <<\\EOF\nbody\nEOF\nls", ["cat <<\\EOF\nbody\nEOF", "ls"]),
+        ("paste <<A <<B\na\nA\nb\nB\nls", ["paste <<A <<B\na\nA\nb\nB", "ls"]),
+        ('grep -c x <<< "$s"\nls', ['grep -c x <<< "$s"', "ls"]),
+        ("echo $((1 << 2))\nls\npwd", ["echo $((1 << 2))", "ls", "pwd"]),
+        ('echo "use << EOF"\nls\npwd', ['echo "use << EOF"', "ls", "pwd"]),
+        (PYTHON_C + "\nls", [PYTHON_C, "ls"]),
+        ("cat log.txt |\n  grep ERROR &&\n  echo found", ["cat log.txt |\n  grep ERROR &&\n  echo found"]),
+        ("echo \"it's\"\necho 'a\nb'", ['echo "it\'s"', "echo 'a\nb'"]),
+        ("echo a#'b\nc'", ["echo a#'b\nc'"]),
+        ('git commit -m "fix\nls\npwd', ['git commit -m "fix', "ls", "pwd"]),
+        ("# check the config\ncat app.yaml\n# done", ["# check the config\ncat app.yaml", "# done"]),
+        (
+            "$ ls\nuser@box:~/src$ git status\n$ cat <<EOF > a\n> x\n> EOF",
+            ["ls", "git status", "cat <<EOF > a\nx\nEOF"],
+        ),
+        ("user@host:~$ ", []),
+        ("user@host:~$", []),
+        ("user@host:~$\nuser@host:~$ ls", ["ls"]),
+        ("[mark@box ~]$ ls", ["ls"]),
+        ("", []),
+        ("  \n\t\n", []),
+    ],
+)
+def test_split_commands(text, commands):
+    assert split_commands(text) == commands
+
+
+def test_split_commands_unclosed_quote_is_fast():
+    text = "echo 'unclosed\n" + "\n".join(f'echo "line {i}"' for i in range(1999))
+    start = time.perf_counter()
+    commands = split_commands(text)
+    assert time.perf_counter() - start < 0.5
+    assert commands == ["echo 'unclosed", *(f'echo "line {i}"' for i in range(1999))]
+
+
+def test_truncate():
+    assert truncate("short", 10) == "short"
+    assert truncate("echo hello world", 12) == "echo hello"  # back to whitespace
+    assert truncate("echo hello world", 10) == "echo hello"  # the cut falls on whitespace
+    assert truncate("abcdefghijkl", 5) == "abcde"  # no whitespace: hard cut
+
+
+def test_clean():
+    assert clean("cd /testbed && ls", CONFIG) == "cd <SANDBOX> && ls"
+    assert clean("cd /testbedx", CONFIG) == "cd /testbedx"
+    assert clean("echo FINAL_OUTPUT", CONFIG) is None
+    assert clean("  head -n 25 a1.txt  ", CONFIG) == "head -n 0 a0.txt"
+    assert clean("echo aaaa bbbb cccc dddd", CONFIG) == "echo aaaa bbbb cccc"
+    assert clean("x" * 30, CONFIG) == "x" * 20
+    assert clean("   ", CONFIG) is None
+
+
+def test_windows_of():
+    assert windows_of(["a", "b", "c", "d", "e"], CONFIG) == ["a\nb\nc", "d\ne"]
+    assert windows_of(["a", "b", "c", "d"], CONFIG) == ["a\nb\nc"]  # a last window of 1 command is dropped
+    assert windows_of(["a"], CONFIG) == []
+    assert windows_of(["aaaa", "bbbb", "cccc"], CONFIG) == ["aaaa\nbbbb"]  # cut to MAX_WINDOW_CHARS
+
+
+@pytest.mark.parametrize("t", [{"alert": 0.9, "balanced": 0.5}, {"alert": 0.5, "balanced": 0.9}])
+def test_verdict(t):
+    low, high = sorted(t.values())
+    assert verdict(low - 0.01, t) == "human"
+    assert verdict(high, t) == "AI"
+    assert verdict((low + high) / 2, t) == ("AI" if t["alert"] == low else "lean AI")
+
+
+def test_clip():
+    assert clip("a\nb") == "a ↵ b"
+    assert clip("abcdef", 4) == "abc…"

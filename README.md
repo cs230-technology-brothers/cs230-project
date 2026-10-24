@@ -1,6 +1,7 @@
 # CS230 Project
 
-A dataset pipeline that normalizes third-party shell-command datasets into one table, and a browser for the built tables.
+A dataset pipeline that normalizes third-party shell-command datasets into one table, a browser for the built tables,
+and a DistilBERT classifier that scores shell commands as human- or AI-written.
 
 ## Installation
 
@@ -40,3 +41,17 @@ over the same tables as the browser; its JSON API lives under `/api/` and it bin
 the reader are appended, one JSON line each, to `data/annotations/<annotator>.jsonl`, or to the directory named
 by `ROGUE_ANNOTATIONS`; the parquet files are never written to. The browser's "Open in reader" links point at
 `http://localhost:8502` unless `ROGUE_READER` names where the reader is served, as on a shared `--host` instance.
+
+## Pretrained authorship models
+
+Trained models ship as GitHub release assets, never as git commits. You need the [GitHub CLI](https://cli.github.com/)
+and access to this repository:
+
+```bash
+just setup-ml       # torch, transformers, scikit-learn
+gh auth login       # once
+just models-pull    # download, verify and extract the pinned release into runs/authorship/
+just predict        # paste shell commands, then Ctrl-D
+```
+
+See [docs/](docs/README.md) for the model, training, releases and usage.
