@@ -1,6 +1,7 @@
 # CS230 Project
 
-A dataset pipeline that normalizes third-party shell-command datasets into one table.
+A dataset pipeline that normalizes third-party shell-command datasets into one table,
+and a DistilBERT classifier that scores shell commands as human- or AI-written.
 
 ## Installation
 
@@ -21,3 +22,17 @@ roles and its caveats, and pins exact files by URL and sha256. `src/rogue_data/s
 any file whose sha256 does not match.
 
 To try it, `just data-fetch nl2bash` downloads NL2Bash (about 1.6 MB from GitHub).
+
+## Pretrained authorship models
+
+Trained models ship as GitHub release assets, never as git commits. You need the [GitHub CLI](https://cli.github.com/)
+and access to this repository:
+
+```bash
+just setup-ml       # torch, transformers, scikit-learn
+gh auth login       # once
+just models-pull    # download, verify and extract the pinned release into runs/authorship/
+just predict        # paste shell commands, then Ctrl-D
+```
+
+See [docs/](docs/README.md) for the model, training, releases and usage.

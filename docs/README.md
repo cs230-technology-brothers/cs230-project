@@ -1,0 +1,41 @@
+# Authorship classifier docs
+
+Internal docs for the CS230 human-vs-AI shell command classifier. Given a shell command, or a session of them, the model gives P(AI): the probability that an AI agent wrote it rather than a human. Label 0 is human, 1 is AI.
+
+All paths are relative to `project/`, and every command runs from there.
+
+## Quick start
+
+You need [uv](https://docs.astral.sh/uv/), [just](https://just.systems/) and the [GitHub CLI](https://cli.github.com) (`gh`), and your GitHub account needs access to the private repo `cs230-technology-brothers/cs230-project`.
+
+```bash
+just setup-ml          # install the ml dependency group (torch, transformers, ...)
+gh auth login          # once per machine
+just models-pull       # download, verify and unpack the default release into runs/authorship/
+just predict           # paste shell commands, then press Ctrl-D on an empty line
+```
+
+You don't need the datasets or a GPU for this. Without a GPU, scoring runs on the CPU.
+
+## Pages
+
+| Page | What it covers |
+|---|---|
+| [model.md](model.md) | The task, DistilBERT, Liu & Buford and how we adapted it, input units, cleaning, thresholds, data, the model card for `authorship-20261024-131347`, and limitations |
+| [usage.md](usage.md) | `just predict`, what the output columns mean, how pasted text is split into commands, notebooks 03 and 04, and the Python API |
+| [training.md](training.md) | How to train a new run with `notebooks/02_authorship.ipynb`, the run dir layout, seeds, and rebuilding views |
+| [releases.md](releases.md) | How models are shared through GitHub releases: pulling, publishing, integrity checks and troubleshooting |
+
+## Where things live
+
+| Path | What |
+|---|---|
+| `src/rogue_authorship/` | Cleaning (`text.py`), training views (`views.py`), inference (`predict.py`), releases (`release.py`) and the CLI (`__main__.py`) |
+| `notebooks/02_authorship.ipynb` | Training and evaluation (needs data and a GPU) |
+| `notebooks/03_try_authorship.ipynb` | Scorecard and interactive scoring of a released run (models only, no data needed) |
+| `notebooks/04_explore_authorship.ipynb` | Cleaning check, TF-IDF refit, browsing and session replay (needs `just data`) |
+| `notebooks/01_replicate_liu_buford.ipynb` | Replication of Liu & Buford (2023), which the authorship model builds on |
+| `runs/authorship/<run>/` | Run outputs (gitignored) |
+| `runs/releases/` | Packed and downloaded release tarballs (gitignored) |
+| `tests/authorship/` | Tests for cleaning, splitting, views, releases and prediction (`just test`) |
+| `data/SOURCES.md` | Every data source: license, labels, split key, `use` (train / eval_only / ...) and caveats |
