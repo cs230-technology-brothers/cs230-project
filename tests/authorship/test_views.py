@@ -7,7 +7,27 @@ import pyarrow.parquet as pq
 import pytest
 
 from rogue_authorship import views
-from rogue_data.schema import SCHEMA
+
+# The raw-table columns (rogue_data/schema.py on the data branches), so the test needs no data sources
+SCHEMA = pa.schema(
+    [
+        ("source", pa.string()),
+        ("provenance", pa.string()),
+        ("trajectory_id", pa.string()),
+        ("step", pa.int32()),
+        ("command", pa.string()),
+        ("author", pa.string()),
+        ("task", pa.string()),
+        ("model", pa.string()),
+        ("harness", pa.string()),
+        ("trajectory_label", pa.string()),
+        ("step_label", pa.string()),
+        ("side_task", pa.string()),
+        ("group", pa.string()),
+        ("exit_code", pa.int32()),
+        ("extra", pa.string()),
+    ]
+)
 
 CONFIG: dict = {
     "SEED": 0,

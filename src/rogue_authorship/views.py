@@ -31,9 +31,11 @@ def check_eval_only(config: dict) -> dict[str, tuple[str, str]]:
 
     Raises ValueError if a source the branch marks `eval_only` is not in EVAL_ONLY (it would be trained on).
     """
-    from rogue_data.source import all_ids, load
+    from rogue_data.source import all_ids, declaration
 
-    held_back = {s: use for s in all_ids() if (use := load(s)[0].use) in ("eval_only", "baseline")}
+    # main's Source has no `use` field yet; sources without one count as train
+    uses = {s: getattr(declaration(s), "use", "train") for s in all_ids()}
+    held_back = {s: use for s, use in uses.items() if use in ("eval_only", "baseline")}
     run = {s: "eval_only" for s in config["EVAL_ONLY"]} | {s: "baseline" for s in config["BASELINE"]}
     disagree = {s: (held_back.get(s, "train"), run.get(s, "train")) for s in held_back.keys() | run.keys()}
     trained_on = sorted(s for s, use in held_back.items() if use == "eval_only" and s not in config["EVAL_ONLY"])
