@@ -11,11 +11,17 @@ from collections.abc import Iterator
 
 import psycopg
 import pytest
+from fastapi.testclient import TestClient
+from pydantic import SecretStr
 from sqlalchemy.engine import make_url
 
+from rogue_server.api.app import create_app
 from rogue_server.migrate import run
+from rogue_server.migrate.roles import API, OWNER
+from rogue_server.scrubpool import ScrubPool
 
 from .cluster import Cluster, new_passwords
+from .ingest_util import Ingest
 
 TEST_URL_ENV = "ROGUE_TEST_DATABASE_URL"
 
@@ -41,3 +47,30 @@ def migrated(cluster: Cluster) -> Cluster:
     """The database after one `migrate` run, as the compose stack leaves it."""
     run(cluster.settings())
     return cluster
+
+
+def _ingest(cluster: Cluster, pool: ScrubPool) -> Iterator[Ingest]:
+    settings = cluster.settings(rogue_name_hmac_key=SecretStr("n" * 40), rogue_model_release="test-release")
+    api, owner = cluster.engine(API), cluster.engine(OWNER)
+    with TestClient(create_app(settings, api, pool)) as client:
+        yield Ingest(client, api, owner, settings)
+    api.dispose()
+    owner.dispose()
+
+
+@pytest.fixture(scope="module")
+def ingest(migrated: Cluster) -> Iterator[Ingest]:
+    yield from _ingest(migrated, ScrubPool(2))
+
+
+@pytest.fixture
+def ingest_tiny_budget(migrated: Cluster) -> Iterator[Ingest]:
+    """A pool whose per-event budget no scrub can meet, to exercise the timeout path."""
+    yield from _ingest(migrated, ScrubPool(1, event_budget_s=1e-9))
+
+
+@pytest.fixture(autouse=True)
+def _fresh_rate_limits(request: pytest.FixtureRequest) -> None:
+    for name in ("ingest", "ingest_tiny_budget"):
+        if name in request.fixturenames:
+            request.getfixturevalue(name).q("DELETE FROM rate_limits")

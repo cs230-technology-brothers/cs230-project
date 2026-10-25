@@ -102,6 +102,7 @@ services:
       ROGUE_INGEST_MAX_BODY_KB: ${ROGUE_INGEST_MAX_BODY_KB:-1024}
       ROGUE_INGEST_MAX_INFLATED_KB: ${ROGUE_INGEST_MAX_INFLATED_KB:-4096}
       ROGUE_INGEST_MAX_EVENTS: ${ROGUE_INGEST_MAX_EVENTS:-1000}
+      ROGUE_SCRUB_POOL_SIZE: ${ROGUE_SCRUB_POOL_SIZE:-4}
     depends_on:
       migrate: {condition: service_completed_successfully}
     networks: [edge, backend]

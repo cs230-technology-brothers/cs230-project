@@ -1,4 +1,4 @@
-"""The ASGI app of the `api` service. Phase 1 serves only the unauthenticated ops routes (architecture.md section 5)."""
+"""The ASGI app of the `api` service: the ops routes and the ingest API (architecture.md sections 4 and 5)."""
 
 import logging
 import time
@@ -11,8 +11,10 @@ from fastapi.responses import JSONResponse
 from sqlalchemy import Engine, text
 from starlette.types import ASGIApp, Message, Receive, Scope, Send
 
+from rogue_server.api import ingest
 from rogue_server.db import make_engine
 from rogue_server.migrate.schema import head_revision
+from rogue_server.scrubpool import ScrubPool
 from rogue_server.settings import Settings
 
 log = logging.getLogger("rogue.api")
@@ -88,14 +90,17 @@ def check_ready(engine: Engine) -> str | None:
     return None if version == head_revision() else "schema"
 
 
-def create_app(settings: Settings, engine: Engine | None = None) -> FastAPI:
+def create_app(settings: Settings, engine: Engine | None = None, pool: ScrubPool | None = None) -> FastAPI:
     @asynccontextmanager
     async def lifespan(app: FastAPI) -> AsyncGenerator[None]:
         owned = engine is None
+        app.state.settings = settings
         app.state.engine = engine if engine is not None else make_engine(_database_url(settings), "rogue-api")
+        app.state.pool = pool if pool is not None else ScrubPool(settings.rogue_scrub_pool_size)
         try:
             yield
         finally:
+            app.state.pool.close()
             if owned:
                 app.state.engine.dispose()
 
@@ -108,6 +113,8 @@ def create_app(settings: Settings, engine: Engine | None = None) -> FastAPI:
         openapi_url="/api/v1/openapi.json" if docs else None,
     )
     app.add_middleware(RequestMiddleware)
+    app.add_exception_handler(ingest.IngestError, ingest.handle_ingest_error)
+    app.include_router(ingest.router)
 
     @app.get("/healthz", include_in_schema=False)
     def healthz() -> dict[str, str]:

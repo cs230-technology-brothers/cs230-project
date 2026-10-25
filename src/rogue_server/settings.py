@@ -12,6 +12,8 @@ from pydantic import Field, SecretStr, ValidationError
 from pydantic_settings import BaseSettings, SettingsConfigDict
 from sqlalchemy.engine import URL, make_url
 
+from rogue_server import scrub
+
 EX_CONFIG = 78
 PLACEHOLDER = "CHANGE_ME"
 DEV_PREFIX = "dev-only-"
@@ -69,6 +71,7 @@ class Settings(BaseSettings):
     rogue_ingest_max_body_kb: int = Field(1024, ge=1, le=1024)
     rogue_ingest_max_inflated_kb: int = Field(4096, ge=1, le=4096)
     rogue_ingest_max_events: int = Field(1000, ge=1, le=1000)
+    rogue_scrub_pool_size: int = Field(4, ge=1, le=32)
 
     @property
     def development(self) -> bool:
@@ -163,6 +166,8 @@ class Settings(BaseSettings):
             problems.add("ROGUE_DEV_ENROLL_TOKEN")
         if self.rogue_scorer == "fake":
             problems.add("ROGUE_SCORER")
+        if role == "api" and scrub.is_stub():
+            problems.add("rogue_data.scrub")  # the api would re-scrub with the dev stub, not the training scrubber
         return problems
 
 

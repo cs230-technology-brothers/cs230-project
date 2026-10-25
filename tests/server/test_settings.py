@@ -5,6 +5,7 @@ import os
 import pytest
 
 from rogue_authorship.release import DEFAULT_RELEASE
+from rogue_server import scrub
 from rogue_server.settings import (
     DB_USER,
     EX_CONFIG,
@@ -26,6 +27,7 @@ def clean_env(monkeypatch: pytest.MonkeyPatch) -> None:
     for name in list(os.environ):
         if name.startswith(SECRET_NAMES):
             monkeypatch.delenv(name)
+    monkeypatch.setattr(scrub, "REAL", True)  # the dev stub is refused in production; see the test below
 
 
 def url(role: str, password: str = STRONG, user: str | None = None) -> str:
@@ -391,3 +393,10 @@ def test_a_bare_origin_parses(origin: str) -> None:
 def test_production_refuses_a_public_url_that_is_not_a_bare_origin(monkeypatch: pytest.MonkeyPatch) -> None:
     env = prod_env("api") | {"ROGUE_PUBLIC_URL": "https://rogue.lab/app"}
     assert problems(monkeypatch, "api", env) == ["ROGUE_PUBLIC_URL"]
+
+
+def test_the_production_api_refuses_the_scrubber_stub(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(scrub, "REAL", False)
+    assert "rogue_data.scrub" in problems(monkeypatch, "api", prod_env("api"))
+    assert problems(monkeypatch, "worker", prod_env("worker")) == []
+    assert "rogue_data.scrub" not in problems(monkeypatch, "api", dev_env("api"))
