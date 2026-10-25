@@ -155,6 +155,7 @@ def test_the_nth_attempt_of_a_refused_batch_is_accepted_with_the_unfinished_even
     assert {r.text for r in rows[1:]} == {"<REDACTED:scrub_timeout>"}
     host = ingest.q("SELECT scrub_budget_refusals, scrub_timeouts FROM hosts WHERE id = :h", h=host_id)[0]
     assert tuple(host) == (retries - 1, 1)  # the accepted attempt is not a refusal
+    assert ingest.q("SELECT scrub_quarantined FROM sessions WHERE host_id = :h", h=host_id)[0][0] == 3
     assert ingest.send(token, data).status_code == 200  # the stored response replays
 
 
@@ -184,6 +185,7 @@ def test_events_that_time_out_alone_are_counted_on_the_host(ingest_slow: Ingest)
     assert ingest.q("SELECT scrub_timeouts FROM hosts WHERE id = :h", h=host_id)[0][0] == 1
     assert ingest.send(token, batch).status_code == 200  # a replay does not count again
     assert ingest.q("SELECT scrub_timeouts FROM hosts WHERE id = :h", h=host_id)[0][0] == 1
+    assert ingest.q("SELECT scrub_quarantined FROM sessions WHERE host_id = :h", h=host_id)[0][0] == 1
 
 
 def test_two_requests_with_the_same_batch_id_store_it_once_and_never_500(ingest: Ingest) -> None:

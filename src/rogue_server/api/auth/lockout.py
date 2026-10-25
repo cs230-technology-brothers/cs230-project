@@ -8,9 +8,9 @@ Untrusted attempts (no device cookie, or one that is unknown, expired or of anot
 Attempts made while locked are not counted, and the count decays when the window rolls over. Unknown users are
 counted the same way, so the work is equal.
 
-Trusted attempts (a live device cookie of that user) are counted per device only: `LOCK_AFTER` failures per window
-invalidate the device (`trusted.revoke`), and neither limit above applies to them, so strangers cannot lock out a
-user's known browsers.
+Trusted attempts (a live device cookie of that user) are counted per device only, before the password is checked:
+the `LOCK_AFTER`th attempt that fails, or any attempt beyond it, invalidates the device (`trusted.revoke`), and
+neither limit above applies to them, so strangers cannot lock out a user's known browsers.
 """
 
 from sqlalchemy import Connection, Engine, text
@@ -95,8 +95,9 @@ def clear(conn: Connection, user_key: str, ip: str | None) -> None:
     conn.execute(text("UPDATE rate_limits SET hits = 0 WHERE key = :key"), {"key": _ip_key(user_key, ip)})
 
 
-def record_device_failure(engine: Engine, device_id: str) -> int:
-    """Count one failed password on a trusted device. Returns the failures so far in the window."""
+def reserve_device_attempt(engine: Engine, device_id: str) -> int:
+    """Count one password attempt on a trusted device before it is verified (atomic, so a burst cannot exceed
+    `LOCK_AFTER`). Returns the attempts so far in the window; `clear_device` resets it on success."""
     with engine.begin() as conn:
         return conn.execute(
             text(

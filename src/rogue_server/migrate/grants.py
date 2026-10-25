@@ -9,7 +9,8 @@ from sqlalchemy import Connection, text
 from rogue_server.migrate.roles import API, WORKER
 
 # rogue_api: DML on what ingest, auth and triage write. `scores` takes only `unscored` rows (a trigger), and
-# `audit_log` only INSERT and SELECT. Deletes go through the purge functions.
+# `audit_log` only INSERT and SELECT. Deletes go through the purge functions, except a trusted device that is locked
+# or evicted.
 API_TABLES: dict[str, str] = {
     "hosts": "SELECT, INSERT, UPDATE",
     "enrollment_tokens": "SELECT, INSERT, UPDATE",

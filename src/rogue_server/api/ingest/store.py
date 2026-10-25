@@ -524,13 +524,14 @@ def _insert_unscored(conn: Connection, nodes: list[Node], release: Release) -> N
 
 def _update_sessions(conn: Connection, nodes: list[Node]) -> list[int]:
     counts = Counter(n.session_pk for n in nodes)
+    unfinished = Counter(n.session_pk for n in nodes if n.reason in ("scrub_budget", "scrub_timeout"))
     for session_pk, count in counts.items():
         last = max(n.payload.ts for n in nodes if n.session_pk == session_pk)
         conn.execute(
             text(
-                "UPDATE sessions SET n_events = n_events + :count,"
+                "UPDATE sessions SET n_events = n_events + :count, scrub_quarantined = scrub_quarantined + :unfinished,"
                 " last_event_at = GREATEST(last_event_at, :last) WHERE id = :pk"
             ),
-            {"count": count, "last": last, "pk": session_pk},
+            {"count": count, "unfinished": unfinished[session_pk], "last": last, "pk": session_pk},
         )
     return sorted(counts)

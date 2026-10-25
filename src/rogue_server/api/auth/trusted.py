@@ -37,7 +37,7 @@ def find(engine: Engine, user_id: str, raw: str) -> str | None:
 
 def issue(conn: Connection, settings: Settings, user_id: str) -> str:
     """A new device for the user (the raw cookie value exists only in this return value); beyond `MAX_DEVICES` the
-    oldest ones are evicted."""
+    least recently used ones are evicted."""
     raw = secrets.token_urlsafe(32)
     conn.execute(
         text(
@@ -49,7 +49,7 @@ def issue(conn: Connection, settings: Settings, user_id: str) -> str:
     conn.execute(
         text(
             "DELETE FROM trusted_devices WHERE id IN ("
-            " SELECT id FROM trusted_devices WHERE user_id = :u ORDER BY created_at DESC, id OFFSET :cap)"
+            " SELECT id FROM trusted_devices WHERE user_id = :u ORDER BY last_used_at DESC, id OFFSET :cap)"
         ),
         {"u": user_id, "cap": MAX_DEVICES},
     )
@@ -66,8 +66,8 @@ def touch(conn: Connection, settings: Settings, device_id: str) -> None:
     )
 
 
-def revoke(conn: Connection, device_id: str) -> None:
-    conn.execute(text("DELETE FROM trusted_devices WHERE id = :id"), {"id": device_id})
+def revoke(conn: Connection, device_id: str) -> bool:
+    return conn.execute(text("DELETE FROM trusted_devices WHERE id = :id"), {"id": device_id}).rowcount > 0
 
 
 def revoke_others(conn: Connection, user_id: str, keep_raw: str | None) -> int:

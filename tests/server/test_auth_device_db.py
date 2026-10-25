@@ -4,7 +4,7 @@ import hashlib
 
 from fastapi.testclient import TestClient
 
-from rogue_server.api.auth import session, trusted
+from rogue_server.api.auth import lockout, session, trusted
 from rogue_server.api.auth.lockout import ACCOUNT_LIMIT, LOCK_AFTER
 
 from .auth_util import NEW_PASSWORD, PASSWORD, AuthApp
@@ -165,17 +165,57 @@ def test_a_password_change_revokes_the_other_devices_and_keeps_the_current_one(a
     assert authapp.login(email, NEW_PASSWORD, client=laptop).status_code == 200
 
 
-def test_the_device_cap_evicts_the_oldest(authapp: AuthApp) -> None:
+def test_the_device_cap_evicts_the_least_recently_used(authapp: AuthApp) -> None:
     email, _ = authapp.user()
     first = _trusted_client(authapp, email, "198.51.100.100")
     first_raw = first.cookies.get(trusted.COOKIE)
-    assert first_raw is not None
-    clients = [_trusted_client(authapp, email, f"198.51.100.{101 + n}") for n in range(trusted.MAX_DEVICES)]
+    second = _trusted_client(authapp, email, "198.51.100.99")
+    second_raw = second.cookies.get(trusted.COOKIE)
+    assert first_raw is not None and second_raw is not None
+    clients = [_trusted_client(authapp, email, f"198.51.100.{101 + n}") for n in range(trusted.MAX_DEVICES - 3)]
+    assert len(_device_rows(authapp, email)) == trusted.MAX_DEVICES - 1
+    assert authapp.login(email, client=first).status_code == 200  # the oldest device is now the most recently used
+    _trusted_client(authapp, email, "198.51.100.150")
+    _trusted_client(authapp, email, "198.51.100.151")
     rows = _device_rows(authapp, email)
     assert len(rows) == trusted.MAX_DEVICES
-    assert hashlib.sha256(first_raw.encode()).digest() not in rows
+    assert hashlib.sha256(first_raw.encode()).digest() in rows
+    assert hashlib.sha256(second_raw.encode()).digest() not in rows
     newest = clients[-1].cookies.get(trusted.COOKIE)
     assert newest is not None and hashlib.sha256(newest.encode()).digest() in rows
+
+
+def test_attempts_are_counted_before_the_password_is_checked(authapp: AuthApp) -> None:
+    email, _ = authapp.user()
+    owner = _trusted_client(authapp, email)
+    (device,) = authapp.q(
+        "SELECT d.id FROM trusted_devices d JOIN users u ON u.id = d.user_id WHERE u.email = :e", e=email
+    )
+    for _ in range(LOCK_AFTER):  # five requests already past the lookup and waiting on the password hash
+        lockout.reserve_device_attempt(authapp.app.api, str(device.id))
+    response = authapp.login(email, client=owner)  # even the right password is refused unverified
+    assert response.status_code == 401 and f"{trusted.COOKIE}=" in response.headers["set-cookie"]
+    assert _device_rows(authapp, email) == []
+    assert authapp.audit("login.device_locked")
+    assert authapp.audit("login.failure")[-1].detail == {"reason": "locked", "trusted_device": True}
+
+
+def test_a_successful_trusted_login_clears_the_device_count(authapp: AuthApp) -> None:
+    email, _ = authapp.user()
+    owner = _trusted_client(authapp, email)
+    for _ in range(2):
+        for _ in range(LOCK_AFTER - 1):
+            assert authapp.login(email, WRONG, client=owner).status_code == 401
+        assert authapp.login(email, client=owner).status_code == 200
+    assert len(_device_rows(authapp, email)) == 1
+
+
+def test_a_disabled_user_on_a_trusted_device_is_audited_as_disabled(authapp: AuthApp) -> None:
+    email, _ = authapp.user()
+    owner = _trusted_client(authapp, email)
+    authapp.q("UPDATE users SET disabled = true WHERE email = :e", e=email)
+    assert authapp.login(email, client=owner).status_code == 401
+    assert authapp.audit("login.failure")[-1].detail == {"reason": "disabled", "trusted_device": True}
 
 
 def test_an_expired_device_is_untrusted(authapp: AuthApp) -> None:

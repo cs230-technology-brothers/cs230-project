@@ -127,9 +127,12 @@ def _find_user(engine: Engine, email: str) -> Row[Any] | None:
         ).one_or_none()
 
 
-def _trusted_failed(engine: Engine, user: Row[Any], device_id: str, ip: str | None) -> NoReturn:
-    """A wrong password from a trusted device counts against that device only; the 5th invalidates its cookie."""
-    locked = lockout.record_device_failure(engine, device_id) >= lockout.LOCK_AFTER
+def _trusted_failed(
+    engine: Engine, user: Row[Any], device_id: str, ip: str | None, attempts: int, reason: str
+) -> NoReturn:
+    """A refused password from a trusted device counts against that device only; the 5th attempt that fails, or any
+    beyond it, invalidates its cookie."""
+    locked = attempts >= lockout.LOCK_AFTER
     user_id = str(user.id)
     with engine.begin() as conn:
         audit(
@@ -140,10 +143,9 @@ def _trusted_failed(engine: Engine, user: Row[Any], device_id: str, ip: str | No
             target_type=None,
             target_id=None,
             ip=ip,
-            detail={"reason": "bad_password", "trusted_device": True},
+            detail={"reason": reason, "trusted_device": True},
         )
-        if locked:
-            trusted.revoke(conn, device_id)
+        if locked and trusted.revoke(conn, device_id):  # a concurrent request may have deleted it already
             audit(
                 conn,
                 "login.device_locked",
@@ -194,12 +196,18 @@ def login(body: LoginRequest, request: Request, response: Response) -> SessionOu
     if not looked_up:
         user = _find_user(engine, body.email)
     stored = user.password_hash if user is not None and not user.disabled else None
-    matched = passwords.verify_password(stored, body.password)  # a dummy hash when there is no usable account
     if device_id is not None:
         assert user is not None
-        if not matched:
-            _trusted_failed(engine, user, device_id, ip)
+        attempts = lockout.reserve_device_attempt(
+            engine, device_id
+        )  # counted first, so a burst cannot exceed the limit
+        over = attempts > lockout.LOCK_AFTER
+        # A dummy hash when there is no usable account.
+        if over or not passwords.verify_password(stored, body.password):
+            reason = "locked" if over else "disabled" if user.disabled else "bad_password"
+            _trusted_failed(engine, user, device_id, ip, attempts, reason)
     else:
+        matched = passwords.verify_password(stored, body.password)  # a dummy hash when there is no usable account
         user_key = str(user.id) if user is not None else "unknown"
         block = lockout.blocked(engine, user_key, ip)
         if user is None or not matched or block is not None:
