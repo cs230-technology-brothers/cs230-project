@@ -4,6 +4,78 @@
  */
 
 export interface paths {
+    "/api/v1/alerts": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * List Alerts
+         * @description Highest severity first, then newest. `new_count` counts every `new` alert, whatever the filter.
+         */
+        get: operations["list_alerts_api_v1_alerts_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/alerts/{alert_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Get Alert */
+        get: operations["get_alert_api_v1_alerts__alert_id__get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        /** Update Alert */
+        patch: operations["update_alert_api_v1_alerts__alert_id__patch"];
+        trace?: never;
+    };
+    "/api/v1/alerts/{alert_id}/notes": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Add Note */
+        post: operations["add_note_api_v1_alerts__alert_id__notes_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/alerts/{alert_id}/verdict": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Set Verdict */
+        post: operations["set_verdict_api_v1_alerts__alert_id__verdict_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/auth/login": {
         parameters: {
             query?: never;
@@ -210,10 +282,337 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/model": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Get Model */
+        get: operations["get_model_api_v1_model_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/model/releases": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** List Releases */
+        get: operations["list_releases_api_v1_model_releases_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/sessions": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * List Sessions
+         * @description Newest activity first (`last_event_at`, else the start).
+         */
+        get: operations["list_sessions_api_v1_sessions_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/sessions/{id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Get Session */
+        get: operations["get_session_api_v1_sessions__id__get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/sessions/{id}/events": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * List Events
+         * @description Events in `seq` order after `after_seq`; `next_after_seq` is set while more remain.
+         */
+        get: operations["list_events_api_v1_sessions__id__events_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
 }
 export type webhooks = Record<string, never>;
 export interface components {
     schemas: {
+        /** AlertDetail */
+        AlertDetail: {
+            /** Calibration Hash */
+            calibration_hash: string | null;
+            /** Closed At */
+            closed_at: string | null;
+            /** Closed Severity */
+            closed_severity: ("info" | "low" | "medium" | "high") | null;
+            /** History */
+            history: components["schemas"]["AlertHistoryEntry"][];
+            /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
+            /**
+             * Opened At
+             * Format: date-time
+             */
+            opened_at: string;
+            session: components["schemas"]["SessionSummary"];
+            /**
+             * Severity
+             * @enum {string}
+             */
+            severity: "info" | "low" | "medium" | "high";
+            snapshot: components["schemas"]["AlertSnapshot"];
+            /**
+             * Status
+             * @enum {string}
+             */
+            status: "new" | "triaged" | "closed";
+            /**
+             * Trigger
+             * @enum {string}
+             */
+            trigger: "rolling" | "cusum" | "scrub_evasion";
+            /** Trigger Seq */
+            trigger_seq: number;
+            /**
+             * Updated At
+             * Format: date-time
+             */
+            updated_at: string;
+        };
+        /** AlertHistoryEntry */
+        AlertHistoryEntry: {
+            /** Actor Email */
+            actor_email: string | null;
+            /**
+             * Created At
+             * Format: date-time
+             */
+            created_at: string;
+            /** Data */
+            data: {
+                [key: string]: string | number | boolean | null;
+            };
+            /** Id */
+            id: number;
+            /**
+             * Kind
+             * @enum {string}
+             */
+            kind: "opened" | "severity" | "status" | "verdict" | "note" | "reopened";
+            /** Note */
+            note: string | null;
+        };
+        /** AlertItem */
+        AlertItem: {
+            /** Calibration Hash */
+            calibration_hash: string | null;
+            /** Closed At */
+            closed_at: string | null;
+            /** Closed Severity */
+            closed_severity: ("info" | "low" | "medium" | "high") | null;
+            /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
+            /**
+             * Opened At
+             * Format: date-time
+             */
+            opened_at: string;
+            session: components["schemas"]["SessionSummary"];
+            /**
+             * Severity
+             * @enum {string}
+             */
+            severity: "info" | "low" | "medium" | "high";
+            /**
+             * Status
+             * @enum {string}
+             */
+            status: "new" | "triaged" | "closed";
+            /**
+             * Trigger
+             * @enum {string}
+             */
+            trigger: "rolling" | "cusum" | "scrub_evasion";
+            /** Trigger Seq */
+            trigger_seq: number;
+            /**
+             * Updated At
+             * Format: date-time
+             */
+            updated_at: string;
+        };
+        /** AlertPage */
+        AlertPage: {
+            /** Items */
+            items: components["schemas"]["AlertItem"][];
+            /** New Count */
+            new_count: number;
+            /** Next Cursor */
+            next_cursor: string | null;
+            release: components["schemas"]["ReleaseRef"] | null;
+        };
+        /** AlertRef */
+        AlertRef: {
+            /** Closed At */
+            closed_at: string | null;
+            /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
+            /**
+             * Opened At
+             * Format: date-time
+             */
+            opened_at: string;
+            /**
+             * Severity
+             * @enum {string}
+             */
+            severity: "info" | "low" | "medium" | "high";
+            /**
+             * Status
+             * @enum {string}
+             */
+            status: "new" | "triaged" | "closed";
+            /**
+             * Trigger
+             * @enum {string}
+             */
+            trigger: "rolling" | "cusum" | "scrub_evasion";
+            /** Trigger Seq */
+            trigger_seq: number;
+            /**
+             * Updated At
+             * Format: date-time
+             */
+            updated_at: string;
+        };
+        /**
+         * AlertSnapshot
+         * @description What the worker recorded when it last updated the alert (ADR 0006); every field is null when it did not.
+         *
+         *     The aliases accept the statistic names of the design (`R`, `S`, `T_R`, `h`) as well as the field names.
+         */
+        AlertSnapshot: {
+            /** A Ref */
+            a_ref?: number | null;
+            /** Alpha */
+            alpha?: number | null;
+            /** Calibration Hash */
+            calibration_hash?: string | null;
+            /** Cusum */
+            cusum?: number | null;
+            /** Cusum Max */
+            cusum_max?: number | null;
+            /** Cusum Threshold */
+            cusum_threshold?: number | null;
+            /** K */
+            k?: number | null;
+            /** Kappa */
+            kappa?: number | null;
+            /** Margin */
+            margin?: number | null;
+            /** N Kept */
+            n_kept?: number | null;
+            /** Provisional */
+            provisional?: boolean | null;
+            /** Release Tag */
+            release_tag?: string | null;
+            /** Rolling */
+            rolling?: number | null;
+            /** Rolling Max */
+            rolling_max?: number | null;
+            /** Rolling Threshold */
+            rolling_threshold?: number | null;
+            /** Runtime */
+            runtime?: string | null;
+            /** Scrub Quarantined */
+            scrub_quarantined?: number | null;
+        };
+        /**
+         * CalibrationSummary
+         * @description The numbers of a calibration (ADR 0006); every one is null when the stored JSON lacks it.
+         */
+        CalibrationSummary: {
+            /** A Ref */
+            a_ref: number | null;
+            /** Alpha */
+            alpha: number | null;
+            /** Calibration Hash */
+            calibration_hash: string;
+            /** Clip */
+            clip: number | null;
+            /**
+             * Created At
+             * Format: date-time
+             */
+            created_at: string;
+            /** Cusum Threshold */
+            cusum_threshold: number | null;
+            /** Fa Count */
+            fa_count: number | null;
+            /** Fa N */
+            fa_n: number | null;
+            /** Fa Upper95 */
+            fa_upper95: number | null;
+            /** K */
+            k: number | null;
+            /** Kappa */
+            kappa: number | null;
+            /** N Min */
+            n_min: number | null;
+            /** Provisional */
+            provisional: boolean;
+            /** Rolling Threshold */
+            rolling_threshold: number | null;
+        };
         /** CreateHost */
         CreateHost: {
             /** Name */
@@ -234,10 +633,129 @@ export interface components {
             /** Host Id */
             host_id: string;
         };
-        /** HTTPValidationError */
-        HTTPValidationError: {
-            /** Detail */
-            detail?: components["schemas"]["ValidationError"][];
+        /**
+         * ErrorBody
+         * @description Every error answer: a code, never echoed input.
+         */
+        ErrorBody: {
+            /** Error */
+            error: string;
+        };
+        /**
+         * EventCounts
+         * @description What was scored and what was context only (DESIGN.md: "25 of 25 lines (12 typed, 13 via sh -c)").
+         */
+        EventCounts: {
+            /** Exec */
+            exec: number;
+            /** Nested */
+            nested: number;
+            /** Pieces Failed */
+            pieces_failed: number;
+            /** Pieces Masked */
+            pieces_masked: number;
+            /** Pieces Scored */
+            pieces_scored: number;
+            /** Pieces Skipped */
+            pieces_skipped: number;
+            /** Quarantined */
+            quarantined: number;
+            /** Shell C */
+            shell_c: number;
+            /** Typed Line */
+            typed_line: number;
+            /** Unscored */
+            unscored: number;
+        };
+        /** EventItem */
+        EventItem: {
+            /**
+             * Kind
+             * @enum {string}
+             */
+            kind: "typed_line" | "shell_c" | "exec";
+            /** Logodds */
+            logodds: number | null;
+            /** Nested In Seq */
+            nested_in_seq: number | null;
+            /** P Ai */
+            p_ai: number | null;
+            /** Pieces */
+            pieces: components["schemas"]["PieceScore"][];
+            /** Reason */
+            reason: string | null;
+            /** Redactions */
+            redactions: {
+                [key: string]: number;
+            };
+            /**
+             * Scoring
+             * @enum {string}
+             */
+            scoring: "scored" | "pending" | "not_scored";
+            /** Seq */
+            seq: number;
+            /**
+             * Status
+             * @enum {string}
+             */
+            status: "ok" | "quarantined" | "unscored";
+            /** Text */
+            text: string;
+            trace: components["schemas"]["TracePoint"];
+            /** Truncated */
+            truncated: boolean;
+            /**
+             * Ts
+             * Format: date-time
+             */
+            ts: string;
+            /** Verdict */
+            verdict: ("ai" | "lean_ai" | "human") | null;
+        };
+        /** EventPage */
+        EventPage: {
+            command_thresholds: components["schemas"]["Thresholds"] | null;
+            /** Items */
+            items: components["schemas"]["EventItem"][];
+            /** Next After Seq */
+            next_after_seq: number | null;
+            release: components["schemas"]["ReleaseRef"] | null;
+        };
+        /** HealthCondition */
+        HealthCondition: {
+            /**
+             * Code
+             * @enum {string}
+             */
+            code: "silent" | "capture_loss" | "gaps" | "scrubber_mismatch" | "late_redaction" | "clock_skew";
+            /** Message */
+            message: string;
+        };
+        /**
+         * Heuristic
+         * @description A separate signal from capture metadata (TTY, parent process, harness names). It never enters the model and
+         *     never changes a score or a severity; the UI reports it as its own baseline.
+         */
+        Heuristic: {
+            /** Anchor Comm */
+            anchor_comm: string | null;
+            /** Flagged */
+            flagged: boolean;
+            /** Harness Names */
+            harness_names: string[];
+            /**
+             * Kind
+             * @default heuristic
+             * @constant
+             */
+            kind: "heuristic";
+            /** No Tty */
+            no_tty: boolean | null;
+            /** Parent Comms */
+            parent_comms: string[];
+            /** Summary */
+            summary: string | null;
         };
         /** Host */
         Host: {
@@ -253,6 +771,7 @@ export interface components {
              */
             created_at: string;
             enrollment_token: components["schemas"]["TokenStatus"];
+            health: components["schemas"]["HostHealth"];
             host_token: components["schemas"]["TokenStatus"];
             /** Id */
             id: string;
@@ -263,10 +782,16 @@ export interface components {
             kind: "sensor" | "replay";
             /** Last Seen At */
             last_seen_at: string | null;
+            /** Last Session At */
+            last_session_at: string | null;
             /** Late Redactions */
             late_redactions: number;
+            /** N Sessions */
+            n_sessions: number;
             /** Name */
             name: string;
+            /** Open Alerts */
+            open_alerts: number;
             /** Scrub Budget Refusals */
             scrub_budget_refusals: number;
             /** Scrub Timeouts */
@@ -283,12 +808,40 @@ export interface components {
             /** Unresolved Causes */
             unresolved_causes: number;
         };
+        /**
+         * HostHealth
+         * @description Derived on read (architecture.md section 11); `pending` and `disabled` hosts have no conditions.
+         */
+        HostHealth: {
+            /** Conditions */
+            conditions: components["schemas"]["HealthCondition"][];
+            /**
+             * Status
+             * @enum {string}
+             */
+            status: "healthy" | "warning" | "silent" | "pending" | "disabled";
+        };
         /** HostPage */
         HostPage: {
             /** Items */
             items: components["schemas"]["Host"][];
             /** Next Cursor */
             next_cursor: string | null;
+        };
+        /** HostRef */
+        HostRef: {
+            /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
+            /**
+             * Kind
+             * @enum {string}
+             */
+            kind: "sensor" | "replay";
+            /** Name */
+            name: string;
         };
         /** LoginRequest */
         LoginRequest: {
@@ -297,6 +850,19 @@ export interface components {
             /** Password */
             password: string;
         };
+        /** ModelStatus */
+        ModelStatus: {
+            /** Alerts Enabled */
+            alerts_enabled: boolean;
+            queue: components["schemas"]["QueueStatus"];
+            release: components["schemas"]["ReleaseRef"] | null;
+            worker: components["schemas"]["WorkerStatus"];
+        };
+        /** NoteCreate */
+        NoteCreate: {
+            /** Note */
+            note: string;
+        };
         /** PasswordRequest */
         PasswordRequest: {
             /** Current Password */
@@ -304,12 +870,145 @@ export interface components {
             /** New Password */
             new_password: string;
         };
+        /**
+         * PieceScore
+         * @description One `split_commands` piece of an event, scored under the active release.
+         */
+        PieceScore: {
+            /** Logodds */
+            logodds: number | null;
+            /** P Ai */
+            p_ai: number | null;
+            /** Part */
+            part: number;
+            /** Reason */
+            reason: string | null;
+            /**
+             * Status
+             * @enum {string}
+             */
+            status: "scored" | "masked" | "skipped" | "unscored" | "failed";
+            /** Unwrap Rule */
+            unwrap_rule: string | null;
+            /** Unwrap Version */
+            unwrap_version: string | null;
+            /** Verdict */
+            verdict: ("ai" | "lean_ai" | "human") | null;
+        };
+        /** QueueStatus */
+        QueueStatus: {
+            /** Failed */
+            failed: number;
+            /** Oldest Queued Age S */
+            oldest_queued_age_s: number | null;
+            /** Queued */
+            queued: number;
+            /** Running */
+            running: number;
+        };
+        /** ReleaseEntry */
+        ReleaseEntry: {
+            /** Active */
+            active: boolean;
+            /** Active Calibration Hash */
+            active_calibration_hash: string | null;
+            /** Calibrations */
+            calibrations: components["schemas"]["CalibrationSummary"][];
+            /**
+             * Created At
+             * Format: date-time
+             */
+            created_at: string;
+            /** Scrubber Version */
+            scrubber_version: string;
+            /** Sha256 */
+            sha256: string;
+            /** Tag */
+            tag: string;
+            thresholds: components["schemas"]["ReleaseThresholds"] | null;
+            /** Unwrap Version */
+            unwrap_version: string;
+        };
+        /** ReleaseList */
+        ReleaseList: {
+            /** Items */
+            items: components["schemas"]["ReleaseEntry"][];
+        };
+        /** ReleaseRef */
+        ReleaseRef: {
+            /** Activated At */
+            activated_at: string | null;
+            calibration: components["schemas"]["CalibrationSummary"] | null;
+            /** Fake */
+            fake: boolean;
+            /** Registered */
+            registered: boolean;
+            /** Runtime */
+            runtime: string;
+            /** Scrubber Version */
+            scrubber_version: string | null;
+            /** Tag */
+            tag: string;
+            thresholds: components["schemas"]["ReleaseThresholds"] | null;
+            /** Unwrap Version */
+            unwrap_version: string | null;
+        };
+        /** ReleaseThresholds */
+        ReleaseThresholds: {
+            commands?: components["schemas"]["Thresholds"] | null;
+            windows?: components["schemas"]["Thresholds"] | null;
+        };
         /** Revoked */
         Revoked: {
             /** Enrollment Tokens */
             enrollment_tokens: number;
             /** Host Tokens */
             host_tokens: number;
+        };
+        /** SessionDetail */
+        SessionDetail: {
+            alert: components["schemas"]["AlertRef"] | null;
+            counts: components["schemas"]["EventCounts"];
+            /** End Reason */
+            end_reason: ("exit" | "idle" | "rotate") | null;
+            /** Ended At */
+            ended_at: string | null;
+            heuristic: components["schemas"]["Heuristic"];
+            host: components["schemas"]["HostRef"];
+            /** Id */
+            id: number;
+            /** Last Event At */
+            last_event_at: string | null;
+            /** N Events */
+            n_events: number;
+            /** Parent Session Id */
+            parent_session_id: string | null;
+            /** Purged */
+            purged: boolean;
+            /** Recent Logodds */
+            recent_logodds: number[];
+            release: components["schemas"]["ReleaseRef"] | null;
+            /**
+             * Root Session Id
+             * Format: uuid
+             */
+            root_session_id: string;
+            score: components["schemas"]["SessionScore"] | null;
+            /** Scrub Quarantined */
+            scrub_quarantined: number;
+            /**
+             * Session Id
+             * Format: uuid
+             */
+            session_id: string;
+            /**
+             * Started At
+             * Format: date-time
+             */
+            started_at: string;
+            user: components["schemas"]["SessionUser"];
+            /** Verdict */
+            verdict: ("agent" | "human" | "mixed") | null;
         };
         /** SessionOut */
         SessionOut: {
@@ -329,6 +1028,109 @@ export interface components {
             must_change_password: boolean;
             user: components["schemas"]["UserOut"];
         };
+        /** SessionPage */
+        SessionPage: {
+            /** Items */
+            items: components["schemas"]["SessionSummary"][];
+            /** Next Cursor */
+            next_cursor: string | null;
+            release: components["schemas"]["ReleaseRef"] | null;
+        };
+        /**
+         * SessionScore
+         * @description The latest `session_scores` row for the active release (model tag and runtime), with the calibrated
+         *     thresholds it is judged against when there is a calibration.
+         */
+        SessionScore: {
+            /** Calibration Hash */
+            calibration_hash: string | null;
+            /** Cusum */
+            cusum: number | null;
+            /** Cusum Max */
+            cusum_max: number | null;
+            /** Cusum Threshold */
+            cusum_threshold: number | null;
+            /** Mean Logodds */
+            mean_logodds: number | null;
+            /** N Kept */
+            n_kept: number;
+            /** N Min */
+            n_min: number | null;
+            /** Rolling */
+            rolling: number | null;
+            /** Rolling Max */
+            rolling_max: number | null;
+            /** Rolling Threshold */
+            rolling_threshold: number | null;
+            /** Trigger Seq */
+            trigger_seq: number | null;
+            /**
+             * Updated At
+             * Format: date-time
+             */
+            updated_at: string;
+        };
+        /** SessionSummary */
+        SessionSummary: {
+            alert: components["schemas"]["AlertRef"] | null;
+            /** End Reason */
+            end_reason: ("exit" | "idle" | "rotate") | null;
+            /** Ended At */
+            ended_at: string | null;
+            heuristic: components["schemas"]["Heuristic"];
+            host: components["schemas"]["HostRef"];
+            /** Id */
+            id: number;
+            /** Last Event At */
+            last_event_at: string | null;
+            /** N Events */
+            n_events: number;
+            /** Purged */
+            purged: boolean;
+            /** Recent Logodds */
+            recent_logodds: number[];
+            score: components["schemas"]["SessionScore"] | null;
+            /** Scrub Quarantined */
+            scrub_quarantined: number;
+            /**
+             * Session Id
+             * Format: uuid
+             */
+            session_id: string;
+            /**
+             * Started At
+             * Format: date-time
+             */
+            started_at: string;
+            user: components["schemas"]["SessionUser"];
+            /** Verdict */
+            verdict: ("agent" | "human" | "mixed") | null;
+        };
+        /** SessionUser */
+        SessionUser: {
+            /** Name Hmac */
+            name_hmac: string | null;
+            /** Uid */
+            uid: number | null;
+        };
+        /** StatusUpdate */
+        StatusUpdate: {
+            /**
+             * Status
+             * @enum {string}
+             */
+            status: "triaged" | "closed";
+        };
+        /**
+         * Thresholds
+         * @description P(AI) thresholds of one unit: `alert` and `balanced` (docs/model.md).
+         */
+        Thresholds: {
+            /** Alert */
+            alert: number;
+            /** Balanced */
+            balanced: number;
+        };
         /** TokenStatus */
         TokenStatus: {
             /** Expires At */
@@ -338,6 +1140,18 @@ export interface components {
              * @enum {string}
              */
             status: "none" | "active" | "grace" | "unused" | "expired";
+        };
+        /**
+         * TracePoint
+         * @description The statistic after this event. `n_kept` is 0 (and the values null) before the first scored command.
+         */
+        TracePoint: {
+            /** Cusum */
+            cusum: number | null;
+            /** N Kept */
+            n_kept: number;
+            /** Rolling */
+            rolling: number | null;
         };
         /** UpdateHost */
         UpdateHost: {
@@ -356,18 +1170,36 @@ export interface components {
              */
             role: "analyst" | "admin";
         };
-        /** ValidationError */
-        ValidationError: {
-            /** Context */
-            ctx?: Record<string, never>;
-            /** Input */
-            input?: unknown;
-            /** Location */
-            loc: (string | number)[];
-            /** Message */
-            msg: string;
-            /** Error Type */
-            type: string;
+        /** VerdictSet */
+        VerdictSet: {
+            /**
+             * Verdict
+             * @enum {string}
+             */
+            verdict: "agent" | "human" | "mixed";
+        };
+        /**
+         * WorkerStatus
+         * @description `none` means no scoring worker has a live heartbeat row; `stale` that the newest beat is over a minute old.
+         */
+        WorkerStatus: {
+            /** Heartbeat Age S */
+            heartbeat_age_s: number | null;
+            /** Matches Release */
+            matches_release: boolean | null;
+            /** Model Loaded */
+            model_loaded: boolean;
+            /** Release Tag */
+            release_tag: string | null;
+            /** Runtime */
+            runtime: string | null;
+            /**
+             * Status
+             * @enum {string}
+             */
+            status: "ok" | "stale" | "none";
+            /** Workers */
+            workers: number;
         };
     };
     responses: never;
@@ -378,6 +1210,355 @@ export interface components {
 }
 export type $defs = Record<string, never>;
 export interface operations {
+    list_alerts_api_v1_alerts_get: {
+        parameters: {
+            query?: {
+                status?: ("new" | "triaged" | "closed")[] | null;
+                limit?: number;
+                cursor?: string | null;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AlertPage"];
+                };
+            };
+            /** @description Unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Invalid request */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Too Many Requests */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
+    get_alert_api_v1_alerts__alert_id__get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                alert_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AlertDetail"];
+                };
+            };
+            /** @description Unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Invalid request */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Too Many Requests */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
+    update_alert_api_v1_alerts__alert_id__patch: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                alert_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["StatusUpdate"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AlertDetail"];
+                };
+            };
+            /** @description Unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Conflict */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Invalid request */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Too Many Requests */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
+    add_note_api_v1_alerts__alert_id__notes_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                alert_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["NoteCreate"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AlertDetail"];
+                };
+            };
+            /** @description Unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Invalid request */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Too Many Requests */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
+    set_verdict_api_v1_alerts__alert_id__verdict_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                alert_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["VerdictSet"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AlertDetail"];
+                };
+            };
+            /** @description Unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Invalid request */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Too Many Requests */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
     login_api_v1_auth_login_post: {
         parameters: {
             query?: never;
@@ -400,13 +1581,13 @@ export interface operations {
                     "application/json": components["schemas"]["SessionOut"];
                 };
             };
-            /** @description Validation Error */
+            /** @description Invalid request */
             422: {
                 headers: {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
+                    "application/json": components["schemas"]["ErrorBody"];
                 };
             };
         };
@@ -451,13 +1632,13 @@ export interface operations {
                     "application/json": components["schemas"]["SessionOut"];
                 };
             };
-            /** @description Validation Error */
+            /** @description Invalid request */
             422: {
                 headers: {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
+                    "application/json": components["schemas"]["ErrorBody"];
                 };
             };
         };
@@ -503,13 +1684,58 @@ export interface operations {
                     "application/json": components["schemas"]["HostPage"];
                 };
             };
-            /** @description Validation Error */
+            /** @description Unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Conflict */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Invalid request */
             422: {
                 headers: {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Too Many Requests */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
                 };
             };
         };
@@ -536,13 +1762,58 @@ export interface operations {
                     "application/json": components["schemas"]["EnrollmentIssued"];
                 };
             };
-            /** @description Validation Error */
+            /** @description Unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Conflict */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Invalid request */
             422: {
                 headers: {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Too Many Requests */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
                 };
             };
         };
@@ -567,13 +1838,58 @@ export interface operations {
                     "application/json": components["schemas"]["Host"];
                 };
             };
-            /** @description Validation Error */
+            /** @description Unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Conflict */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Invalid request */
             422: {
                 headers: {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Too Many Requests */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
                 };
             };
         };
@@ -602,13 +1918,58 @@ export interface operations {
                     "application/json": components["schemas"]["Host"];
                 };
             };
-            /** @description Validation Error */
+            /** @description Unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Conflict */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Invalid request */
             422: {
                 headers: {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Too Many Requests */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
                 };
             };
         };
@@ -633,13 +1994,58 @@ export interface operations {
                     "application/json": components["schemas"]["EnrollmentIssued"];
                 };
             };
-            /** @description Validation Error */
+            /** @description Unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Conflict */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Invalid request */
             422: {
                 headers: {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Too Many Requests */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
                 };
             };
         };
@@ -664,13 +2070,58 @@ export interface operations {
                     "application/json": components["schemas"]["Revoked"];
                 };
             };
-            /** @description Validation Error */
+            /** @description Unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Conflict */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Invalid request */
             422: {
                 headers: {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Too Many Requests */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
                 };
             };
         };
@@ -751,6 +2202,301 @@ export interface operations {
                 };
                 content: {
                     "application/json": unknown;
+                };
+            };
+        };
+    };
+    get_model_api_v1_model_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ModelStatus"];
+                };
+            };
+            /** @description Unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Too Many Requests */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
+    list_releases_api_v1_model_releases_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ReleaseList"];
+                };
+            };
+            /** @description Unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Too Many Requests */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
+    list_sessions_api_v1_sessions_get: {
+        parameters: {
+            query?: {
+                host?: string | null;
+                verdict?: ("agent" | "human" | "mixed" | "none") | null;
+                has_alert?: boolean | null;
+                min_severity?: ("info" | "low" | "medium" | "high") | null;
+                limit?: number;
+                cursor?: string | null;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SessionPage"];
+                };
+            };
+            /** @description Unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Invalid request */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Too Many Requests */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
+    get_session_api_v1_sessions__id__get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SessionDetail"];
+                };
+            };
+            /** @description Unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Invalid request */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Too Many Requests */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
+    list_events_api_v1_sessions__id__events_get: {
+        parameters: {
+            query?: {
+                after_seq?: number;
+                kind?: ("typed_line" | "shell_c" | "exec")[] | null;
+                limit?: number;
+            };
+            header?: never;
+            path: {
+                id: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["EventPage"];
+                };
+            };
+            /** @description Unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Invalid request */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Too Many Requests */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
                 };
             };
         };

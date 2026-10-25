@@ -14,11 +14,12 @@ from sqlalchemy import Engine, text
 from starlette.types import ASGIApp, Message, Receive, Scope, Send
 
 from rogue_server import scrub
-from rogue_server.api import auth, hosts, ingest
+from rogue_server.api import alerts, auth, hosts, ingest, model, sessions
 from rogue_server.api.auth import guard
 from rogue_server.api.bodylimit import BodyLimit
 from rogue_server.api.deps import handle_validation_error
 from rogue_server.api.ingest.limits import Inflight
+from rogue_server.api.shared import ErrorBody
 from rogue_server.db import make_engine
 from rogue_server.migrate.schema import head_revision
 from rogue_server.scrubpool import ScrubPool
@@ -103,6 +104,31 @@ def check_ready(engine: Engine) -> str | None:
     return "scrubber" if release is not None and release != scrub.SCRUBBER_VERSION else None
 
 
+def _error_schema(app: FastAPI) -> None:
+    """Our 422 is `{"error": "invalid_request"}` (handle_validation_error), not FastAPI's validation error list."""
+    generate = app.openapi
+
+    def openapi() -> dict[str, Any]:
+        if app.openapi_schema is None:
+            schema = generate()
+            components = schema.setdefault("components", {}).setdefault("schemas", {})
+            components.pop("HTTPValidationError", None)
+            components.pop("ValidationError", None)
+            ref = {"$ref": "#/components/schemas/ErrorBody"}
+            components.setdefault("ErrorBody", ErrorBody.model_json_schema())
+            for item in schema.get("paths", {}).values():
+                for operation in item.values():
+                    if "422" in operation.get("responses", {}):
+                        operation["responses"]["422"] = {
+                            "description": "Invalid request",
+                            "content": {"application/json": {"schema": ref}},
+                        }
+        assert app.openapi_schema is not None
+        return app.openapi_schema
+
+    app.openapi = openapi  # ty: ignore[invalid-assignment]
+
+
 def create_app(settings: Settings, engine: Engine | None = None, pool: ScrubPool | None = None) -> FastAPI:
     @asynccontextmanager
     async def lifespan(app: FastAPI) -> AsyncGenerator[None]:
@@ -135,6 +161,10 @@ def create_app(settings: Settings, engine: Engine | None = None, pool: ScrubPool
     app.include_router(ingest.router)
     app.include_router(auth.router)
     app.include_router(hosts.router)
+    app.include_router(sessions.router)
+    app.include_router(alerts.router)
+    app.include_router(model.router)
+    _error_schema(app)
 
     if not docs:
 

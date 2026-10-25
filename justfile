@@ -200,3 +200,7 @@ server-test *args:
 [positional-arguments]
 server-calibrate *args:
     uv run python -m rogue_server.calibration "$@"
+
+# Write web/openapi.json (the schema the web client is generated from) from the api app; keys sorted, no database needed
+api-schema:
+    uv run python -m rogue_server.api.openapi web/openapi.json

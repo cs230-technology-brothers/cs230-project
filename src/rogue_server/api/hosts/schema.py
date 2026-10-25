@@ -28,6 +28,18 @@ class TokenStatus(BaseModel):
     expires_at: datetime | None = None
 
 
+class HealthCondition(BaseModel):
+    code: Literal["silent", "capture_loss", "gaps", "scrubber_mismatch", "late_redaction", "clock_skew"]
+    message: str
+
+
+class HostHealth(BaseModel):
+    """Derived on read (architecture.md section 11); `pending` and `disabled` hosts have no conditions."""
+
+    status: Literal["healthy", "warning", "silent", "pending", "disabled"]
+    conditions: list[HealthCondition]
+
+
 class Host(BaseModel):
     id: str
     name: str
@@ -45,6 +57,10 @@ class Host(BaseModel):
     scrub_budget_refusals: int
     host_token: TokenStatus
     enrollment_token: TokenStatus
+    health: HostHealth
+    n_sessions: int
+    last_session_at: datetime | None
+    open_alerts: int
 
 
 class HostPage(BaseModel):

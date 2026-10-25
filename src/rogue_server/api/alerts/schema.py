@@ -1,0 +1,99 @@
+"""Alert schemas: the queue, the detail with its history, and the triage requests."""
+
+from datetime import datetime
+from typing import Annotated, Literal
+from uuid import UUID
+
+from pydantic import AliasChoices, BaseModel, ConfigDict, Field, StringConstraints, field_validator
+
+from rogue_server.api.release import ReleaseRef
+from rogue_server.api.sessions.schema import SessionSummary
+from rogue_server.api.shared import AlertStatus, Severity, Verdict
+
+Trigger = Literal["rolling", "cusum", "scrub_evasion"]
+NOTE_MAX = 500
+
+
+class AlertSnapshot(BaseModel):
+    """What the worker recorded when it last updated the alert (ADR 0006); every field is null when it did not.
+
+    The aliases accept the statistic names of the design (`R`, `S`, `T_R`, `h`) as well as the field names.
+    """
+
+    model_config = ConfigDict(populate_by_name=True, extra="ignore")
+
+    release_tag: str | None = Field(None, validation_alias=AliasChoices("release_tag", "tag", "model_tag"))
+    runtime: str | None = None
+    calibration_hash: str | None = None
+    provisional: bool | None = None
+    rolling: float | None = Field(None, validation_alias=AliasChoices("rolling", "R"))
+    rolling_max: float | None = Field(None, validation_alias=AliasChoices("rolling_max", "R_max", "M_R"))
+    cusum: float | None = Field(None, validation_alias=AliasChoices("cusum", "S"))
+    cusum_max: float | None = Field(None, validation_alias=AliasChoices("cusum_max", "S_max", "M_S"))
+    k: int | None = None
+    n_kept: int | None = None
+    rolling_threshold: float | None = Field(None, validation_alias=AliasChoices("rolling_threshold", "T_R", "t_r"))
+    cusum_threshold: float | None = Field(None, validation_alias=AliasChoices("cusum_threshold", "h"))
+    kappa: float | None = None
+    alpha: float | None = None
+    a_ref: float | None = Field(None, validation_alias=AliasChoices("a_ref", "A_ref"))
+    margin: float | None = None
+    scrub_quarantined: int | None = None
+
+
+class AlertItem(BaseModel):
+    id: UUID
+    status: AlertStatus
+    severity: Severity
+    closed_severity: Severity | None
+    trigger: Trigger
+    trigger_seq: int
+    calibration_hash: str | None
+    opened_at: datetime
+    updated_at: datetime
+    closed_at: datetime | None
+    session: SessionSummary
+
+
+class AlertPage(BaseModel):
+    items: list[AlertItem]
+    next_cursor: str | None
+    new_count: int
+    release: ReleaseRef | None
+
+
+class AlertHistoryEntry(BaseModel):
+    id: int
+    kind: Literal["opened", "severity", "status", "verdict", "note", "reopened"]
+    actor_email: str | None
+    data: dict[str, str | int | float | bool | None]
+    note: str | None
+    created_at: datetime
+
+
+class AlertDetail(AlertItem):
+    snapshot: AlertSnapshot
+    history: list[AlertHistoryEntry]
+
+
+class Strict(BaseModel):
+    model_config = ConfigDict(extra="forbid", strict=True)
+
+
+class StatusUpdate(Strict):
+    status: Literal["triaged", "closed"]
+
+
+class VerdictSet(Strict):
+    verdict: Verdict
+
+
+class NoteCreate(Strict):
+    note: Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=NOTE_MAX)]
+
+    @field_validator("note")
+    @classmethod
+    def no_nul(cls, value: str) -> str:
+        if "\x00" in value:
+            raise ValueError("NUL")
+        return value

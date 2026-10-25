@@ -1,0 +1,51 @@
+"""Types shared by the analyst read and triage routes (architecture.md section 5)."""
+
+from typing import Literal
+from uuid import UUID
+
+from pydantic import BaseModel
+
+Severity = Literal["info", "low", "medium", "high"]
+SEVERITIES: tuple[Severity, ...] = ("info", "low", "medium", "high")
+AlertStatus = Literal["new", "triaged", "closed"]
+Verdict = Literal["agent", "human", "mixed"]
+VerdictFilter = Literal["agent", "human", "mixed", "none"]
+ScoreVerdict = Literal["ai", "lean_ai", "human"]
+HostKind = Literal["sensor", "replay"]
+
+# The rank of a severity in SQL, for sorting and the minimum-severity filter.
+SEVERITY_RANK_SQL = "CASE {col} WHEN 'info' THEN 0 WHEN 'low' THEN 1 WHEN 'medium' THEN 2 ELSE 3 END"
+
+
+def severity_rank(column: str) -> str:
+    return SEVERITY_RANK_SQL.format(col=column)
+
+
+class ErrorBody(BaseModel):
+    """Every error answer: a code, never echoed input."""
+
+    error: str
+
+
+class HostRef(BaseModel):
+    id: UUID
+    name: str
+    kind: HostKind
+
+
+class SessionUser(BaseModel):
+    uid: int | None
+    name_hmac: str | None
+
+
+class Heuristic(BaseModel):
+    """A separate signal from capture metadata (TTY, parent process, harness names). It never enters the model and
+    never changes a score or a severity; the UI reports it as its own baseline."""
+
+    kind: Literal["heuristic"] = "heuristic"
+    flagged: bool
+    summary: str | None
+    no_tty: bool | None
+    anchor_comm: str | None
+    parent_comms: list[str]
+    harness_names: list[str]

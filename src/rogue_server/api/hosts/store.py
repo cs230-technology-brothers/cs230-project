@@ -12,7 +12,9 @@ import psycopg.errors
 from sqlalchemy import Connection, Engine, text
 from sqlalchemy.exc import IntegrityError
 
+from rogue_server.api.hosts.health import derive
 from rogue_server.api.ingest.auth import audit, revoke_host_tokens
+from rogue_server.api.ingest.store import active_release
 from rogue_server.settings import Settings
 from rogue_server.tokens import new_token
 
@@ -46,7 +48,11 @@ class Issued:
 HOST_SQL = (
     "SELECT h.id, h.name, h.kind, h.status, h.created_at, h.last_seen_at, h.sensor_version, h.scrubber_version,"
     " h.capture_stats, h.clock_skew_s, h.late_redactions, h.unresolved_causes, h.scrub_timeouts,"
-    " h.scrub_budget_refusals,"
+    " h.scrub_budget_refusals, now() AS db_now,"
+    " (SELECT count(*) FROM sessions s WHERE s.host_id = h.id) AS n_sessions,"
+    " (SELECT max(coalesce(s.last_event_at, s.started_at)) FROM sessions s WHERE s.host_id = h.id) AS last_session_at,"
+    " (SELECT count(*) FROM alerts a JOIN sessions s ON s.id = a.session_pk"
+    "   WHERE s.host_id = h.id AND a.status <> 'closed') AS open_alerts,"
     " ht.status AS ht_status, ht.expires_at AS ht_expires_at, et.status AS et_status, et.expires_at AS et_expires_at"
     " FROM hosts h"
     " LEFT JOIN LATERAL (SELECT CASE WHEN t.expires_at <= now() THEN 'expired' ELSE t.status END AS status,"
@@ -58,8 +64,8 @@ HOST_SQL = (
 )
 
 
-def _row_to_host(row: Any) -> dict[str, Any]:
-    return {
+def _row_to_host(row: Any, expected_scrubber: str) -> dict[str, Any]:
+    host = {
         "id": str(row.id),
         "name": row.name,
         "kind": row.kind,
@@ -76,25 +82,34 @@ def _row_to_host(row: Any) -> dict[str, Any]:
         "scrub_budget_refusals": row.scrub_budget_refusals,
         "host_token": {"status": row.ht_status or "none", "expires_at": row.ht_expires_at},
         "enrollment_token": {"status": row.et_status or "none", "expires_at": row.et_expires_at},
+        "n_sessions": row.n_sessions,
+        "last_session_at": row.last_session_at,
+        "open_alerts": row.open_alerts,
     }
+    host["health"] = derive(host, expected_scrubber=expected_scrubber, now=row.db_now)
+    return host
 
 
-def list_hosts(engine: Engine, after: str | None, limit: int) -> tuple[list[dict[str, Any]], str | None]:
+def list_hosts(
+    engine: Engine, settings: Settings, after: str | None, limit: int
+) -> tuple[list[dict[str, Any]], str | None]:
     with engine.connect() as conn:
+        expected = active_release(conn, settings).scrubber_version
         rows = conn.execute(
             text(f"{HOST_SQL} WHERE (CAST(:after AS text) IS NULL OR h.name > :after) ORDER BY h.name LIMIT :limit"),
             {"after": after, "limit": limit + 1},
         ).all()
-    items = [_row_to_host(r) for r in rows[:limit]]
+    items = [_row_to_host(r, expected) for r in rows[:limit]]
     return items, (items[-1]["name"] if len(rows) > limit else None)
 
 
-def get_host(engine: Engine, host_id: str) -> dict[str, Any]:
+def get_host(engine: Engine, settings: Settings, host_id: str) -> dict[str, Any]:
     with engine.connect() as conn:
+        expected = active_release(conn, settings).scrubber_version
         row = conn.execute(text(f"{HOST_SQL} WHERE h.id = :id"), {"id": host_id}).one_or_none()
     if row is None:
         raise HostNotFoundError
-    return _row_to_host(row)
+    return _row_to_host(row, expected)
 
 
 def _issue(conn: Connection, host_id: str, settings: Settings) -> Issued:

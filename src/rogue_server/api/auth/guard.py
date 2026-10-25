@@ -8,10 +8,11 @@ from fastapi import Request
 
 from rogue_server.api.auth import session
 from rogue_server.api.deps import ApiError, engine_of, forbidden, ip_of, settings_of, unauthenticated
-from rogue_server.api.ingest.auth import audit, count_hits
+from rogue_server.api.ingest.auth import audit, count_hits, hit_rate_limit
 
 ANALYST_ROLES = frozenset({"analyst", "admin"})
 ADMIN_ROLES = frozenset({"admin"})
+ANALYST_PER_MINUTE = 600
 
 
 def audit_denied(request: Request, principal: session.Principal | None, reason: str, **detail: str) -> None:
@@ -70,6 +71,7 @@ def check_unsafe(request: Request, principal: session.Principal) -> None:
 def _authorize(request: Request, roles: frozenset[str] | None) -> session.Principal:
     principal = _authenticate(request)
     if roles is not None:
+        hit_rate_limit(engine_of(request), f"analyst:{principal.user_id}", ANALYST_PER_MINUTE, window="minute")
         if principal.must_change_password:
             audit_denied(request, principal, "password_change_required")
             raise forbidden("password_change_required")

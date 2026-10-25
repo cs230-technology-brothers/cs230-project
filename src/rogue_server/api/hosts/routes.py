@@ -20,8 +20,13 @@ from rogue_server.api.hosts.schema import (
     Revoked,
     UpdateHost,
 )
+from rogue_server.api.shared import ErrorBody
 
-router = APIRouter(prefix="/api/v1/hosts", tags=["hosts"])
+router = APIRouter(
+    prefix="/api/v1/hosts",
+    tags=["hosts"],
+    responses={code: {"model": ErrorBody} for code in (401, 403, 404, 409, 429)},
+)
 Analyst = Annotated[session.Principal, Depends(guard.analyst)]
 Admin = Annotated[session.Principal, Depends(guard.admin)]
 MAX_PAGE = 200
@@ -42,14 +47,14 @@ def list_hosts(
     limit: Annotated[int, Query(ge=1, le=MAX_PAGE)] = 100,
     after: Annotated[str | None, Query(max_length=64)] = None,
 ) -> HostPage:
-    items, cursor = store.list_hosts(engine_of(request), after, limit)
+    items, cursor = store.list_hosts(engine_of(request), settings_of(request), after, limit)
     return HostPage(items=items, next_cursor=cursor)
 
 
 @router.get("/{host_id}", response_model=Host)
 def get_host(host_id: UUID, request: Request, _: Analyst) -> Host:
     try:
-        return Host(**store.get_host(engine_of(request), str(host_id)))
+        return Host(**store.get_host(engine_of(request), settings_of(request), str(host_id)))
     except store.HostNotFoundError:
         raise not_found() from None
 
@@ -88,7 +93,7 @@ def revoke_host(host_id: UUID, request: Request, principal: Admin) -> Revoked:
 def update_host(host_id: UUID, body: UpdateHost, request: Request, principal: Admin) -> Host:
     try:
         store.rename_host(engine_of(request), str(host_id), body.name, _actor(request, principal))
-        return Host(**store.get_host(engine_of(request), str(host_id)))
+        return Host(**store.get_host(engine_of(request), settings_of(request), str(host_id)))
     except store.HostNotFoundError:
         raise not_found() from None
     except store.NameTakenError:

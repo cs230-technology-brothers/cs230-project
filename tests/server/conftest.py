@@ -24,6 +24,7 @@ from rogue_server.scrubpool import ScrubPool
 from .auth_util import AuthApp
 from .cluster import Cluster, new_passwords
 from .ingest_util import Ingest
+from .read_util import Seed, World, build
 
 TEST_URL_ENV = "ROGUE_TEST_DATABASE_URL"
 
@@ -82,6 +83,24 @@ def auth(migrated: Cluster) -> Iterator[Ingest]:
 def authapp(auth: Ingest) -> Iterator[AuthApp]:
     yield AuthApp(auth)
     auth.q("DELETE FROM users WHERE email LIKE '%@lab.test'")  # the migrate tests count users
+
+
+@pytest.fixture
+def world(authapp: AuthApp) -> Iterator[World]:
+    """Sessions, scores and alerts under a freshly activated release; `active_release` is put back afterwards (the
+    worker tests share this database)."""
+    saved = authapp.q("SELECT id, tag, runtime, calibration_hash FROM active_release")
+    yield build(Seed(authapp))
+    authapp.q("DELETE FROM active_release")
+    for row in saved:
+        authapp.q(
+            "INSERT INTO active_release (id, tag, runtime, calibration_hash) VALUES (:i, :t, :r, :c)",
+            i=row.id,
+            t=row.tag,
+            r=row.runtime,
+            c=row.calibration_hash,
+        )
+    authapp.q("DELETE FROM worker_heartbeats WHERE worker_id LIKE 'read-test-%'")
 
 
 @pytest.fixture
