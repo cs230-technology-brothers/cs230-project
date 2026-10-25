@@ -1,0 +1,57 @@
+# ADR 0002: Sensor toolchain
+
+Status: Proposed (2026-10-25, endpoint-engineer). Related: 0003 (redaction), 0005 (tokens); ingest contract in `architecture.md` section 4.
+
+## Context
+
+The sensor runs on lab VMs (Vagrant/libvirt or multipass now, cloud VMs later) and, optionally, in a privileged container on such a VM. It must:
+
+- trace `execve` (all processes, all containers on the host) and bash `readline` returns (uretprobe);
+- redact on the host with the training scrubber `rogue_data/scrub.py` before anything touches disk or the network (ADR 0003);
+- sessionize (deterministic uuid5 `session_id`), spool and ship to `POST /api/v1/ingest/batches` (plus a 60 s empty-batch heartbeat), and share that code with the replay client.
+
+Constraints that decide it:
+
+- **The team writes Python.** Code that changes often (sessions, redaction, transport) must be Python and testable without root.
+- **The scrubber is Python `re`** with lookbehind, lookahead and backreferences (`(?<=://)`, `(?!<REDACTED)`, `\1`). Go `regexp` (RE2) and Rust `regex` support none of these ([RE2 syntax](https://github.com/google/re2/wiki/Syntax), [regex crate](https://docs.rs/regex/latest/regex/#syntax)). A Go/Rust port would be a second redaction path, which the project rules forbid.
+- **Kernels:** Ubuntu 24.04 (6.8) and Debian 12 (6.1) lab images ship BTF (`/sys/kernel/btf/vmlinux`), so CO-RE works without kernel headers ([BPF CO-RE](https://nakryiko.com/posts/bpf-portability-and-co-re/), [libbpf README](https://github.com/libbpf/libbpf#bpf-co-re-compile-once--run-everywhere)). `CAP_BPF`/`CAP_PERFMON` and the BPF ring buffer need ≥ 5.8 ([capabilities(7)](https://man7.org/linux/man-pages/man7/capabilities.7.html), [BPF ring buffer](https://nakryiko.com/posts/bpf-ringbuf/)).
+- **Prior art:** bcc's `bashreadline` is a uretprobe on `readline` that filters `comm == "bash"` ([libbpf-tools/bashreadline.bpf.c](https://github.com/iovisor/bcc/blob/master/libbpf-tools/bashreadline.bpf.c)). On Ubuntu `/bin/bash` exports `readline` itself (no `libreadline.so`), checked read-only with `nm -D`.
+
+## Decision
+
+A **hybrid, split by privilege**:
+
+1. **`rogue-capture`** (privileged, small, rarely changes; lives in `sensor/`):
+   - eBPF programs in C, compiled once with clang and loaded with libbpf CO-RE semantics through Go [`cilium/ebpf`](https://github.com/cilium/ebpf). [`bpf2go`](https://pkg.go.dev/github.com/cilium/ebpf/cmd/bpf2go) embeds the object in one static binary.
+   - Programs: `tp_btf/sched_process_exec`, `sched_process_exit`, and uretprobes on bash `readline` (the line) and `read_command` (the command boundary; both are exported by Ubuntu's bash 5.2, Debian 12 unverified). Events go out over a ring buffer.
+   - Identifies shells per mount namespace, never by `argv[0]` or `comm`, which `exec -a` and `prctl` change. Each exec record carries `mnt_ns`, the file's `dev` and `ino`, its resolved `path` in that namespace and the invoked name (`applet`, the basename of `bprm->filename`). The agent learns a shell when `path` is `bash`, `dash`, `sh` or `zsh` under `/bin`, `/usr/bin` or `/usr/local/bin`, caches the verdict per `(mnt_ns, dev, ino)`, and marks `is_shell`, so container shells are recognized and a renamed, linked or `exec -a` shell still is; a copy has a new inode. A busybox exec (resolved path `busybox`) is a shell only when `applet` is `sh`, `ash` or `bash`. Which hook yields these fields is open question 27 (`architecture.md`), which gates phase 5.
+   - Runs as `User=rogue-capture` with `CapabilityBoundingSet=CAP_BPF CAP_PERFMON` only. It does no parsing beyond fixed-size structs. It writes length-prefixed records to a local Unix socket and never opens a network socket (`IPAddressDeny=any`), writes files or logs command text.
+   - Target size: a few hundred lines of Go plus about 300 lines of BPF C.
+2. **`rogue-agent`** (unprivileged Python ≥ 3.13, stdlib only, in `src/rogue_sensor/`, `User=rogue`, empty capability set):
+   - reads the socket, which it creates (directory 0750, socket 0660, group `rogue-ipc` shared with `rogue-capture`), and accepts only a peer whose `SO_PEERCRED` uid is `rogue-capture`'s, so no other local process can inject lines; detects `sh -c`; joins continuation lines; sessionizes;
+   - redacts with `rogue_data.scrub.scrub`, spools to SQLite and ships over HTTPS with a Bearer host token (`rgh_…`, ADR 0005), reporting `capture_stats` in each batch.
+   - The **replay client** is the same package minus the socket reader.
+
+## Alternatives considered
+
+| Option | For | Against |
+|---|---|---|
+| **bcc / Python only** | One language; fastest spike | Compiles BPF with clang at runtime: needs kernel headers and LLVM (~100+ MB) on every host, slow start, fragile across kernels ([bcc INSTALL](https://github.com/iovisor/bcc/blob/master/INSTALL.md)). The redaction process would also hold `CAP_BPF`/`CAP_PERFMON` plus network access. Good for a one-day feasibility spike only. |
+| **Rust `aya`** (all Rust) | Single binary, no C | Needs nightly Rust and `bpf-linker` ([aya book](https://aya-rs.dev/book/start/development/)). Nobody on the team writes Rust. The scrubber can't be ported without `fancy-regex`/PCRE2, so it would be a second redaction path. |
+| **libbpf C + Go, all logic in Go** | One static binary | Same second-redaction-path problem (RE2). Sessionizing and transport would be in a language the team doesn't test with pytest. |
+| **Adopt Tetragon/Falco as capture** | Mature exec capture | Heavy, Kubernetes-oriented; readline-return capture and our session model would still be custom. Not evaluated in depth. |
+| **bpftrace** | One-liners | Fine for spikes on a lab VM; no structured output contract or packaging. |
+
+## Consequences
+
+- **Kernel floor:** ≥ 5.11 with `CONFIG_DEBUG_INFO_BTF=y`. 5.8 brings `CAP_BPF`/`CAP_PERFMON` and the ring buffer; 5.11 moves BPF memory to memcg accounting, so no `CAP_SYS_RESOURCE` is needed for memlock. Older kernels would need BTFHub ([aquasecurity/btfhub](https://github.com/aquasecurity/btfhub)); out of scope.
+- **Privilege split:** only `rogue-capture` holds `CAP_BPF` + `CAP_PERFMON`, and it has no network or token. `rogue-agent` holds the token and network but no capabilities. Unredacted text exists only in memory and on the 0660 Unix socket between the two (peer uid checked; `LimitCORE=0` keeps it out of core dumps). The full hardening list (`SystemCallFilter` allowing `bpf` and `perf_event_open` for capture, `IPAddressAllow` for the agent) is in `architecture.md` section 9.
+- **Containers and ptrace (decided 2026-10-25):** the sensor does not take `CAP_SYS_PTRACE` in v1 and keeps `CAP_BPF` + `CAP_PERFMON` only. Typed lines inside containers are therefore not captured (the readline uprobe attaches to the host bash inode only); containers on lab hosts get `sh -c` capture and `exec` context only. `zsh -c` is captured and scored like `sh -c`; interactive zsh and bash fed on a stdin pipe are not scored in v1.
+- **Token storage (decided 2026-10-25):** the host token is owned by `rogue`, mode 0600, in a 0700 directory (`/var/lib/rogue/`), so the agent can rewrite it on rotation. Accepted for the lab: the threat is other non-root users, and root can read anything anyway. systemd `LoadCredential=` with a root-run rotation is a later hardening option.
+- **Two languages, two artifacts:** a Go binary (cross-built for amd64/arm64 in CI) and a Python package. Build needs clang + Go in CI only; hosts need neither.
+- **Testing:**
+  - The Go side is tested with fixed-struct decode tests.
+  - The C side gets a verifier load test on a lab VM only (or optionally `vimto`/virtme-ng in CI with KVM).
+  - The Python side is fully unit-testable without root, with the same pytest as the rest of the repo.
+- **Record format:** the capture-to-agent format is internal and versioned (`capture_proto: 1`). It is not the ingest contract.
+- **Upgrades:** scrubber or session changes ship as a Python package upgrade; the privileged binary is untouched.

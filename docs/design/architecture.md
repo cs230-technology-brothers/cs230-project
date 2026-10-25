@@ -1,0 +1,709 @@
+# ROGUE prototype architecture
+
+ROGUE (**R**ecognizing **O**perators vs. **G**enerative agents on **U**nix **E**ndpoints) is the lab prototype around the authorship classifier: an eBPF sensor on lab hosts captures shell commands, redacts them on the host and ships them to a web application, which scores the sessions with a pinned model release and raises alerts on likely AI-agent activity. The codename and the packages are `rogue_*`.
+
+Status: proposal. Nothing in this document is built yet; paths below are the planned layout. Rationale for each major choice is in the decision records (ADRs), which this document links instead of repeating. Related: [PRODUCT.md](PRODUCT.md) (product context), [DESIGN.md](DESIGN.md) (design system), [docs/model.md](../model.md) (the model and its limits), [docs/usage.md](../usage.md) (serving API), [docs/releases.md](../releases.md) (pinned releases).
+
+| ADR | Decision |
+|---|---|
+| [0001](adr/0001-compose-first-cloud-portable.md) | Compose first, cloud-portable by construction |
+| [0002](adr/0002-sensor-toolchain.md) | Sensor toolchain: privileged Go and eBPF capture, unprivileged Python agent |
+| [0003](adr/0003-on-host-redaction-parity.md) | On-host redaction with train/serve parity |
+| [0004](adr/0004-datastore-and-jobs.md) | Postgres as system of record and job queue |
+| [0005](adr/0005-authentication.md) | Host tokens and analyst accounts |
+| [0006](adr/0006-model-serving.md) | Model serving, session aggregation, calibration |
+
+## 1. Summary, goals and non-goals
+
+**Goals**
+
+- Detect AI-agent activity on a Linux lab host from the command text alone, at the session level, and show an analyst why a session alerted and how sure the model is.
+- Score only text that matches the training text: interactive lines typed into a shell, and the command string an agent hands to `sh -c` / `bash -c` / `dash -c` / `zsh -c`, after known harness wrappers are unwrapped (section 5).
+- Keep capture-path metadata (TTY, process tree, harness names) out of the model. It may drive a separate heuristic signal in the UI.
+- Redact on the host before anything leaves it, with the training scrubber, so train and serve text match.
+- Run first as a docker compose stack on one host, and move to AWS or GCP without application changes.
+- Measure the prototype honestly (section 12): capture fidelity, session-level precision and recall, time to detection, false alerts per host-hour.
+
+**Non-goals**
+
+- Personal or production machines. The sensor runs on lab VMs and lab containers only.
+- Enforcement. ROGUE alerts; it does not block or kill anything.
+- Real-time scoring. The worker batches; seconds to minutes of latency is accepted.
+- Capture of non-bash interactive shells, direct `execve` without a shell and `python -c` (section 3 lists the gaps).
+- High availability, multi-tenancy, SSO (reserved in the schema, ADR 0005) and a webhook outbox in v1.
+- A claim that the model is validated against real lab humans. Calibration is provisional until labelled lab sessions exist (section 5).
+
+## 2. System overview
+
+```mermaid
+flowchart LR
+  subgraph lab[Lab VM, never personal or production]
+    K[eBPF programs] --> C[rogue-capture<br/>CAP_BPF + CAP_PERFMON<br/>no network, no disk]
+    C -->|unix socket 0660, SO_PEERCRED, raw text in memory| AG[rogue-agent<br/>no capabilities<br/>sessionize, redact, spool]
+    AG --> SP[(spool.db<br/>redacted only)]
+  end
+  AG -->|HTTPS, host token rgh_| PX
+  RP[replay client<br/>compose dev profile] -->|same ingest API| PX
+  AN[analyst browser] -->|HTTPS, session cookie| PX
+  subgraph stack[compose stack, or managed services in the cloud]
+    PX[proxy: Caddy / ALB]
+    WEB[web: static SPA]
+    API[api: FastAPI]
+    DB[(Postgres<br/>events, jobs, scores, alerts)]
+    WK[worker: scorer, alerts,<br/>retention, export]
+    MC[(model-cache)]
+  end
+  PX --> WEB
+  PX -->|/api/*| API
+  API <--> DB
+  WK <-->|claim jobs, write scores| DB
+  MC -->|read-only| WK
+  GH[GitHub release] -.->|models job, GH_TOKEN| MC
+```
+
+| Component | Where | Role |
+|---|---|---|
+| `rogue-capture` | lab VM, privileged | eBPF capture; ships raw records to the agent over a local socket |
+| `rogue-agent` | lab VM, unprivileged | joins lines, finds `sh -c`, groups sessions, redacts, spools, ships |
+| replay client | compose `dev` profile | the agent's code without the socket reader; replays recorded sessions |
+| `api` | compose, `rogue_server` | ingest and analyst API, auth, re-scrub, enqueue jobs |
+| `worker` | compose, `rogue_server` | scoring with the pinned release, session statistics, alerts, retention, export |
+| `db` | compose | Postgres: the only datastore and the job queue |
+| `models` | compose, one-shot | fetches the pinned release into the model volume |
+| `proxy` (`rogue-web` image, holds the static SPA) | compose | TLS, static SPA, `/api/*` routing |
+
+**Data flow.**
+
+1. The agent posts redacted batches. `api` authenticates the host token, enforces limits, validates, re-scrubs every string and, in one transaction, upserts sessions, inserts events (resolving `nested_in`, section 3), writes the `unscored` score rows of events that cannot be scored, and enqueues one `score_session` job per touched session.
+2. `worker` claims jobs, unwraps harness wrappers from `shell_c` events (rule table, section 5), splits each event with `split_commands`, builds model text with `clean(text, release.config)`, scores `typed_line` and `shell_c` units, recomputes session statistics and writes scores, session scores and alerts.
+3. The SPA polls the analyst API. `exec` events and capture context feed only the separate heuristic.
+
+**Trust boundaries**
+
+| Boundary | Crossing | Control |
+|---|---|---|
+| Host kernel to `rogue-capture` | BPF ring buffers | fixed-size structs, bounded parsing |
+| `rogue-capture` to `rogue-agent` | Unix socket (0660, group `rogue-ipc`) | privilege split; the agent accepts only the `rogue-capture` uid (`SO_PEERCRED`); raw text only in memory; capture never touches network |
+| Host to server | HTTPS, public network or lab LAN | TLS, per-host bearer token, host-side redaction, limits |
+| Server `api` / `worker` to Postgres | private network | `backend` network is `internal: true`; parameterized SQL only; separate DB roles (section 5) |
+| Worker to model | read-only volume | the worker verifies every extracted file against a per-file SHA256 manifest before loading anything and never unpickles (section 5); no egress |
+| Browser to server | HTTPS | server-side session cookie, CSRF, CSP, role checks |
+
+Captured text is attacker-controlled at every crossing: a user, or an agent, chooses what the command says.
+
+## 3. Endpoint sensor
+
+Toolchain and the split by privilege: [ADR 0002](adr/0002-sensor-toolchain.md). Redaction parity: [ADR 0003](adr/0003-on-host-redaction-parity.md). The sensor is never in the default compose stack.
+
+```mermaid
+flowchart LR
+  subgraph host[Lab VM]
+    P1[tp_btf sched_process_exec / exit] --> RB1[ring: context]
+    P2[uretprobe bash readline] --> RB2[ring: units]
+    P3[uretprobe bash read_command] --> RB2
+    RB1 --> CAP[rogue-capture, Go]
+    RB2 --> CAP
+    CAP -->|socket| AG[rogue-agent, Python]
+    AG --> SP[(spool.db, 0600)]
+  end
+  AG -->|POST /api/v1/ingest/batches| SRV[rogue_server]
+```
+
+### Capture
+
+| Captured unit | How | `kind` | Scored? |
+|---|---|---|---|
+| Interactive line typed into bash | uretprobe on `readline` (line as edited: tab completion applied, up-arrow recall included, `!!` not expanded); lines read by `read -e` or `select` discarded via the prompt check | `typed_line` | yes |
+| String passed to `sh -c` / `bash -c` / `dash -c` / `zsh -c` | argv parsed in the agent from the `execve` record, only if the exec'd binary is a shell (below); clustered options (`-lc`), `-c` anywhere among options, `-o`, `--rcfile`, `--` | `shell_c` | yes |
+| Any other successful `execve` | `sched_process_exec`; text is `shlex.join(argv)`, scrubbed as one string | `exec` | never; context and heuristic only |
+
+- **Command boundary.** A uretprobe on bash's exported `read_command` marks the end of a command. The agent joins the `readline` lines since the last boundary with `\n`, so continuations (`\`, `|`, `&&`), open quotes and heredocs become one `typed_line`, as `split_commands` joins them. A multi-line compound command (`for`, `if`, a function body) is also one `typed_line`, but `split_commands` splits it by line. The server therefore splits again before scoring (section 5), so serving text matches the training units.
+- **Shell identity.** Resolved per mount namespace, never by `argv[0]` or `comm`. For each exec, capture ships `mnt_ns` (the mount namespace inode number), the exec'd file's `dev` and `ino`, its resolved `path` in that namespace and the `applet` (basename of `bprm->filename` as invoked). The agent learns a shell when `path` is `bash`, `dash`, `sh` or `zsh` under `/bin`, `/usr/bin` or `/usr/local/bin`, and caches the verdict per `(mnt_ns, dev, ino)` (bounded LRU). A later exec of the same file under another name (symlink, hardlink, rename) is a shell too, a copy has a new inode, and `exec -a` and `prctl(PR_SET_NAME)` change neither. **Busybox** applets share one inode, so an exec whose resolved path is `busybox` is a shell only when `applet` is `sh`, `ash` or `bash`, and the cache key adds the applet; `busybox sh -c` (applet `busybox`) is not recognized. The agent sets `is_shell` on `exec` events and parses `-c` only for shells. `zsh -c` is a shell and is scored like `sh -c`; typed lines in an interactive zsh are not captured (gap table). ksh is not on the list. Residual risk: section 9; open question 27.
+- **Nested units.** Only a `shell_c` can be nested; a `typed_line` never is, so lines typed in a subshell (a human typed `bash`) are scored. `exec` and `shell_c` events carry `cause` = `{seq, session_id?}`: the event that caused their process (a typed line, a `shell_c`, or the `exec` of the parent). `session_id` defaults to the event's own session and differs when anchoring splits parent and child (section 4). A `shell_c` is nested, and not scored, only if its cause chain reaches a scored unit through shell execs (`is_shell`) only: `bash -c "bash -c 'ls'"`, or a typed `bash -c '…'`. A non-shell process in between breaks the chain, so when a human types `claude`, each `bash -c` that `claude` or its tools spawn is scored. An unknown cause (a dropped or rate-limited parent) never nests: the unit is scored and the miss is counted (section 4). `api` resolves this at ingest into `events.nested_in`.
+- **Containers.** `exec` and `sh -c` are captured in every PID namespace, and shell identity is per mount namespace, so a container's own `/bin/sh` is learnt on its first exec. Typed lines in `docker exec -it c bash` are a v1 gap: the readline uprobe attaches to the host bash inode only, and attaching to per-container bash binaries would need `CAP_SYS_PTRACE`, which the sensor does not take in v1 (section 14, question 3). Containers on lab hosts therefore get `sh -c` capture and `exec` context only.
+- **TTY is not a human signal.** Harnesses that drive an interactive bash on a pty (tmux `send-keys`, pexpect) give `typed_line` with `has_tty=true`. That is one more reason TTY never enters the model.
+- **Back-pressure.** Two ring buffers: `units` (readline, boundaries, shell execs) and `context` (other execs). Context execs are rate-limited per session and counted; scored units are never sampled. Drops are counted per CPU and shipped as `capture_stats`.
+
+**Gaps.** They are documented and counted, never silently scored.
+
+| Gap | Consequence | Visible as |
+|---|---|---|
+| zsh (ZLE), fish, interactive dash/ash/busybox | typed lines missing; their `-c` is still captured for dash and zsh | `exec` only; no unit |
+| bash with `--noediting`, or bash fed on a stdin pipe (decided: not scored in v1, context only; revisit later) | `read_command` fires with no readline line | `commands_without_text` counter |
+| Direct `execve` of argv lists, `python -c`, `bash script.sh`, `bash -s` | never scored | `exec` only |
+| A copied bash (new inode, non-canonical path), `busybox sh -c`, `LD_PRELOAD` readline shims | no probe attached, `-c` not recognized | heuristic: bash-like exec from an unexpected path |
+| `exec -a`, `prctl` comm rename, a symlink, hardlink or rename of a known shell | still captured: identity is `(mnt_ns, dev, ino)` (`lab-fidelity` checks it) | none |
+| Typed lines inside containers | not captured in v1 (no `CAP_SYS_PTRACE`); containers get `sh -c` capture only | none; documented |
+| Event flood to fill the spool | oldest unbatched events dropped | `dropped` counter |
+
+**Harness wrappers.** Some agents wrap each command in a shell snapshot or an `eval` and a `pwd` write. The training text never had that wrapper, and it is a giveaway the model could latch onto. The sensor ships the `shell_c` string as captured (redacted); the server unwraps known wrappers before scoring and scores the inner command, and the raw string stays context only (section 5, [ADR 0006](adr/0006-model-serving.md)).
+
+### Session model
+
+- **Anchor.** Each event belongs to an anchor process. With a TTY: the session leader of the shell's `sid` (ssh login, console, tmux pane). Without a TTY: the topmost ancestor with the same `loginuid` below a service boundary (pid 1, `systemd --user`, `sshd` session, `containerd-shim`, `cron`), which is typically the harness. The process tree only groups events; it never enters the text.
+- **Segments.** A session closes on anchor exit (`end_reason=exit`), after 30 minutes without a scored unit (`idle`) or at 24 hours or 10,000 events (`rotate`). The next event opens a new segment whose `parent_session_id` points to the previous one.
+- **`session_id`** = `uuid5(host_id, f"{boot_id}:{anchor_tgid}:{anchor_start_ns}:{segment}")`. It is deterministic, so an agent restart rebuilds the same ids from `/proc` and the spool, and idempotency on `(host_id, session_id, seq)` survives crashes. `seq` is per session, monotonic, persisted in the spool. Process identity everywhere is (tgid, start time), which survives pid reuse.
+
+### Transport
+
+- **Spool.** SQLite (WAL) at `/var/lib/rogue/spool.db`, directory 0700 and file 0600, holding redacted text only. Capped at 128 MiB or 500k events: when full, the oldest unbatched events are deleted and counted in `dropped`. Unsent data older than 7 days is dropped and counted. A batch the server rejects with 400, 413, 415 or 422 moves to a `quarantine` table (redacted text only) capped at 20 batches or 8 MiB and deleted after 7 days; its counters stay.
+- **Batching.** Flush at 500 events, 256 KiB or 5 s. A formed batch is stored with its `batch_id` and bytes, so a retry is byte-identical. It is deleted on 200 or 202. One batch is in flight per host, to keep order.
+- **Retry.** Exponential backoff with full jitter, 1 s base, 300 s cap; `Retry-After` wins when present.
+- **Heartbeat.** An empty `sessions: []` batch every 60 s.
+- **TLS.** Python `ssl` with `cafile=/etc/rogue/ca.pem`, TLS 1.2 or newer, hostname verification on, no HTTP fallback, no proxy. Locally the CA is Caddy's internal root, exported by `just lab-ca`; the server certificate's SAN must cover the name or address the lab VMs use. In the cloud the system trust store applies, with an optional SPKI pin.
+- **Clock.** Events use `bpf_ktime_get_boot_ns()`, mapped to wall time with an offset re-sampled every 60 s. The server stores `received_at` and flags a host whose `|received_at − sent_at|` exceeds 120 s. Lab VMs run chrony.
+
+### Packaging
+
+- Repo: `sensor/` (BPF C and Go, amd64 and arm64 static binary), `src/rogue_sensor/` (agent, replay client, selftest). The agent imports `rogue_data.scrub` only (no pandas, no torch).
+- systemd: `rogue-agent.service` (`User=rogue`) creates `/run/rogue/capture.sock`; `rogue-capture.service` (`User=rogue-capture`) requires it. Both users are in group `rogue-ipc`; the runtime directory is 0750 and the socket 0660 in that group, so `rogue-capture` connects without `CAP_DAC_OVERRIDE`. The agent checks the peer's `SO_PEERCRED` uid and drops any connection that is not `rogue-capture`, so no other local process can inject `typed_line`s. Both units are hardened (section 9).
+- Token storage: the host token and the cached `/ingest/config` live in `/var/lib/rogue/` (the agent's state directory, with the spool): directory 0700, files 0600, owned by `rogue`, so the agent can rewrite them on rotation. Accepted for the lab: the threat is other non-root users, and root can read anything anyway. systemd `LoadCredential=` with a root-run rotation is a later hardening option (section 14, question 4).
+- An optional container image for lab VMs runs with `--pid=host`, `--cap-add BPF --cap-add PERFMON` and a custom seccomp profile.
+- Lab provisioning (`deploy/lab/`, Vagrant for libvirt or cloud-init for multipass): Ubuntu 24.04 and Debian 12 VMs, chrony and no swap, copy `ca.pem`, install `/opt/rogue` (uv venv, `--no-deps` wheel) and the binary, create users, `rogue-agent enroll` (token on stdin), `rogue-agent selftest`, enable units. Kernel floor 5.11 with BTF.
+- `just` recipes: `sensor-build`, `lab-up`, `lab-enroll`, `lab-fidelity`, `replay`.
+
+## 4. Ingest contract (v1)
+
+One contract for the sensor, the replay client and the server. Breaking changes go to `/api/v1` successors (`/api/v2`).
+
+### Routes
+
+| Route | Auth | Purpose |
+|---|---|---|
+| `POST /api/v1/ingest/enroll` | enrollment token `rge_…` (Bearer) | exchange for a host token; body `{sensor_version}`; returns `{host_id, host_token, expires_at, rotate_after}`; the only recovery from a `401` |
+| `POST /api/v1/ingest/batches` | host token `rgh_…` | the batch below |
+| `POST /api/v1/ingest/token/rotate` | host token | body `{rotation_id}`; returns a new token; the old one stays valid for a grace period. A retry with the same `rotation_id` is allowed (crash recovery); any other rotation from it, or any use of it after its successor was used, counts as theft (ADR 0005) |
+| `GET /api/v1/ingest/config` | host token | `{limits, scrubber_version, name_hmac_key, server_time}`; the sensor reads it at start and after each rotation, and caches it 0600 beside the token |
+
+Ingest routes ignore cookies; analyst routes reject bearer tokens (section 7).
+
+### Request
+
+Gzip bodies carry `Content-Encoding: gzip`. Timestamps are RFC 3339 UTC with microseconds. `text` is UTF-8 with invalid bytes replaced by U+FFFD (a literal typed `\x41` stays distinct) and NULs dropped on the host. Order comes from `seq`, never `ts`. The scrubber version below is illustrative.
+
+```json
+{
+  "host_id": "5b7d3a0e-6f0c-4a49-9d57-0a1f2c8e9b11",
+  "sensor_version": "0.1.0",
+  "scrubber_version": "scrub-3f9a1c0d2b47",
+  "batch_id": "0d6c1f52-7a0e-4c0b-8d5e-3f2a9b7c1e44",
+  "sent_at": "2026-10-25T16:02:11.402133Z",
+  "capture_stats": {"lost": 0, "dropped": 0, "truncated": 1, "commands_without_text": 2},
+  "sessions": [
+    {
+      "session_id": "c2f3a8de-1b6a-5e0f-9a4d-7c58e1d0b2a6",
+      "started_at": "2026-10-25T15:58:03.120044Z",
+      "ended_at": null,
+      "end_reason": null,
+      "parent_session_id": null,
+      "user": {"uid": 1000, "name_hmac": "9c1f0a3be27d44e1"},
+      "context": {"has_tty": true, "anchor_comm": "sshd", "container": null},
+      "events": [
+        {"seq": 0, "ts": "2026-10-25T15:58:09.514002Z", "kind": "typed_line",
+         "text": "cd /srv/app && git pull", "redactions": {}, "truncated": false,
+         "context": {"pid": 4121, "ppid": 4102, "comm": "bash", "parent_comm": "sshd", "has_tty": true}},
+        {"seq": 1, "ts": "2026-10-25T15:58:09.530871Z", "kind": "exec",
+         "text": "git pull", "redactions": {}, "truncated": false, "cause": {"seq": 0}, "is_shell": false,
+         "context": {"pid": 4133, "ppid": 4121, "comm": "git", "parent_comm": "bash", "has_tty": true}},
+        {"seq": 2, "ts": "2026-10-25T15:58:41.007316Z", "kind": "typed_line",
+         "text": "export AWS_ACCESS_KEY_ID=<REDACTED:aws_key>", "redactions": {"aws_key": 1}, "truncated": false,
+         "context": {"pid": 4121, "ppid": 4102, "comm": "bash", "parent_comm": "sshd", "has_tty": true}}
+      ]
+    }
+  ]
+}
+```
+
+| Object | Fields |
+|---|---|
+| Batch | `host_id`, `sensor_version`, `scrubber_version`, `batch_id` (uuid), `sent_at`, `capture_stats`, `sessions` |
+| `capture_stats` | cumulative counters: `lost` (ring-buffer reserve failures), `dropped` (spool drops plus rate-limited context execs), `truncated`, `commands_without_text` |
+| Session | `session_id` (uuid5, section 3), `started_at`, `ended_at?`, `end_reason?` (`exit` \| `idle` \| `rotate`), `parent_session_id?`, `user: {uid, name_hmac}`, `context: {has_tty, anchor_comm, container?}`, `events` |
+| Event | `seq`, `ts`, `kind` (`typed_line` \| `shell_c` \| `exec`), `text` (redacted), `redactions` (`{kind: count}`), `truncated`, `cause?` (`{seq, session_id?}`; `exec` and `shell_c` only, `session_id` defaults to the event's own session), `is_shell?` (`exec` only: shell by the mount-namespace rule of section 3), `context: {pid, ppid, comm, parent_comm, has_tty}` |
+
+- **Heartbeat.** `sessions: []` with current `capture_stats`; the server updates `last_seen_at` and the host's stats.
+- **`name_hmac`** = first 16 hex chars of HMAC-SHA256(per-deployment key from `/ingest/config`, user name). One key per deployment, so the same user correlates across hosts, and a plain hash of a username would fall to a dictionary. The key is not secret from enrolled hosts (the server hands it to each one and hosts cache it), so `name_hmac` is pseudonymity against readers of the server database only. One compromised lab VM can dictionary-reverse every user, and command text (`/home/alice`) still names users.
+- **`cwd` is not shipped in v1** (it needs a dentry walk in BPF and carries usernames). If added, it is scrubbed like text.
+- **`context` is context only.** It never enters model input. The server stores it in `session_context` and `event_context` (with `cause` and `is_shell`), which the worker's database role cannot read (section 5, ADR 0006).
+
+### Limits
+
+Also returned by `GET /ingest/config`. The host stays below them; the server enforces them while reading the body.
+
+| Limit | Value |
+|---|---|
+| Body, gzip-compressed | ≤ 1 MiB |
+| Body, decompressed | ≤ 4 MiB |
+| Sessions per batch | ≤ 100 |
+| Events per batch | ≤ 1000 |
+| `text` per event | ≤ 16 KiB (UTF-8), cut at whitespace on the host before scrubbing, then `truncated: true` |
+| Strings in `context` | ≤ 256 B |
+
+**Body handling** in `api`, before any parsing (Caddy also sets `request_body max_size` to the compressed limit, and the ALB has no configurable limit):
+
+- The body is read as a stream and capped at 1 MiB; above that, `413`.
+- `Content-Encoding` must be `gzip` or absent; anything else is `415`. Gzip is inflated with `zlib.decompressobj(wbits=31)` and `max_length`; above 4 MiB inflated, abort with `413`.
+- JSON nesting depth ≤ 8 and total keys ≤ 40,000 (starting values), checked by an iterative walk before Pydantic.
+- `redactions` keys must be scrubber kinds (the list in `rogue_data.scrub`), and counts integers from 1 to 4096.
+- A string containing NUL is `422`: Postgres `text` rejects NUL, which would be a `500`.
+
+### Server behavior
+
+- **Idempotent** on `batch_id` (a replay returns the original response) and on `(host_id, session_id, seq)` (first write wins; repeats count as `duplicates`). `seq` starts at 0, strictly increases per session, is shared by all kinds, and may have gaps.
+- **Host `kind`** (`sensor` or `replay`) is set server-side when the host is created and is never read from the payload.
+- **Scrubber version mismatch**: events are stored with `status = unscored`, and `api` writes their `unscored` score rows (`scrubber_mismatch`, for the active tag and runtime) at ingest, so the worker never needs batch data and never scores them. The host shows a health warning, and `/ingest/config` tells the sensor which version scores. Automatic re-scoring after a release change is not in v1. See [ADR 0003](adr/0003-on-host-redaction-parity.md).
+- **Re-scrub.** The server re-runs the scrubber over every string, in a process pool with a hard kill (Python `re` cannot be interrupted in a thread; starting budgets 250 ms per event and 5 s per batch). One host may occupy at most 2 pool workers at a time; its other batches wait, and one that waits over 5 s gets `503` with `Retry-After`, so a single host cannot saturate the pool. A hit quarantines the event: only the server-scrubbed text is stored, it is neither scored nor exported, and it counts as `late_redaction` on the host. A timeout also quarantines it, with the text `<REDACTED:scrub_timeout>` and `reason=scrub_timeout`. That placeholder never occurs in training data, so the event is marked unscored and never reaches the model. The original text is never stored or logged.
+- **`cause` validation.** A same-session `cause.seq` must be smaller than the event's `seq`, else `422`, so chains cannot cycle. That is the only cause error. A cause that names no stored event (a dropped or rate-limited parent exec, a spool drop, a session whose batch has not arrived) is not an error: the event is stored with `nested_in = null`, scored, and counted in `hosts.unresolved_causes` and in the response's `unresolved_causes`, so an agent cannot suppress units by flooding execs. A cross-session cause (another session of the same host) resolves only against events already stored or inserted earlier in the transaction, so it cannot cycle either, and a parent that arrives later does not re-resolve its child. A `typed_line` with a `cause` is a schema violation (`422`).
+- **`nested_in`.** For each `shell_c`, `api` walks `cause` (at most 32 hops): a `typed_line` or `shell_c` reached through `exec` events that all have `is_shell` makes the event nested (`nested_in` = that unit's `events.id`); a non-shell `exec`, an unknown cause or the hop cap ends the walk with `nested_in = null`. `typed_line` and `exec` events always have `nested_in = null`. The payload never sets `nested_in`.
+- **Scored units**: `typed_line` and `shell_c` events with `nested_in` null. Everything else is stored and never scored.
+
+### Responses
+
+Error bodies carry a code, never echoed input.
+
+| Status | Meaning | Sensor action |
+|---|---|---|
+| `202` | new batch stored, scoring queued | delete batch |
+| `200` | replay of a known `batch_id`, or a heartbeat; original result | delete batch |
+| `400`, `413`, `415`, `422` | malformed, too large, unsupported encoding, schema violation | not retried: quarantine the batch locally (count it, keep for inspection, expires) |
+| `401` | unknown, expired or revoked token | stop shipping, keep spooling; only re-enrollment (a new `rge_` token from an admin) recovers, because a dead token cannot rotate |
+| `403` | token valid but `host_id` differs from the body's | as `401`; the server audits it |
+| `429`, `503` | rate limit or overload | retry the same batch after `Retry-After` |
+| other `5xx` | server error | retry with backoff, same `batch_id` |
+
+Success body: `{batch_id, accepted, duplicates, quarantined: [{session_id, seq, kinds}], unscored: {reason: count}, unresolved_causes, server_time}`.
+
+## 5. Server
+
+Package `src/rogue_server/` (FastAPI, SQLAlchemy 2, psycopg 3, Alembic). One image runs every Python role; the role is the command ([ADR 0001](adr/0001-compose-first-cloud-portable.md)).
+
+### API surface
+
+Under `/api/v1`, JSON, cursor pagination. FastAPI generates OpenAPI; `just api-schema` writes `web/openapi.json` (committed; CI fails on drift). OpenAPI and docs UI are served only to admins outside development.
+
+| Group | Routes | Auth |
+|---|---|---|
+| Ingest | the four routes in section 4 | host or enrollment token |
+| Session | `POST /auth/login`, `POST /auth/logout`, `GET /auth/session`, `POST /auth/password` | cookie (login: none) |
+| Read | `GET /hosts`, `/hosts/{id}`; `GET /sessions`, `/sessions/{id}`, `/sessions/{id}/events?after_seq=&kind=`; `GET /alerts`, `/alerts/{id}`; `GET /model`, `/model/releases` | analyst |
+| Triage | `PATCH /alerts/{id}` (status), `POST /alerts/{id}/verdict`, `POST /alerts/{id}/notes` | analyst + CSRF |
+| Admin | `POST /hosts` (returns an enrollment token once), `PATCH /hosts/{id}`, `POST /hosts/{id}/enrollment-tokens`, `POST /hosts/{id}/revoke`; `/users`; `/exports`; `GET /audit`; `GET /system/status` | admin + CSRF |
+| Ops | `GET /healthz`, `GET /readyz` (no data) | none; metrics are on internal ports only |
+
+`GET /sessions/{id}/events` returns text, capture kind, score, per-score verdict, and the trace point. `GET /model` returns the active release, its thresholds, calibration and unwrap-table version, queue depth and worker heartbeat.
+
+### Data model
+
+Postgres 17 (15 or newer in the cloud), `timestamptz` UTC, no extensions ([ADR 0004](adr/0004-datastore-and-jobs.md)).
+
+| Table | Key columns | Notes |
+|---|---|---|
+| `hosts` | `id`, `name`, `kind` (sensor, replay), `status` (pending, active, disabled), `last_seen_at`, `last_ip`, `sensor_version`, `scrubber_version`, `capture_stats` (latest), `clock_skew_s`, `late_redactions`, `unresolved_causes` | unique `name`; health is derived (section 11) |
+| `enrollment_tokens`, `host_tokens` | `id`, `host_id`, `secret_sha256`, `status`, `expires_at`, `used_at` / `last_used_at` | hashes only; one `active` host token per host |
+| `ingest_batches` | `batch_id` PK, `host_id`, `received_at`, `scrubber_version`, counts | idempotency and rate limits |
+| `sessions` | `id`, `host_id`, `session_id`, `parent_session_id`, `root_session_id`, `started_at`, `ended_at`, `end_reason`, `last_event_at`, `uid`, `name_hmac`, `n_events`, `verdict` (agent, human, mixed), `purged_at` | unique `(host_id, session_id)`; `root_session_id` = root of the `parent_session_id` chain |
+| `session_context` | `session_pk` PK, `context` jsonb (`has_tty`, `anchor_comm`, `container`) | never readable by the worker role |
+| `events` | `id`, `session_pk`, `seq`, `ts`, `kind`, `text`, `redactions` jsonb, `truncated`, `nested_in`, `status` (ok, quarantined, unscored), `batch_id` | unique `(session_pk, seq)`; unique `(id, kind)`; `nested_in` (an `events.id`) is set by `api` and only gates scoring |
+| `event_context` | `event_id` PK, `context` jsonb, `cause_session_id`, `cause_seq`, `is_shell` | never readable by the worker role |
+| `scores` | `event_id`, `part`, `kind`, `model_tag`, `runtime`, `status` (scored, masked, skipped, unscored, failed), `reason`, `unwrap_version`, `unwrap_rule`, `logodds`, `scored_at` | unique `(event_id, part, model_tag, runtime)`; `CHECK kind IN (typed_line, shell_c)`; `part` indexes the `split_commands` pieces of an event; `api` writes only the `unscored` rows (at ingest), the worker the rest |
+| `window_scores`, `session_scores` | per session, `model_tag` and `runtime`: windows; `rolling`, `rolling_max`, `cusum`, `cusum_max`, `mean_logodds`, `trigger_seq`. `session_scores` also carries `calibration_hash` | `session_scores` unique `(session_pk, model_tag, runtime, calibration_hash)` |
+| `model_releases`, `calibrations`, `active_release` | `model_releases`: `tag` PK, `sha256`, `scrubber_version`, `unwrap_version`, `thresholds` (immutable). `calibrations`: `calibration_hash` PK, `tag`, `calibration` jsonb (immutable). `active_release`: one row, `tag`, `runtime` (`cpu-fp32` or `cuda-bf16`), `calibration_hash`, `activated_at` | only `active_release` is updated, and each change is audited |
+| `alerts`, `alert_events` | `alerts`: `session_pk` (unique), `calibration_hash`, `status`, `severity`, `trigger`, `trigger_seq`, `snapshot`. `alert_events`: history rows incl. notes (≤ 500 chars) | |
+| `users`, `auth_sessions`, `rate_limits`, `audit_log` | see ADR 0005; `audit_log` is append-only (below) | |
+| `jobs`, `exports`, `worker_heartbeats` | `jobs` unique `(kind, key)`; `exports` has `delete_after`; see ADR 0004 | |
+
+`events.text` is the redacted original. The model text is derived at scoring time and never stored. The heuristic (no TTY, parent process, harness names) is computed in `api` at read time from the context tables and `exec` events; the worker never sees them.
+
+### Database roles
+
+One role per process. A single shared role would let the table owner drop the audit trigger and would give the scorer access to context. The `migrate` bootstrap step creates the roles (below) with distinct generated passwords, and none is a superuser.
+
+| Role | Process | Privileges |
+|---|---|---|
+| `rogue_owner` | `migrate` only | owns the schema; DDL; issues the grants. Its URL is in no other container's environment |
+| `rogue_api` | `api` | DML on the application tables, including `event_context`, `session_context` and `ingest_batches`; it writes only `unscored` rows into `scores`; no DDL; `audit_log`: `INSERT` and `SELECT` only |
+| `rogue_worker` | `worker` | `SELECT` on `events` limited to the columns `id, session_pk, seq, ts, kind, text, status, nested_in` (not `batch_id`), and on `sessions` and `hosts`; DML on `jobs`, `scores`, `window_scores`, `session_scores`, `alerts`, `alert_events`, `exports`, `worker_heartbeats`, `model_releases`, `calibrations`, `active_release`; `INSERT` on `audit_log`; **no privilege on `event_context`, `session_context`, `ingest_batches`, `users`, `host_tokens`, `auth_sessions`**, so it never sees context or batch data |
+
+- **Bootstrap (`migrate`).** `migrate` runs first and connects with `ROGUE_DB_ADMIN_URL`, which no other service receives: the Postgres superuser in compose, the RDS or Cloud SQL admin user in the cloud. Step 1 creates or updates `rogue_owner`, `rogue_api` and `rogue_worker` idempotently (`CREATE ROLE`, or `ALTER ROLE … PASSWORD` if it exists) with the passwords from `ROGUE_DB_OWNER_PASSWORD`, `ROGUE_DB_API_PASSWORD` and `ROGUE_DB_WORKER_PASSWORD`, so a rotated password applies on the next run, and lets the owner create objects in the database. Step 2 reconnects as `rogue_owner` (`DATABASE_URL`) and runs the Alembic migrations under the advisory lock. Step 3 applies the grants above. The same path runs in compose and in the cloud; no `docker-entrypoint-initdb.d` script is involved.
+
+- This enforces in the database that context never reaches the model (ADR 0006).
+- Retention and the audit purge run as `SECURITY DEFINER` functions owned by `rogue_owner` (`purge_expired_events`, `purge_audit`, `purge_auth_housekeeping`), with a pinned `search_path` and `EXECUTE` granted to `rogue_worker` only. The `audit_log` trigger rejects `UPDATE`, `DELETE` and `TRUNCATE` except while `purge_audit` has set a transaction-local flag. The runtime roles lack those privileges anyway, so dropping the trigger needs the owner's credentials, which only `migrate` has.
+- A DB test connects as each role and asserts the grant matrix (the worker gets `permission denied` on `event_context` and `ingest_batches`; `rogue_api` cannot `DELETE` from `audit_log`, run DDL or write a `scores` row other than `unscored`).
+
+### Job queue
+
+A `jobs` table with `FOR UPDATE SKIP LOCKED` claims, one coalesced row per session, enqueued in the same transaction as the events. No Redis, no `LISTEN/NOTIFY`. A claim increments `attempts` (so a job that kills its worker stops after 5 tries), and finishing is fenced by `locked_by` and the lease, so a slow worker cannot overwrite the reclaimer. Enqueueing a session whose job is `failed` resets `attempts` to 0 and writes an `audit_log` entry, so new events are scored again. Details: [ADR 0004](adr/0004-datastore-and-jobs.md).
+
+### Scoring and session aggregation
+
+Full rationale and calibration procedure: [ADR 0006](adr/0006-model-serving.md).
+
+- **Model and thresholds.** Only the worker loads the model, through `ensure_run()` on a pinned release after verifying it (next subsection), and records the release tag, runtime and thresholds on every score. The release `authorship-20261024-131347` has per-command thresholds alert ≥ 0.9964 and balanced ≥ 0.0454 ([model.md](../model.md#thresholds)).
+- **Unwrapping agent wrappers.** Some harnesses wrap each command before it reaches `sh -c`, for example `eval '<cmd>' < /dev/null && pwd -P >| /tmp/…-cwd`. The training text never had the wrapper, so the worker unwraps `shell_c` events (never `typed_line`) with a small rule table before `split_commands`, and scores the inner command.
+  - **Rules.** Each rule is a regular expression anchored on the whole string, with fixed text or a safe character class for the wrapper parts and one group for the inner command, plus how to decode it (a single-quoted shell string, `'\''` included). The first match wins, so an agent cannot hide a command outside the extracted part. A rule that matches but yields no inner command (unterminated quote, empty) gives a `skipped` row (`unwrap_failed`); wrapped text is never scored. A string no rule matches is scored as is, so a new wrapper is a shortcut until a rule is added; ml-engineer reviews captured `shell_c` text for new shapes.
+  - **Context only.** The raw string stays in `events.text` and is shown to analysts; it never reaches the model, and neither does the rule id.
+  - **Versioning.** The table is a reviewed file `src/rogue_server/unwrap/<tag>.json`, like the calibration file. `unwrap_version` = `"unwrap-" + sha256(canonical JSON)[:12]`, stored in `model_releases`, and every score records it with the matching rule id (`unwrap_rule`, null when none matched). The table ships with the model release: a change is a release change (a new tag, then `rescore`, ADR 0006), so scores under one tag never mix tables. The worker exits with 78 when the tag has no table (an empty rule list is valid) or its version differs from the `model_releases` row.
+- **Scoring rule.** "Score every piece of every scored-kind event that lacks a score for the active model tag and runtime." Late events, re-scoring and a release change share this path. Scored-kind events are `typed_line` and `shell_c` with `nested_in` null and `status = ok`; a nested unit gets a `skipped` row with reason `nested_unit` (only a `shell_c` can be nested, through an unbroken chain of shell execs, section 3). The worker unwraps `shell_c` events (next bullet), splits each event with `split_commands` and scores each piece, so a multi-line compound command is scored per line as in training. `masked` (`clean` returned `None`) and `unscored` rows (written by `api`) do not count.
+- **Session statistic**, from stored log-odds clipped to ±10, in `(seq, part)` order on each pass: rolling mean `R_n` over the last k = 10 kept commands, and CUSUM `S_n = max(0, S_{n-1} + ℓ_n − κ)`. No alert before `n_min = 5` kept commands.
+- **Alert rule.** `R_n ≥ T_R` or `S_n ≥ h`, with `T_R`, `h` and `κ` calibrated offline so that at most 1% of held-out human sessions alert (α = 0.01). Windows are shown but do not drive alerts in v1.
+- **Calibration status.** Human sessions in training come from cyber-exercise sources. The session false-alarm rate is reported on a separate held-out split with a one-sided 95% Clopper–Pearson upper bound ($k$ false alarms in $n$ human sessions). The profile is `provisional` until that upper bound is ≤ 2% (the target rate stays 1%); the calibration file stores $k$, $n$ and the bound, and the UI shows `provisional` and the bound next to every threshold. Without a calibration file the worker scores but opens no alerts.
+- **Recalibration** adds a `calibrations` row and a `restat` job that recomputes `session_scores` from stored scores. It never re-runs the model, because scores are keyed on the model tag and runtime only.
+
+### Model integrity
+
+Today `ensure_run()` returns any complete run dir without checking its SHA256 (it checks only when it pulls a release), and `Predictor` runs `joblib.load` on `tfidf_*.joblib`, which can execute code. Required changes in `rogue_authorship` (owner: ml-engineer), before phase 3:
+
+1. `release.ensure_run()` gains a verification step. `pull` verifies the tarball SHA256, then writes `MANIFEST.sha256` (a SHA256 per extracted file) from that verified tarball. `ensure_run()` checks every extracted file against the manifest, rejects missing, extra, symlinked or non-regular files, and raises on a mismatch or a missing manifest. Re-hashing the tarball alone is not enough: the worker loads the extracted files. The manifest lives in the volume that only `models` writes (the worker mounts it read-only); an attacker who can write that volume is out of scope.
+2. `Predictor(run_dir, device=None, tfidf=False)`: with `tfidf=False` the joblib files are never loaded. Serving never unpickles; the worker always passes it.
+3. `RELEASES[tag]` becomes `{sha256, scrubber_version}`, so the scrubber version sits beside the pin and the pinned bundle stays unchanged.
+
+The worker verifies at startup, and again on a release change, before loading anything, and exits with code 78 on failure. A bind-mounted or local `ROGUE_MODELS_SOURCE` is refused in production (section 8). The weight format is also checked for pickle-free loading (open question 21).
+
+### Alerts
+
+| Aspect | Rule |
+|---|---|
+| Dedup | one alert per session; more events update the snapshot and severity while `new` or `triaged` |
+| Lifecycle | `new` → `triaged` → `closed`; any state may close; a closed alert reopens to `new` only if severity later exceeds its level at closing |
+| Severity | model evidence only: margin = (R_max − T_R) / (A_ref − T_R), where `A_ref` is the median `M_R` of the dev AI reference sessions, stored in the calibration file (a calibration with `A_ref` ≤ `T_R` is rejected); info below 0.25 or CUSUM-only, low 0.25–0.5, medium 0.5–1, high 1 or more; never decreases while open |
+| Verdict | "Mark agent", "Mark human" or "Mark mixed" (human then agent, or the reverse) sets `sessions.verdict` (also the export label), independent of status; a false positive is closed with verdict human |
+| Notification | in-app: queue sorted by severity then age, page-title count, `role="status"` announcements. Webhooks are later work |
+
+Host-health conditions (sensor silent, capture loss, scrubber mismatch, late redactions, clock skew) are warnings on the Hosts view, not alerts. Whether any should raise an alert is an open question.
+
+## 6. Web app
+
+- **Stack.** React, Vite and TypeScript in strict mode, in `web/` with its own `package.json`. TanStack Query for data (10 s polling on the alert queue; SSE later). `openapi-typescript` and `openapi-fetch` generate the typed client in `web/src/api/` from `web/openapi.json`. `just web-lint`, `web-test` and `web-e2e` wrap the npm scripts; once `web/` exists, `just lint` and `just test` cover it.
+- **Views.** Alerts (queue, detail with session timeline and trace), Sessions, Hosts (health, enrollment), Model (active release, thresholds, calibration status, queue depth). Users, exports and audit are admin pages.
+- **Design.** The UI follows [DESIGN.md](DESIGN.md) (product context: [PRODUCT.md](PRODUCT.md)): tokens as CSS custom properties, self-hosted fonts, dark first with a switchable light theme, shape plus label plus color for every score, and the "Heuristic, not model" chip in its own column. Token or component changes land in DESIGN.md in the same PR.
+- **Thresholds come from the server.** The 0.80 alert and 0.50 balanced values in the design sample are placeholder data. The UI shows the thresholds of the active release from `GET /model` (for `authorship-20261024-131347`: 0.9964 and 0.0454 per command) with every score, plus the release tag, the `provisional` flag and the 95% upper bound on the session false-alarm rate (section 5).
+- **Untrusted text.** Command text, hostnames, usernames and heuristic values render as React text nodes in the mono font. Redaction tokens are styled by splitting on the placeholder pattern. `dangerouslySetInnerHTML` and `innerHTML` are banned by lint.
+- **Heuristic.** Computed in `api` at read time from the context tables and `exec` events (no TTY, parent process, harness names), shown separately; it never changes a score or severity.
+- **CSP.** The inline theme script is allowed by hash (section 9). A unit test fails if the script and the Caddy CSP file diverge.
+
+## 7. Authentication and authorization
+
+Rationale and alternatives: [ADR 0005](adr/0005-authentication.md).
+
+| Aspect | Rule |
+|---|---|
+| Host tokens | `rgh_<id>.<secret>`; enrollment tokens `rge_<id>.<secret>`; 32 random bytes; only `sha256(secret)` stored; shown once; constant-time compare |
+| Enrollment | admin creates a host, gets a single-use enrollment token (TTL 24 h); `POST /ingest/enroll` consumes it atomically |
+| Rotation | host token lives 90 days; the sensor rotates proactively after two thirds (`rotate_after`) with a client `rotation_id`; the old token stays valid for a 24 h grace period, then is revoked. A retry with the same `rotation_id` while the successor was never used (crash recovery) gets a fresh token. Theft: any other rotation from a token in grace, or any request with a token in grace after its successor has been used, revokes both tokens, returns the host to `pending` and is audited. A `401` is never fixed by rotation, only by re-enrollment |
+| Revocation | effective on the next request (token looked up in Postgres on every call) |
+| Failure responses | unknown, expired and revoked tokens give the same `401` with the same work; a `host_id` mismatch gives `403` and an audit entry |
+| Scope | a host token reaches only `/api/v1/ingest/*` |
+| Analyst login | local accounts, argon2id, 12 to 128 characters, new passwords checked against a bundled common and breached password list (no external call); first admin from `ROGUE_BOOTSTRAP_ADMIN_*` while `users` is empty, forced change |
+| Sessions | server-side in Postgres; cookie `__Host-rogue_session` (`Secure; HttpOnly; SameSite=Lax`); 2 h idle, 12 h absolute; revoked on logout, password change, user disable and role change |
+| CSRF | `SameSite=Lax`, `X-CSRF-Token` HMAC, `Origin` check (required on `/auth/login`, so login CSRF fails), JSON bodies only |
+| Roles | `analyst` reads and triages; `admin` adds hosts, tokens, users, exports, audit. Default deny; a test fails on any route without an auth dependency |
+| Rate limits | login 10/min per IP; enroll 10/h per IP; batches 60/min per host; rotate 5/h per host; analyst API 600/min per user |
+
+## 8. Deployment
+
+Compose project in `deploy/compose.yaml` with `deploy/.env.example`; Terraform later ([ADR 0001](adr/0001-compose-first-cloud-portable.md)).
+
+### Services and profiles
+
+| Service | Image | Ports | State | Profile |
+|---|---|---|---|---|
+| `db` | `postgres:17` | none | volume `pgdata` | default |
+| `migrate` | `rogue-server` | none | none | default |
+| `models` | `rogue-server` | none | `${ROGUE_MODELS_SOURCE}:/app/runs` | default |
+| `api` | `rogue-server` | `8000`, `9100` internal | none (read-only fs, tmpfs `/tmp`) | default |
+| `worker` | `rogue-server` | `9101` internal | `${ROGUE_MODELS_SOURCE}:/app/runs:ro`, `${ROGUE_EXPORT_SOURCE}:/exports` | default |
+| `proxy` | `rogue-web` (Caddy plus the SPA build; phase 1 ships a placeholder page) | `${ROGUE_BIND_ADDR:-127.0.0.1}:${ROGUE_HTTPS_PORT:-8443}→443`, `…HTTP_PORT→80` | `caddy-data`, `caddy-config` | default |
+| `replay` | `rogue-server` | none | `../data:/data:ro`, CA root, `replay-state` (its host token) | `dev` |
+| `worker-gpu` | `rogue-server:*-cu130` | `9101` internal | as `worker` | `gpu` |
+| `db-test` | `postgres:17` | `127.0.0.1:55432` | tmpfs | `test` |
+
+- **Networks.** `front` (proxy and replay; the proxy has the alias `${ROGUE_HOSTNAME}` so the certificate matches; the only published ports are the proxy's), `edge` (`internal: true`: proxy and api), `backend` (`internal: true`: api, worker, db, migrate; the worker has no egress), `egress` (`models` only, to reach GitHub). The replay client sits on `front` only, so it goes through the proxy and its limits and cannot reach `api:8000` directly.
+- **Start order.** `db` healthy → `migrate` completed (it bootstraps the DB roles, then migrates, section 5) → `api` healthy; `models` completed (no DB needed) → `worker` healthy; `proxy` after `api`; `replay` after `proxy`. A failing `models` stops only the worker; the UI shows "no scoring worker".
+- **Healthchecks.** `db` `pg_isready`; `api` `GET /readyz` (Python one-liner, no curl in the image); `worker` `GET :9101/healthz` (loop beat under 60 s and model loaded); `proxy` Caddy admin endpoint.
+- **Profiles.** Default: the stack above. `dev`: adds the replay client, which enrolls the `replay` host once from `ROGUE_DEV_ENROLL_TOKEN` and posts recorded sessions through the real ingest API; development mode only. `gpu`: `just stack-gpu` starts `worker-gpu` and scales `worker` to 0. `test`: throwaway Postgres.
+- **Recipes.** `stack-env` (copy `.env.example`, write `ROGUE_ENV=production` and random secrets, including the three DB passwords), `stack-env-dev` (the same with `ROGUE_ENV=development`, a loopback public URL and a random dev enroll token), `stack-up` (repeats the app's development-mode refusals: a bind-mounted `ROGUE_MODELS_SOURCE` and a non-loopback `ROGUE_BIND_ADDR`), `stack-down`, `stack-logs`, `stack-demo` (`dev` profile), `stack-gpu`, `stack-e2e`, `lab-ca`, `lab-ca-backup`, `server-test`, `server-migrate`, `server-calibrate`, `export-sweep`, `api-schema`.
+- **TLS for lab VMs.** `ROGUE_HOSTNAME` must be a name or address that the lab VMs reach and that the certificate covers (for example `rogue.lab` or the libvirt host address), and `ROGUE_BIND_ADDR` must be the lab NIC address. The lab stack runs with `ROGUE_ENV=production`; there is no separate lab mode.
+- **Caddy CA backup.** With `ROGUE_TLS=internal` the root CA lives in the `caddy-data` volume. Recreating that volume changes the root and breaks every sensor's `ca.pem`. `just lab-ca-backup` copies `pki/authorities/local` (root cert and key) to an encrypted file kept off the stack host; restoring it keeps the sensors working. Alternatively supply an own CA through `ROGUE_TLS=<cert> <key>`.
+
+### Environment per service
+
+No service uses `env_file:`; each lists its variables under `environment:`, so a secret reaches only the services that need it. Required variables are written `${VAR:?}` (compose aborts when unset or empty); optional ones `${VAR:-}` or `${VAR:-default}`, so an empty `GH_TOKEN`, `ROGUE_DEV_ENROLL_TOKEN` or `HF_*` never aborts `compose up`. The production check treats an empty value as unset. A compose-config test asserts the table below (`GH_TOKEN` appears only under `models`, `ROGUE_DB_ADMIN_URL` only under `migrate`, and each service's `DATABASE_URL` names its own role).
+
+| Service | Receives (secrets in bold) |
+|---|---|
+| `db` | `POSTGRES_USER`, `POSTGRES_DB`, **`POSTGRES_PASSWORD`** |
+| `migrate` | `ROGUE_ENV`, `ROGUE_PUBLIC_URL`, `ROGUE_BIND_ADDR`, **`ROGUE_DB_ADMIN_URL`**, **`DATABASE_URL`** = owner role, **`ROGUE_DB_OWNER_PASSWORD`**, **`ROGUE_DB_API_PASSWORD`**, **`ROGUE_DB_WORKER_PASSWORD`**, `ROGUE_BOOTSTRAP_ADMIN_EMAIL`, **`ROGUE_BOOTSTRAP_ADMIN_PASSWORD`**, **`ROGUE_DEV_ENROLL_TOKEN`** (dev only), `ROGUE_MODEL_RELEASE` |
+| `models` | `ROGUE_MODEL_RELEASE`, **`GH_TOKEN`**, `HF_*`, `DO_NOT_TRACK` |
+| `api` | `ROGUE_ENV`, `ROGUE_PUBLIC_URL`, `ROGUE_BIND_ADDR`, `FORWARDED_ALLOW_IPS`, `ROGUE_LOG_LEVEL`, **`DATABASE_URL`** = api role, **`ROGUE_SECRET_KEY`**, **`ROGUE_NAME_HMAC_KEY`**, `ROGUE_MODEL_RELEASE`, session, token and ingest-limit settings |
+| `worker` | `ROGUE_ENV`, `ROGUE_PUBLIC_URL`, `ROGUE_BIND_ADDR`, `ROGUE_LOG_LEVEL`, **`DATABASE_URL`** = worker role, `ROGUE_MODEL_RELEASE`, `ROGUE_MODELS_SOURCE` (checked), `ROGUE_DEVICE`, `ROGUE_SCORER`, scoring, retention and export settings, `OMP_NUM_THREADS`, `HF_*`, `DO_NOT_TRACK` |
+| `proxy` | `ROGUE_HOSTNAME`, `ROGUE_TLS`, `ROGUE_HSTS_MAX_AGE`, `ROGUE_INGEST_MAX_BODY_KB` |
+| `replay` | `ROGUE_REPLAY_URL`, `ROGUE_REPLAY_CA_FILE`, **`ROGUE_DEV_ENROLL_TOKEN`** |
+
+Each `DATABASE_URL` is built in compose from its role's password: `postgresql+psycopg://rogue_api:${ROGUE_DB_API_PASSWORD}@db:5432/${POSTGRES_DB}`, and likewise for `rogue_worker` and `rogue_owner`. `stack-env` generates URL-safe passwords, so no quoting is needed. `api` and `worker` never read `POSTGRES_PASSWORD` or the `ROGUE_DB_*_PASSWORD` variables, which is why their production check parses the password out of the URL. Only `migrate` reads the three role passwords and `ROGUE_DB_ADMIN_URL`, which compose derives from `POSTGRES_USER` and `POSTGRES_PASSWORD` (cloud: the secret manager injects the admin URL). In the cloud the secret manager injects each full URL.
+
+### Development mode
+
+`ROGUE_ENV` is `production` (also when unset) or `development`. `development` is accepted only if `ROGUE_PUBLIC_URL` is https on a loopback address or a `.localhost` name, and `ROGUE_BIND_ADDR` (the address of the published ports, passed to `api`, `worker` and `migrate` for this check; empty means `127.0.0.1`) is loopback (`127.0.0.0/8` or `::1`); otherwise the process exits with 78. The app enforces this itself, so a plain `docker compose up` is covered: the compose file's default port bindings are `127.0.0.1:`, and `stack-up` only repeats the check. It relaxes exactly:
+
+- `ROGUE_SCORER=fake` and an unset or unpinned `ROGUE_MODEL_RELEASE` (with the fake scorer);
+- `ROGUE_LOG_LEVEL=debug`;
+- a local or bind-mounted `ROGUE_MODELS_SOURCE`;
+- `ROGUE_DEV_ENROLL_TOKEN` and the `replay` profile (a random `rge_<id>.<secret>` from `stack-env-dev`, single-use, bound to the `replay` host, 24 h TTL, seeded by `migrate` only while no `replay` host exists, so a re-run never revives a used token);
+- `dev-only-` or short secret values if set by hand (`stack-env-dev` still generates random ones);
+- OpenAPI and the docs UI without admin login, and HSTS `max-age=0`.
+
+It does not relax TLS, host-token and analyst authentication, CSRF, request limits, re-scrubbing, the DB role split, grants or model verification (when the real scorer runs).
+
+### Caddy and Postgres settings
+
+- **Caddy.** `/api/*` to `api:8000`, everything else from the SPA build; `request_body max_size` = the compressed limit; headers and CSP from section 9; the access log to stdout with `log_credentials` left off, and a test checks that a canary token never appears in proxy logs. The healthcheck uses the admin endpoint.
+- **Postgres.** `log_statement=none`, `log_parameter_max_length=0`, `log_parameter_max_length_on_error=0`, so no command text reaches the database log; `log_min_duration_statement=-1`.
+- **Phase 1 build.** The `rogue-server` image is built without the `ml` dependency group (no torch) and runs `ROGUE_SCORER=fake`, in development mode. Open questions 6 and 7 (the torch index, the `ensure_run` root) therefore block phase 3, not phase 1.
+
+### `.env.example` variables
+
+Secret values in `.env.example` are `CHANGE_ME`, which the production check refuses; `just stack-env` fills random values. (c) means compose-only: the app never reads it. Required: `yes` is `${VAR:?}` in compose (aborts when unset or empty), `no` is `${VAR:-}` or `${VAR:-default}`; a `no` variable that production needs (`ROGUE_MODEL_RELEASE`, the bootstrap admin) is enforced by the production check or by `migrate`, where empty counts as unset.
+
+| Name | Example or default | Required | Secret | Purpose |
+|---|---|---|---|---|
+| `ROGUE_ENV` | `production` (also when unset), or `development` | no | no | `development` relaxes only the list in "Development mode" |
+| `ROGUE_PUBLIC_URL` | `https://rogue.lab:8443` (dev: `https://rogue.localhost:8443`) | yes | no | origin check, cookies, links, CSP; loopback or `.localhost` in development |
+| `ROGUE_HOSTNAME` (c) | `rogue.localhost` | yes | no | Caddy site name, certificate subject, `edge` alias |
+| `ROGUE_BIND_ADDR` | `127.0.0.1` | no | no | address for published ports (compose default `127.0.0.1`); lab NIC to accept sensors. `api`, `worker` and `migrate` read it only to refuse development mode on a non-loopback value |
+| `ROGUE_HTTPS_PORT`, `ROGUE_HTTP_PORT` (c) | `8443`, `8080` | no | no | published ports |
+| `ROGUE_TLS` (c) | `internal` | no | no | `internal`, an ACME email, or `<cert> <key>` paths |
+| `ROGUE_HSTS_MAX_AGE` (c) | `0` dev, `31536000` | no | no | HSTS at the proxy |
+| `FORWARDED_ALLOW_IPS` | `172.16.0.0/12` | no | no | proxies whose `X-Forwarded-*` are trusted; set in the cloud |
+| `ROGUE_LOG_LEVEL` | `info` | no | no | `debug` refused in production |
+| `POSTGRES_USER`, `POSTGRES_DB` (c) | `rogue`, `rogue` | yes | no | database init |
+| `POSTGRES_PASSWORD` (c) | `CHANGE_ME` | yes | yes | superuser password; read by `db` and by compose, which builds `ROGUE_DB_ADMIN_URL` from it for `migrate` only; never by `api` or `worker` |
+| `ROGUE_DB_ADMIN_URL` | compose derives `postgresql+psycopg://${POSTGRES_USER}:…@db:5432/${POSTGRES_DB}`; cloud: the RDS or Cloud SQL admin URL from the secret manager | yes | yes | given only to `migrate`, which creates or updates the three roles with it (section 5); `api` and `worker` refuse to start if it is present |
+| `ROGUE_DB_OWNER_PASSWORD`, `ROGUE_DB_API_PASSWORD`, `ROGUE_DB_WORKER_PASSWORD` | `CHANGE_ME` | yes | yes | passwords `migrate` sets on `rogue_owner`, `rogue_api`, `rogue_worker`; compose also puts each into its `DATABASE_URL` |
+| `DATABASE_URL` | `postgresql+psycopg://rogue_api:…@db:5432/rogue`; per service it is that service's role (section 8, environment per service); cloud adds `?sslmode=verify-full` | yes | yes | one role per process; the production check parses the password out of the URL |
+| `ROGUE_SECRET_KEY` | `CHANGE_ME` (generated, 32+ chars) | yes | yes | CSRF HMAC; rotating invalidates CSRF tokens only |
+| `ROGUE_NAME_HMAC_KEY` | `CHANGE_ME` (generated, 32+ chars) | yes | yes (not from enrolled hosts) | key for `name_hmac`, served by `/ingest/config`; pseudonymity only (section 4); rotating breaks user correlation across the change |
+| `ROGUE_BOOTSTRAP_ADMIN_EMAIL` | `admin@rogue.localhost` | no | no | first admin, only while `users` is empty; `migrate` fails if it is empty then |
+| `ROGUE_BOOTSTRAP_ADMIN_PASSWORD` | `CHANGE_ME` | no | yes | as above; forced change at first login |
+| `ROGUE_SESSION_IDLE_MINUTES`, `ROGUE_SESSION_ABSOLUTE_HOURS` | `120`, `12` | no | no | analyst session limits |
+| `ROGUE_ENROLLMENT_TTL_HOURS`, `ROGUE_HOST_TOKEN_TTL_DAYS`, `ROGUE_TOKEN_ROTATION_GRACE_HOURS` | `24`, `90`, `24` | no | no | token lifetimes |
+| `ROGUE_MODEL_RELEASE` | `authorship-20261024-131347` | no | no | pinned release tag; must be in `RELEASES`; production refuses an empty value |
+| `GH_TOKEN` | empty | no | yes | needed by `models` only when the cache is empty (it then fails with a clear message); fine-grained PAT, read-only Contents on the private repo (expires; may need org approval); only the `models` service gets it (per-service `environment:`), never an `env_file:` or a build `ARG` |
+| `ROGUE_MODELS_SOURCE` | `model-cache` | no | no | named volume for `models` and `worker`; in development `../runs` to reuse a local pull; production refuses a value with `/` or a leading `.` |
+| `ROGUE_DEVICE` | `cpu` | no | no | `cpu`, `cuda`, `auto`; `auto` maps to `device=None` for `Predictor` |
+| `ROGUE_SCORE_BATCH`, `ROGUE_WORKER_CLAIM_SESSIONS`, `ROGUE_WORKER_POLL_SECONDS` | `64`, `8`, `2` | no | no | worker tuning (256 on GPU) |
+| `ROGUE_SCORER` | `real` | no | no | `fake` (hash-based) for tests; refused in production |
+| `ROGUE_RETENTION_DAYS`, `ROGUE_AUDIT_RETENTION_DAYS` | `30`, `365` | no | no | event sweep; audit sweep |
+| `ROGUE_EXPORT_DIR` | `/exports` | no | no | export target; later a bucket URL |
+| `ROGUE_EXPORT_SOURCE` (c) | `../data/local` | no | no | bind mount for exports |
+| `ROGUE_INGEST_MAX_BODY_KB`, `ROGUE_INGEST_MAX_INFLATED_KB`, `ROGUE_INGEST_MAX_EVENTS` | `1024`, `4096`, `1000` | no | no | ingest limits (compressed body, decompressed body, events per batch) |
+| `DO_NOT_TRACK`, `HF_HUB_DISABLE_TELEMETRY` | `1`, `1` | no | no | no library telemetry |
+| `HF_HUB_OFFLINE`, `TRANSFORMERS_OFFLINE` | `1`, `1` | no | no | load from the local run dir only |
+| `OMP_NUM_THREADS` | `4` | no | no | CPU scoring threads |
+| `ROGUE_DEV_ENROLL_TOKEN` | `rge_<id>.<secret>`, random per `stack-env-dev`; empty in production | no | yes (dev) | needed by the `dev` profile; single-use, bound to the `replay` host, seeded by `migrate` only while no `replay` host exists; refused (non-empty) in production |
+| `ROGUE_REPLAY_URL`, `ROGUE_REPLAY_CA_FILE` | `https://rogue.localhost`, `/ca/root.crt` | no | no | `dev` profile: replay target and CA |
+| `COMPOSE_PROJECT_NAME`, `COMPOSE_PROFILES`, `ROGUE_IMAGE_TAG`, `TORCH_FLAVOR` (c) | `rogue`, empty, `dev`, `cpu` | no | no | compose and build settings |
+
+The ingest limits in section 4 are fixed by the contract; the three variables above let a deployment lower them, and the server refuses values above the contract.
+
+### Production-mode check
+
+`Settings.check_production()` runs in `api`, `worker` and `migrate`. An empty value counts as unset (compose passes optional variables as empty). When `ROGUE_ENV` is `production` or unset, the process exits with code 78 and a list of offending variable names (never values) if:
+
+- `ROGUE_SECRET_KEY` or `ROGUE_NAME_HMAC_KEY` is `CHANGE_ME`, starts with `dev-only-` or is shorter than 32 characters;
+- the password parsed out of `DATABASE_URL` (the app never sees `POSTGRES_PASSWORD`) is a placeholder or dev value or shorter than 24 characters, or the URL's user is not the process's own role (`rogue_owner` for `migrate`, and so on), or the bootstrap password is empty or a dev value while `users` is empty;
+- `ROGUE_PUBLIC_URL` is not https, or `ROGUE_LOG_LEVEL=debug`;
+- `ROGUE_MODEL_RELEASE` is unset or not in `RELEASES`, or `ROGUE_MODELS_SOURCE` contains `/` or starts with `.`;
+- `ROGUE_DEV_ENROLL_TOKEN` is non-empty or `ROGUE_SCORER=fake` is set;
+- `ROGUE_DB_ADMIN_URL` is present in `api` or `worker`; in `migrate`, its password or any `ROGUE_DB_*_PASSWORD` is empty, a placeholder or a dev value, or a role password is shorter than 24 characters.
+
+With `ROGUE_ENV=development` the check instead enforces the loopback or `.localhost` `ROGUE_PUBLIC_URL` and the loopback `ROGUE_BIND_ADDR` rules. `just stack-env` writes production with random secrets, so the lab stack cannot start in development mode by default.
+
+### Cloud mapping
+
+Unchanged in the cloud: images, env names, ports, health paths, one-shot commands, schema, queue, auth. Changed: secret values come from the secret manager, each role's `DATABASE_URL` points to managed Postgres (only `migrate` also gets `ROGUE_DB_ADMIN_URL`, the managed admin user), and TLS ends at the load balancer (no `proxy`) but is re-established to the container, below. Sensor VMs keep the same token flow against the new hostname and CA.
+
+| Concern | AWS | GCP |
+|---|---|---|
+| `api` + static | ECS Fargate behind ALB with an HTTPS target group to `api` (self-signed certificate made at task start; the ALB does not validate it); `/api/*` to `api`, static from S3 and CloudFront or the `rogue-web` image; health `/readyz` | Cloud Run behind an external Application LB; the load balancer to Cloud Run hop is Google-managed (unverified that this meets the no-plaintext rule); static from GCS and CDN |
+| `worker` | ECS service without LB; GPU on ECS EC2 or EKS | GKE, or a Cloud Run worker pool, or Cloud Run with CPU always allocated and min instances 1 (both unverified) |
+| `migrate` | ECS RunTask before deploy | Cloud Run Job before deploy |
+| `models` | ECS RunTask populating a volume, or bake the release into the image | bake the release into the worker image at build time (a Cloud Run Job cannot easily populate a volume) |
+| Postgres | RDS for PostgreSQL | Cloud SQL for PostgreSQL; `sslmode=verify-full` needs a DNS-name server certificate (CAS-based instances) or the Auth Proxy (unverified) |
+| Secrets, images, TLS, logs | Secrets Manager, ECR, ACM, CloudWatch | Secret Manager, Artifact Registry, managed certificate, Cloud Logging |
+| `FORWARDED_ALLOW_IPS` | the ALB subnets | behind Cloud Run's front end there is no LB subnet to list; the right value is unverified |
+| Exports, model mirror (later) | S3 | GCS |
+
+- **TLS inside the VPC.** Bearer tokens, cookies and command text must not cross the VPC in plaintext, so the AWS target group is HTTPS (traffic is encrypted, but an active attacker inside the VPC is not stopped because the ALB does not validate the certificate; accepted risk). The GCP hop is recorded as Google-managed and unverified.
+- **Model delivery.** Bake the release into the worker image (GitHub token as a BuildKit `--secret`, never an `ARG`, so it is not in the image history) or populate a volume before start. Either way the worker verifies the extracted files against the per-file manifest at startup (section 5); the pin alone does not protect a path that is never checked.
+- **Exports.** `ROGUE_EXPORT_DIR` is a compose bind mount of `data/local/`. The export-download route works only for local files until the export directory can be a bucket URL (later).
+- Poolers (RDS Proxy, PgBouncer) are safe because only transaction-level locks are used.
+
+## 9. Security and threat model
+
+### Server and UI (STRIDE-lite)
+
+| Threat | Example | Controls |
+|---|---|---|
+| Spoofing | stolen host token; forged sessions; credential stuffing; a thief rotating a stolen token | hashed, revocable, rotating tokens scoped to one `host_id`; any other rotation from a token in grace, or its use after its successor was used, revokes both (theft); login backoff, Origin check and rate limits; audit of `last_ip` changes, including at rotation |
+| Tampering | altered or replayed batches; SQL injection; a database role dropping the audit trigger | TLS only (also inside a cloud VPC); idempotency on `batch_id` and `(session, seq)`, first write wins; Pydantic strict models with `extra=forbid`; parameterized queries; per-process DB roles, and an audit log the runtime roles cannot update or delete |
+| Repudiation | analyst denies closing an alert | `audit_log` and `alert_events` with actor, time, IP |
+| Information disclosure | secrets in command text; leaks via logs, errors, exports; the scorer reading capture context | host redaction, server re-scrub and quarantine; no text in logs or errors (Postgres and Caddy settings in section 8); `Cache-Control: no-store` on `/api`; exports admin-only and audited; 30-day retention that also covers notes and exports; worker network without egress and no DB privilege on context tables |
+| Denial of service | gzip bombs; oversize or deeply nested JSON; ReDoS in the server scrub; ingest floods; queue flooding; a poison job | streaming body cap, bounded inflation, gzip-only, depth and key caps (section 4); scrub in a process pool with a hard kill and a per-host cap on pool workers; per-host rate limits, one job per session, `attempts` counted on claim |
+| Elevation | analyst reaches admin routes; IDOR; stored XSS from command, host or user text; code execution from a model artifact | default-deny route test; role dependency; UUIDs plus role checks; React text nodes only; the worker verifies every extracted file against the per-file manifest before loading, never loads pickles (`tfidf=False`), and refuses a bind-mounted model source in production; non-root, read-only containers |
+
+### Sensor
+
+| Threat | Example | Controls and residual risk |
+|---|---|---|
+| Privilege | compromised capture or agent; a local process posing as capture | split by privilege: capture runs as `rogue-capture` with `CAP_BPF` + `CAP_PERFMON` only, no network, no token; the agent runs as `rogue`, holds token and network, no capabilities, and accepts only the capture uid on the socket (`SO_PEERCRED`). Both units sandboxed (below); no `CAP_SYS_ADMIN`, no `CAP_SYS_PTRACE` in v1 |
+| Tampering | root on the host unloads probes, stops units, edits the spool | root wins. Mitigations: 60 s heartbeat and a "sensor silent" warning after 3 misses; capture re-checks its links and reports `lost`; spool HMAC chain is v2. A sandbox-escaped agent gaining root is the lab threat, so silence itself is a signal |
+| Evasion | direct `execve`, `python -c`, scripts, copied bash, `busybox sh -c`, `exec -a`, `prctl` rename, symlinked bash, fish, interactive zsh, `--noediting`, stdin bash, `LD_PRELOAD` shims, event flooding, an attacker-controlled container rootfs | surfaces as context, gap counters or `dropped`, never as a score (gap table in section 3). `exec -a`, `prctl` and a symlink, hardlink or rename of a known shell do not defeat shell detection, which is `(mnt_ns, dev, ino)` learnt from a canonical shell path. **Residual:** a copied shell at a non-canonical path and `busybox sh -c` hide a `-c` string (it shows as `exec` only); in a container whose image makes `/bin/bash` another program, that program counts as a shell, so the `bash -c` units it spawns are nested and skipped (the `skipped` rows stay visible per session); dropped or rate-limited parent execs only cause extra scoring (counted as unresolved causes, section 4). Human-styled text is a model limitation, not a sensor one |
+| Adversarial input | text crafted to break parsing or the scrubber (ReDoS) | fixed-size BPF structs, bounded parsing, no evaluation of text; the host has no runtime scrub budget (Python `re` cannot be interrupted), so it relies on the 16 KiB bound, the fuzz and ReDoS CI test, and `CPUQuota`; the server uses a hard-kill process pool (section 4) |
+| Secrets on disk | token or raw text read from the host | token file owned by `rogue`, mode 0600, in a 0700 directory (accepted for the lab: the threat is other non-root users, and root can read anything anyway); enrollment token read from stdin, never argv (our own exec capture would see it); spool holds redacted text only; quarantined batches are capped and expire; `LimitCORE=0` (unredacted text sits in agent memory); no swap or encrypted swap |
+| Replay and flooding | attacker replays old batches | `batch_id` idempotency; token revocation; server rate limits |
+
+**Hardening** (both systemd units): `NoNewPrivileges`, `ProtectSystem=strict`, `ProtectHome=yes`, `PrivateTmp`, `PrivateDevices`, `ProtectKernelModules`, `ProtectKernelLogs`, `ProtectControlGroups`, `RestrictNamespaces`, `LockPersonality`, `MemoryDenyWriteExecute`, `LimitCORE=0`, `MemoryMax`, `CPUQuota=20%`. Per unit:
+
+- **Capture** (`User=rogue-capture`): `CapabilityBoundingSet=CAP_BPF CAP_PERFMON` and `AmbientCapabilities=CAP_BPF CAP_PERFMON`; `SystemCallFilter` allowing `bpf` and `perf_event_open` besides the base set; `RestrictAddressFamilies=AF_UNIX`; `IPAddressDeny=any`.
+- **Agent** (`User=rogue`): an empty `CapabilityBoundingSet=` and `AmbientCapabilities=`; `IPAddressDeny=any` with `IPAddressAllow` for the server address and, if it uses a name, the DNS resolver only.
+
+systemd `LoadCredential=` for the token, with a root-run rotation, is a later hardening option (section 14, question 4).
+
+### CSP and headers
+
+CSP, set by the proxy or CDN for the SPA (API responses get it from the app):
+
+```
+default-src 'none'; script-src 'self' 'sha256-<theme script>'; style-src 'self'; img-src 'self' data:;
+font-src 'self'; connect-src 'self'; manifest-src 'self'; base-uri 'none'; form-action 'self';
+frame-ancestors 'none'; object-src 'none'
+```
+
+The hash is of the inline theme script from DESIGN.md. React sets styles through the DOM API, which `style-src 'self'` allows; the Playwright test asserts zero CSP violations.
+
+Other headers: `Strict-Transport-Security` (`ROGUE_HSTS_MAX_AGE`), `X-Content-Type-Options: nosniff`, `Referrer-Policy: no-referrer`, empty `Permissions-Policy`, `Cross-Origin-Opener-Policy: same-origin`, `Cross-Origin-Resource-Policy: same-origin`, `Cache-Control: no-store` on `/api`, immutable on hashed assets, `no-cache` on `index.html`. No CORS: same origin only. In the cloud these become a response-headers policy on the CDN or LB.
+
+### Logging rules
+
+- Never logged, on the host or the server: tokens, any command text (raw or redacted), prompt strings, argv, environment, request bodies and headers.
+- Logs carry counts, ids and error classes. Exceptions are logged by type, never `repr(event)`. FastAPI's 422 handler drops `input` from validation errors. A logging filter masks `rg[eh]_[\w.-]+` as a backstop.
+- Postgres runs with `log_statement=none` and `log_parameter_max_length=0` (also `_on_error`); Caddy keeps `log_credentials` off (section 8).
+- Command text could appear only at `debug`, which production refuses.
+
+### Audit log
+
+Append-only for the runtime roles (`INSERT` and `SELECT` only; the purge is a `SECURITY DEFINER` function), with no command text or secrets: login success and failure, logout, password change, user create, role change and disable, host create, enroll, rotate (with a `last_ip` change), theft suspicion, revoke and disable, token issuance (never the value), a job re-queued after `failed` (with its old `attempts`), alert status, verdict and note, export create and download, retention purges (counts), release activation, authorization denials (including `host_id` mismatch), and `late_redaction` events per host. An optional toggle logs `session.view`. Kept 365 days.
+
+## 10. Privacy and data retention
+
+The data is the activity of lab users and agents: commands may reveal names, paths, hosts and, despite redaction, secrets. Analysts read it. The lab deployment is for users who know that their sessions are monitored.
+
+| Collected | Never collected |
+|---|---|
+| Redacted command text of typed lines and `sh -c` strings; redacted `exec` argv (context) | Unredacted text off the host; it exists only in memory and on the capture socket |
+| Per session: uid, `name_hmac`, start and end, anchor command name, TTY flag | User names in clear (only `name_hmac`) |
+| Per event: pid, ppid, command name, parent command name, TTY flag, timestamp | Working directory (v1), environment variables, file contents |
+| Host name, source IP, versions, capture counters | Keystroke timing, text of `read -e` and `select` prompts, passwords typed at non-shell prompts, network payloads |
+
+- **Redaction.** On the host the agent runs the training scrubber `rogue_data.scrub.scrub`, after joining lines and bounding length, and before disk or network ([ADR 0003](adr/0003-on-host-redaction-parity.md)). Placeholders are typed (`<REDACTED:kind>`) and `redactions` counts them. The server re-scrubs every string; a hit quarantines the event. `clean` runs only on the server, at scoring time.
+- **`name_hmac`.** HMAC-SHA256 with the per-deployment key `ROGUE_NAME_HMAC_KEY`, first 16 hex characters. It correlates one user across hosts without storing the name. It is pseudonymity only: the key is served to every enrolled host, so a compromised lab VM can test name guesses, and command text (`/home/alice`) still names users.
+- **Retention.** `ROGUE_RETENTION_DAYS` = 30 by default. A daily sweep in the worker deletes `events` (cascading to context and scores) of sessions whose `last_event_at` is older, and clears the text of analyst notes on their alerts (notes are capped at 500 characters, and the UI says not to paste command text); the session row stays with `purged_at`, counts and aggregates, as do alerts (numbers and verdicts, no text). `audit_log` is kept 365 days. On hosts, unsent spool data older than 7 days is dropped. The 30 days are a proposal (open question).
+- **Export to the raw table.** An audited admin export writes a parquet in the `rogue_data/schema.py` columns to `data/local/captured_<date>.parquet`: `source="rogue_lab"`, `provenance="captured"`, `trajectory_id` = session, `step` = position among scored-kind events, `command` = redacted `text`, `group` = `rogue_lab/<host>/<root session id>`, where the root is the start of the `parent_session_id` chain, so rotated segments of one session never straddle splits. `author` comes from the verdict (`agent` → `ai`, `human` → `human`; `mixed` or none → `unknown`; per-event labels for takeover sessions are later work). Only `typed_line` and `shell_c`; never `exec`, quarantined events or `replay` hosts; capture-path context is not exported.
+- **Exports outlive the sweep.** Each export records `delete_after`; the worker's housekeeping removes expired files (`just export-sweep` runs the same function by hand). Captured sessions stay in `data/local/` (gitignored) unless redistribution is cleared.
+
+## 11. Observability
+
+- **Logs.** JSON to stdout: `ts, level, logger, msg, request_id, route, status, duration_ms, host_id, user_id, job_id`. Content rules in section 9. The sensor logs to the journal with counts and ids only.
+- **Health.** `/healthz` (process up), `/readyz` (DB reachable and schema at head; false on a non-active release worker). Workers write heartbeat rows; `GET /model` shows queue depth and oldest unscored age.
+- **Host health** on the Hosts view, derived from `hosts` and the latest `capture_stats`:
+
+| Condition | Rule |
+|---|---|
+| Silent | no batch or heartbeat for 3 minutes (3 missed heartbeats) |
+| Capture loss | `lost` or `dropped` increased |
+| Gaps | `commands_without_text`, `truncated` or `unresolved_causes` increased |
+| Scrubber mismatch | batch `scrubber_version` differs from the active release's |
+| Late redaction | the server re-scrub changed any event, or timed out |
+| Clock skew | `abs(received_at − sent_at)` above 120 s |
+
+- **Metrics** (Prometheus on `:9100` api and `:9101` worker, internal only): `rogue_ingest_batches_total{result}`, `rogue_ingest_events_total{kind}`, `rogue_late_redactions_total`, `rogue_unresolved_causes_total`, `rogue_hosts_silent`, `rogue_jobs_queued`, `rogue_oldest_unscored_seconds`, `rogue_score_batch_seconds`, `rogue_alerts_opened_total{severity}`, `rogue_http_request_seconds{route,status}`, `rogue_auth_failures_total{kind}`. An optional `obs` profile (Prometheus) is later. The sensor opens no listening port; its counters travel in `capture_stats`.
+- **Per-session capture gaps** are not shipped in v1 (`capture_stats` is per batch); the UI states gaps at host level.
+
+## 12. Testing and evaluation
+
+| Level | What | Where |
+|---|---|---|
+| Unit, sensor | argv → `shell_c` parser table; readline and boundary joiner; sessionizer (tty login, `setsid` harness children, idle split, pid reuse, restart gives the same ids); `cause` and `is_shell`, including the nested-unit rule (a typed `bash -c` and `bash -c` inside `bash -c` are nested; a human-typed `claude` that spawns `bash -c` through a non-shell process is not nested and is scored; shell → non-shell → shell breaks the chain; lines typed in a subshell are never nested); shell identity per mount namespace (`exec -a`, comm rename, symlink and hardlink; the same binary in two namespaces; busybox: `sh` is a shell, `ls` is not); `SO_PEERCRED` rejection of a foreign uid; spool caps, quarantine expiry and counters; transport against a local fake HTTPS server (retry with a fake clock, 401 stops shipping, 413, 429, byte-identical retries); decode of golden binary records from Go tests | pytest in CI, no root |
+| Redaction | `tests/scrub/golden.jsonl` (also run at agent start as `selftest`); property tests (idempotence, no planted canary survives); a 16 KiB ReDoS timing test; a server pool test (a pathological string is killed and quarantined as `scrub_timeout`); a no-plaintext-at-rest test over spool, journal and socket captures | CI |
+| Unit, server | aggregation, CUSUM, severity, token hashing, scrub re-check and the per-host pool cap, settings check, `cause` resolution (unknown cause gives `nested_in` null and a count; cross-session cause; `cause.seq` not below `seq` is `422`), the unwrap table (golden raw-to-inner pairs including `'\''` quoting; a string with a command after the wrapper does not match; a matching rule with no extractable inner is `skipped`; an unmatched string is scored as is; `unwrap_version` on every score; exit 78 on a missing or mismatched table; ReDoS timing of every rule) | pytest, no DB |
+| DB | ingest idempotency and concurrency, two workers on one queue, lease expiry (`attempts` rises on every claim; a stale worker's finish is rejected), a `failed` job re-queued by new events (`attempts` reset, audit entry), dedup, retention, rate limits, the grant matrix of the three roles, the `migrate` role bootstrap run twice (idempotent, a changed password applies). Real Postgres (`db-test` or a CI service), not SQLite | pytest |
+| Contract and security | committed `openapi.json` matches the app; Schemathesis on ingest; every route has an auth dependency; role matrix; CSRF and Origin (login included); revoked, expired and rotated tokens, a same-`rotation_id` retry, a second rotation from a token in grace, and a request with a token in grace after its successor was used; limits (413, 415, a gzip bomb, deep or wide JSON, unknown `redactions` keys, NUL); a canary secret and canary command must not appear in logs or error bodies; compose-config test of the per-service environment (required and optional variables); development mode refused on a non-loopback `ROGUE_BIND_ADDR` | pytest |
+| Model | the `fake` scorer keeps CI model-free; one `model`-marked test loads the real pinned release and checks parity with the library's scores (needs `GH_TOKEN`, held as a repository secret limited to the protected branch); a tampered or extra file in the run dir must fail manifest verification | pytest, opt-in |
+| Compose end to end | `just stack-e2e`: `dev` profile, the replay client enrolls a host and posts a human and an agent session; the test checks scores, one alert on the agent session, and the API and UI output | compose |
+| Web | Vitest and Testing Library (a command containing `<script>` renders as text; redaction tokens; threshold with every score), `msw` on generated types, `jest-axe`; Playwright for login, queue, session replay, verdict and CSP; `tsc --noEmit` strict, ESLint, Prettier | `just web-test` |
+| Capture fidelity | `just lab-fidelity` on a lab VM: (a) a pty driver types simple lines, a 3-line continuation, a heredoc with a fake private key, `!!`, tab completion, Ctrl-C mid-continuation, `read -e` (must not be a `typed_line`) and a fake token; (b) a scripted agent runs `subprocess(shell=True)`, `bash -lc`, a wrapper-style `-c` (captured raw; unwrapping is a server step), `zsh -c`, tmux `send-keys`, direct execve, `bash script.sh`, piped-stdin bash and the same in a container; (c) the `claude` case: a human types a stand-in wrapper binary that spawns `bash -c 'ls'` through a non-shell process, which must be a scored `shell_c` with `cause` set and `nested_in` null, while `bash -c "bash -c 'ls'"` typed by the same human yields one scored and one nested unit; (d) bash started through `exec -a`, `prctl`, a symlink and a hardlink is still captured, and so is `sh -c` inside a container and in a busybox container (`busybox sh -c` is a documented gap). Expected `(session, kind, text, cause)` must match exactly; gap cases appear only as counters; zero canaries on disk | lab VM only |
+| Sensor overhead | exec storm (`/bin/true` × 100k) and a kernel build with and without the sensor; `bpftool prog show` run time; agent CPU at peak exec rate. Design target: under 2% wall time on exec-heavy runs, no lost units | lab VM |
+
+CI without root: `clang -target bpf` with `bpf2go` generate, `go vet` and `go test`, pytest, and replay client → server in the compose `dev` profile. A verifier load test (`vimto`) needs a KVM runner and is optional.
+
+**Prototype metrics.** No measured values exist yet; every row is a TODO until the end-to-end evaluation (phase 6) runs.
+
+| Metric | Definition | Target | Result |
+|---|---|---|---|
+| Capture fidelity | share of scored units in the fidelity script captured with exact text and `cause`; gap cases only in counters | 100% of in-scope cases; zero canaries at rest | TODO |
+| Session-level alert precision and recall | on labelled lab sessions (human-driven, agent-driven, mixed): alerted sessions that were agent-driven, and agent sessions that alerted | recall and precision reported with confidence intervals | TODO |
+| Session false-alarm rate | share of human-only sessions that alert, by session-length bucket, with a one-sided 95% Clopper–Pearson upper bound | rate ≤ 1% (calibration target); bound ≤ 2% to leave `provisional` | TODO |
+| Time to detection | from the first agent command (or session start) to the alert, in commands and in seconds, including ingest and queue latency | reported, no fixed target | TODO |
+| False alerts per host-hour | alerts on human-only host-hours divided by host-hours | reported, no fixed target | TODO |
+| Heuristic baseline | the same metrics for the capture-path heuristic alone, reported separately | for comparison | TODO |
+
+Lab humans differ from the training humans (cyber-exercise sessions), so the 1% target is a calibration goal, not a measured guarantee, until labelled lab human sessions exist.
+
+## 13. Build phases
+
+1. **Compose skeleton.** `api`, `worker`, `db`, `proxy` (the `rogue-web` image with a placeholder page) stubs, `.env.example` with the production check and development mode, the `migrate` role bootstrap and the three DB roles, per-service environment, Alembic migrations, `just stack-*` recipes. The image has no `ml` group and uses the fake scorer. The first migration creates the users, auth, audit, hosts, tokens and jobs tables and `migrate` applies the grants; the rest follow in phase 2.
+2. **Ingest and replay client.** Contract, enrollment, tokens, re-scrub, idempotency; `rogue_sensor.replay` against recorded sessions.
+3. **Scoring worker and alerts.** Queue, scoring with the pinned release, the unwrap rule table, aggregation, calibration recipe, alert lifecycle.
+4. **UI screens.** Alerts, session detail with the trace, Hosts, Model; generated API client; CSP and accessibility tests.
+5. **Sensor on a lab VM.** eBPF capture, agent, spool, provisioning, `lab-fidelity`.
+6. **End-to-end evaluation.** The prototype metrics above on a lab VM with human and agent sessions.
+7. **Cloud hardening.** Terraform for AWS or GCP, managed Postgres, secret manager, LB TLS and headers policy.
+
+Dependencies:
+
+- **Scrubber.** `rogue_data/scrub.py` is in teammate PRs #17–#40, not on `main` yet, and `SCRUBBER_VERSION` is a follow-up change to it. Phases 2 and 5 need both. Until then the server's re-scrub and the agent's selftest cannot be built against the real scrubber.
+- **Serving code.** `rogue_authorship.release.ensure_run`, `predict` and `text` come from PR #50, which must be on `main` (or the branch rebased on it) before phase 3. Phase 3 also needs the `rogue_authorship` changes of section 5 (model verification, `tfidf=False`, `RELEASES` record).
+- **Node.js** is needed for `web/` (phase 4) and for the `rogue-web` image build.
+- Clang, Go and a kernel with BTF are needed for phase 5, in CI and on the build machine only.
+
+## 14. Open questions
+
+| # | Question | Owner |
+|---|---|---|
+| 1 | **Resolved.** Agent `-c` wrappers are unwrapped on the server before scoring, with a small rule table versioned with the model release (for example `eval '<cmd>' < /dev/null && pwd -P >| /tmp/…-cwd`). The inner command is scored; the raw string is context only and never reaches the model; every score records the rule-table version (section 5, [ADR 0006](adr/0006-model-serving.md)). The initial rules come from captured harness `shell_c` text | ml-engineer |
+| 2 | **Resolved.** `zsh -c` is scored like `sh`/`bash -c`, and `zsh` is on the shell identity list (section 3). Bash fed on a stdin pipe is not scored in v1 (context only, counted in `commands_without_text`); revisit later. ksh stays off the list | user |
+| 3 | **Resolved.** Not in v1: no `CAP_SYS_PTRACE`; the sensor keeps `CAP_BPF` + `CAP_PERFMON` only. Containers on lab hosts get `sh -c` capture only, and typed lines in containers are a documented gap (section 3) | user |
+| 4 | **Resolved.** v1: the token file is owned by the agent's `rogue` user, mode 0600, in a 0700 directory. Accepted for the lab: the threat is other non-root users, and root can read anything anyway. systemd `LoadCredential=` with a root-run rotation is a later hardening option (sections 3 and 9) | endpoint-engineer |
+| 5 | Calibration data is provisional: human sessions are cyber-exercise data. Which labelled lab human sessions, and how many, before the 95% upper bound on the session false-alarm rate reaches 2% (the profile leaves `provisional`)? | ml-engineer |
+| 6 | `pyproject.toml` pins the `cu130` torch index; the CPU image needs the CPU index, and aarch64 is untested. Exact `uv` invocation. Gates phase 3 (phase 1 builds without `ml`) | app-engineer |
+| 7 | `ensure_run()` needs `gh`, derives its root from the package path and does not verify the SHA256 of an existing dir. Add `ROGUE_RUNS_DIR`, verification and the `RELEASES` record in `release.py`, or install editable in the image? Gates phase 3 | ml-engineer |
+| 8 | A Cloud Run worker needs CPU always allocated; GKE or ECS may suit better. CPU scoring throughput is unmeasured | app-engineer |
+| 9 | DESIGN.md's trace is a rolling 3-command mean P(AI) against a 0.80 line; the server's statistic is a rolling mean (k = 10) of log-odds against the calibrated `T_R`. How should the trace plot it, and how does the legend explain it? | ui-designer |
+| 10 | `rogue_data.scrub` and `SCRUBBER_VERSION` must land on `main`; the `scrubber_version` goes into `RELEASES[tag]` in `release.py`, not into the bundle, and `src/rogue_sensor` into the wheel. Merge order | user |
+| 11 | `<REDACTED:kind>` frequencies may differ by class in training (agent sandboxes seed fake keys), a possible shortcut. Check | ml-engineer |
+| 12 | Typed text on hosts (tab completion, history recall) may differ from how human corpora record keystrokes. Compare captured lab text with KYPO and EDURange | ml-engineer |
+| 13 | Python agent throughput at build-time exec rates; context-exec rate limit tuning | endpoint-engineer |
+| 14 | Confirm on a lab VM: `CAP_PERFMON` under Ubuntu's `perf_event_paranoid=4` (the Ubuntu patch may demand `CAP_SYS_ADMIN`) and kernel lockdown with `bpf_probe_read_user`; confirm that Debian 12's bash exports `readline` and `read_command`. **Gates phase 5** | endpoint-engineer |
+| 15 | Should host-health conditions (silent sensor, `lost` or `dropped`) or a heuristic-only signal raise alerts? v1 has none | user |
+| 16 | Admin pages (users, exports, audit) and host-health display are not in DESIGN.md; per-session capture gaps are host-level only in v1 | ui-designer |
+| 17 | Does Caddy's internal CA issue a certificate for an IP-address SAN that lab VMs can verify? Else lab VMs need a DNS name | app-engineer |
+| 18 | Retention default of 30 days; audit `session.view` by default? Analysts read lab users' commands | user |
+| 19 | One runtime per deployment (CPU fp32 and GPU bf16 differ by up to about 0.005 in P(AI)); exports outlive retention until the worker's housekeeping removes them | app-engineer |
+| 20 | Real captured samples used in tests need redistribution clearance before they leave `data/local/` | user |
+| 21 | Do the released weights load without pickle (safetensors, or `torch.load(weights_only=True)`)? Serving must not unpickle anything. Gates phase 3 | ml-engineer |
+| 22 | **Resolved.** DB role bootstrap: `migrate` runs first with `ROGUE_DB_ADMIN_URL` (compose: the Postgres superuser; cloud: the RDS or Cloud SQL admin user, given to `migrate` only), idempotently creates or updates `rogue_owner`, `rogue_api` and `rogue_worker` and their passwords from env, runs the migrations as `rogue_owner` and applies the grants (section 5). No init script and no `db-roles` recipe. Whether the owner-owned `SECURITY DEFINER` purge functions suffice for cascades is a phase 1 test | app-engineer |
+| 23 | Cloud TLS: ALB to Fargate HTTPS with a self-signed certificate (accepted risk), the Google-managed hop to Cloud Run, Cloud SQL `verify-full` (CAS or Auth Proxy), `FORWARDED_ALLOW_IPS` behind Cloud Run, Cloud Run worker pools. All unverified. Gates phase 7 | app-engineer |
+| 24 | Server scrub pool budgets (250 ms per event, 5 s per batch, JSON caps, 2 pool workers per host, 5 s wait before `503`) are starting values; measure the throughput cost | app-engineer |
+| 25 | Takeover sessions: a `mixed` verdict exports as `unknown`; are per-event labels (a `takeover_seq`) worth adding? | user |
+| 26 | Source of the bundled breached-password list, and how the Caddy root CA backup is stored | app-engineer |
+| 27 | Shell identity per mount namespace (section 3): which hook gives the exec'd file's resolved path, `dev`, `ino`, `mnt_ns` and the invoked name (`bpf_d_path` is limited to some hooks, unverified for `tp_btf/sched_process_exec`; `fentry` on `security_bprm_check` is a candidate)? Does learning shells from canonical paths work in Ubuntu 24.04 and Debian 12 containers, an Alpine busybox `/bin/sh` and namespaces created after the agent started? Is `busybox sh -c` (applet `busybox`) worth parsing? **Gates phase 5** | endpoint-engineer |

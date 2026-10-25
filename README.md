@@ -35,4 +35,5 @@ just models-pull    # download, verify and extract the pinned release into runs/
 just predict        # paste shell commands, then Ctrl-D
 ```
 
-See [docs/](docs/README.md) for the model, training, releases and usage.
+See [docs/](docs/README.md) for the model, training, releases and usage. The ROGUE prototype (sensor, server, web app) is
+designed in [docs/design/architecture.md](docs/design/architecture.md).
