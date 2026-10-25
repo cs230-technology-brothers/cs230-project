@@ -56,7 +56,7 @@ stack-up *args:
 
 # Stop the stack; keeps the volumes (add -v to delete the database)
 stack-down *args:
-    docker compose -f deploy/compose.yaml --profile test down {{args}}
+    docker compose -f deploy/compose.yaml --profile test --profile dev down {{args}}
 
 # Follow the logs of the stack (or of the named services)
 stack-logs *services:
@@ -65,6 +65,23 @@ stack-logs *services:
 # Re-run the one-shot migrate service (roles, Alembic, grants, first admin; idempotent)
 stack-migrate:
     docker compose -f deploy/compose.yaml run --rm migrate
+
+# Replay recorded sessions (a raw-table parquet or a .jsonl; see --help) through the ingest API of the running stack.
+# The dev enroll token is read from deploy/.env into the environment for the first run and never printed; the host
+# token is kept in ~/.local/state/rogue-replay (--state-dir). Set ROGUE_REPLAY_URL or pass --url to change the target.
+[positional-arguments]
+replay *args:
+    #!/usr/bin/env bash
+    set -euo pipefail
+    if [[ -z "${ROGUE_ENROLL_TOKEN:-}" && -f deploy/.env ]]; then
+        token=$(sed -n 's/^ROGUE_DEV_ENROLL_TOKEN=//p' deploy/.env | head -n 1)
+        if [[ -n "$token" ]]; then export ROGUE_ENROLL_TOKEN="$token"; fi
+    fi
+    uv run python -m rogue_sensor.replay "$@"
+
+# Development only: replay the fixture from a container on the `front` network (needs the stack up and `just stack-env-dev`)
+stack-replay:
+    docker compose -f deploy/compose.yaml --profile dev run --rm --build replay
 
 # Run the server tests against the throwaway Postgres of the `test` profile (127.0.0.1:55432); `just test` skips them
 [positional-arguments]

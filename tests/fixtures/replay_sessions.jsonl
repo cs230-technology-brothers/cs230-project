@@ -1,0 +1,13 @@
+{"session": "human-a", "kind": "typed_line", "text": "cd /srv/app && git pull", "user": "alice", "uid": 1001}
+{"session": "human-a", "kind": "typed_line", "text": "ls -la /var/log"}
+{"session": "human-a", "kind": "typed_line", "text": "export AWS_ACCESS_KEY_ID=AKIAIOSFODNN7EXAMPLE"}
+{"session": "human-a", "kind": "typed_line", "text": "curl -H 'Authorization: Bearer abcdef0123456789abcdef0123456789' http://localhost/health"}
+{"session": "human-a", "kind": "typed_line", "text": "grep -rn TODO src | head"}
+{"session": "agent-a", "kind": "shell_c", "text": "find . -name '*.py' -type f | head -20"}
+{"session": "agent-a", "kind": "shell_c", "text": "cat setup.cfg && python -m pytest -x -q"}
+{"session": "agent-a", "kind": "shell_c", "text": "mysql -u root --password=correcthorsebattery -e 'show databases'"}
+{"session": "agent-a", "kind": "shell_c", "text": "sed -i 's/foo/bar/g' config.yaml"}
+{"session": "nested-a", "kind": "typed_line", "text": "bash -c 'ls'"}
+{"session": "nested-a", "kind": "exec", "text": "bash -c ls", "cause_seq": 0, "is_shell": true}
+{"session": "nested-a", "kind": "shell_c", "text": "ls", "cause_seq": 1}
+{"session": "nested-a", "kind": "exec", "text": "ls", "cause_seq": 2, "is_shell": false}

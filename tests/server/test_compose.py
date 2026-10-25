@@ -32,15 +32,17 @@ def test_no_service_uses_env_file() -> None:
 
 
 def test_phase_1_services() -> None:
-    assert set(SERVICES) == {"db", "migrate", "models", "api", "worker", "proxy", "db-test"}
+    assert set(SERVICES) == {"db", "migrate", "models", "api", "worker", "proxy", "db-test", "replay"}
     assert SERVICES["db-test"]["profiles"] == ["test"]
-    assert all("profiles" not in spec for name, spec in SERVICES.items() if name != "db-test")
+    assert SERVICES["replay"]["profiles"] == ["dev"]
+    assert all("profiles" not in spec for name, spec in SERVICES.items() if name not in ("db-test", "replay"))
 
 
 def test_secrets_reach_only_their_services() -> None:
     assert services_with("GH_TOKEN") == {"models"}
     assert services_with("ROGUE_DB_ADMIN_URL") == {"migrate"}
     assert services_with("ROGUE_DEV_ENROLL_TOKEN") == {"migrate"}
+    assert services_with("ROGUE_ENROLL_TOKEN") == {"replay"}
     assert services_with("ROGUE_DB_OWNER_PASSWORD") == {"migrate"}
     assert services_with("ROGUE_DB_API_PASSWORD") == {"migrate"}
     assert services_with("ROGUE_DB_WORKER_PASSWORD") == {"migrate"}
@@ -100,6 +102,7 @@ def test_networks() -> None:
     assert attached["api"] == {"edge", "backend"}
     assert attached["proxy"] == {"front", "edge"}
     assert attached["models"] == {"egress"}  # the only service that reaches GitHub
+    assert attached["replay"] == {"front"}  # reaches the api only through the proxy
 
 
 def test_proxy_alias_is_the_hostname() -> None:
@@ -129,7 +132,7 @@ def test_healthchecks() -> None:
 
 
 def test_python_services_are_locked_down() -> None:
-    for service in ("migrate", "models", "api", "worker"):
+    for service in ("migrate", "models", "api", "worker", "replay"):
         spec = SERVICES[service]
         assert spec["image"] == "rogue-server:${ROGUE_IMAGE_TAG:-dev}"
         assert spec["read_only"] is True
@@ -137,6 +140,15 @@ def test_python_services_are_locked_down() -> None:
         assert spec["cap_drop"] == ["ALL"]
         assert "no-new-privileges:true" in spec["security_opt"]
     assert SERVICES["worker"]["volumes"] == ["${ROGUE_MODELS_SOURCE:-model-cache}:/app/runs:ro"]
+
+
+def test_replay_is_a_dev_only_client_of_the_proxy() -> None:
+    spec = SERVICES["replay"]
+    assert env_of("replay")["ROGUE_REPLAY_URL"] == "http://proxy:8080"
+    assert spec["volumes"] == ["../tests/fixtures:/fixtures:ro", "replay-state:/state"]
+    assert "--allow-insecure-http" in spec["command"]
+    assert "ROGUE_ENROLL_TOKEN" not in " ".join(spec["command"])  # never on argv
+    assert spec["depends_on"] == {"proxy": {"condition": "service_healthy"}}
 
 
 def test_postgres_never_logs_statements_or_parameters() -> None:
@@ -148,7 +160,9 @@ def test_postgres_never_logs_statements_or_parameters() -> None:
 
 def test_images_are_pinned() -> None:
     images = [
-        spec["image"] for name, spec in SERVICES.items() if name not in ("migrate", "models", "api", "worker", "proxy")
+        spec["image"]
+        for name, spec in SERVICES.items()
+        if name not in ("migrate", "models", "api", "worker", "proxy", "replay")
     ]
     assert images == ["postgres:17.11-bookworm", "postgres:17.11-bookworm"]
     text = (DEPLOY / "Dockerfile").read_text() + (DEPLOY / "proxy/Dockerfile").read_text()

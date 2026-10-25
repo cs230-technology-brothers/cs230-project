@@ -187,6 +187,31 @@ services:
     security_opt: [no-new-privileges:true]
     restart: unless-stopped
 
+  # Development only: ships tests/fixtures/replay_sessions.jsonl through the proxy like a sensor (`just stack-replay`).
+  # It enrolls with the dev enrollment token once and keeps its host token in the `replay-state` volume.
+  replay:
+    <<: *server
+    profiles: [dev]
+    command:
+      - python
+      - -m
+      - rogue_sensor.replay
+      - /fixtures/replay_sessions.jsonl
+      - --state-dir
+      - /state
+      - --allow-stub
+      - --allow-insecure-http
+    environment:
+      ROGUE_REPLAY_URL: http://proxy:8080
+      ROGUE_ENROLL_TOKEN: ${ROGUE_DEV_ENROLL_TOKEN:-}
+    volumes:
+      - ../tests/fixtures:/fixtures:ro
+      - replay-state:/state
+    depends_on:
+      proxy: {condition: service_healthy}
+    networks: [front]
+    restart: "no"
+
   db-test:
     profiles: [test]
     image: postgres:17.11-bookworm
@@ -223,4 +248,5 @@ networks:
 
 volumes:
   pgdata: {}
+  replay-state: {}
   model-cache: {}
