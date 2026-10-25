@@ -4,9 +4,15 @@ import { BrowserRouter, Navigate, Route, Routes } from "react-router";
 import { setUnauthenticatedHandler } from "./api/client";
 import { PublicOnly, RequireSession } from "./auth/guards";
 import { endSession } from "./auth/session";
+import { AlertDetailPage } from "./routes/AlertDetailPage";
+import { AlertsPage } from "./routes/AlertsPage";
 import { ChangePasswordPage } from "./routes/ChangePasswordPage";
+import { HostsPage } from "./routes/HostsPage";
 import { LoginPage } from "./routes/LoginPage";
-import { NotFound, Placeholder } from "./routes/Placeholder";
+import { ModelPage } from "./routes/ModelPage";
+import { NotFound } from "./routes/Placeholder";
+import { SessionDetailPage } from "./routes/SessionDetailPage";
+import { SessionsPage } from "./routes/SessionsPage";
 
 export function createQueryClient(): QueryClient {
   return new QueryClient({
@@ -37,10 +43,12 @@ export function AppRoutes() {
       </Route>
       <Route element={<RequireSession />}>
         <Route index element={<Navigate to="/alerts" replace />} />
-        <Route path="/alerts" element={<Placeholder title="Alerts" />} />
-        <Route path="/sessions" element={<Placeholder title="Sessions" />} />
-        <Route path="/hosts" element={<Placeholder title="Hosts" />} />
-        <Route path="/model" element={<Placeholder title="Model" />} />
+        <Route path="/alerts" element={<AlertsPage />} />
+        <Route path="/alerts/:id" element={<AlertDetailPage />} />
+        <Route path="/sessions" element={<SessionsPage />} />
+        <Route path="/sessions/:id" element={<SessionDetailPage />} />
+        <Route path="/hosts" element={<HostsPage />} />
+        <Route path="/model" element={<ModelPage />} />
         <Route path="/password" element={<ChangePasswordPage />} />
         <Route path="*" element={<NotFound />} />
       </Route>

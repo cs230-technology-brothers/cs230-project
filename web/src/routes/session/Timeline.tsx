@@ -1,0 +1,252 @@
+import { useMemo, useState } from "react";
+import { useEvents, type S } from "../../api/queries";
+import { CommandScore, CommandText, ErrorNotice } from "../../components/bits";
+import {
+  TraceCell,
+  TraceLegend,
+  crossingText,
+  crossings,
+  traceScale,
+} from "../../components/Trace";
+import { count, prob, utc, utcTime } from "../../lib/format";
+
+const CAPTURE: Record<S["EventItem"]["kind"], string> = {
+  typed_line: "typed",
+  shell_c: "sh -c",
+  exec: "exec",
+};
+
+const REASON: Record<string, string> = {
+  context_only: "Context only: child exec argv, never scored",
+  nested_unit: "Nested unit: scored as part of its parent",
+  quarantined: "Quarantined by the scrubber, not scored",
+  masked: "Masked: nothing left to score after cleaning",
+  skipped: "Skipped",
+  unwrap_failed: "Skipped: a wrapper matched but did not unwrap",
+  scrubber_mismatch: "Not scored: scrubber version mismatch",
+  unscored: "Not scored",
+  failed: "Scoring failed",
+  late_redaction: "Quarantined: redacted late on the server",
+  scrub_timeout: "Quarantined: the scrubber timed out",
+  scrub_budget: "Quarantined: over the scrub budget",
+};
+
+export function reasonText(reason: string | null): string {
+  if (!reason) return "Not scored";
+  return REASON[reason] ?? `Not scored (${reason})`;
+}
+
+function PieceList({
+  pieces,
+  thresholds,
+}: {
+  pieces: S["PieceScore"][];
+  thresholds: S["Thresholds"] | null;
+}) {
+  return (
+    <details className="parts">
+      <summary>{count(pieces.length, "part")}</summary>
+      <ol>
+        {pieces.map((p) => (
+          <li key={p.part}>
+            <span className="parts__n">Part {p.part + 1}</span>{" "}
+            {p.status === "scored" && p.p_ai !== null ? (
+              <CommandScore p={p.p_ai} verdict={p.verdict} thresholds={thresholds} />
+            ) : (
+              <span className="none">{reasonText(p.reason ?? p.status)}</span>
+            )}
+          </li>
+        ))}
+      </ol>
+    </details>
+  );
+}
+
+function ScoreCell({ e, thresholds }: { e: S["EventItem"]; thresholds: S["Thresholds"] | null }) {
+  if (e.scoring === "scored" && e.p_ai !== null) {
+    return (
+      <>
+        <CommandScore p={e.p_ai} verdict={e.verdict} thresholds={thresholds} />
+        {e.pieces.length > 1 && (
+          <>
+            <span className="cell-sub">highest of the parts</span>
+            <PieceList pieces={e.pieces} thresholds={thresholds} />
+          </>
+        )}
+      </>
+    );
+  }
+  if (e.scoring === "pending") return <span className="none">Waiting for the worker</span>;
+  return <span className="none">{reasonText(e.reason)}</span>;
+}
+
+function CommandNotes({ e }: { e: S["EventItem"] }) {
+  const rule = e.pieces.find((p) => p.unwrap_rule)?.unwrap_rule;
+  const notes: string[] = [];
+  if (rule) notes.push(`Wrapper removed by rule ${rule}; the inner command was scored`);
+  if (e.nested_in_seq !== null) notes.push(`Runs inside #${e.nested_in_seq}`);
+  if (e.truncated) notes.push("Truncated by the sensor");
+  if (!notes.length) return null;
+  return <span className="cmd-note">{notes.join(" · ")}</span>;
+}
+
+/** The session timeline with the trace gutter. Thresholds and release come from the events page itself. */
+export function Timeline({
+  sessionId,
+  release,
+  nScoredKinds,
+  nAll,
+}: {
+  sessionId: number;
+  release: S["ReleaseRef"] | null;
+  nScoredKinds: number;
+  nAll: number;
+}) {
+  const [withExec, setWithExec] = useState(false);
+  const q = useEvents(sessionId, withExec);
+  const events = useMemo(() => q.data?.pages.flatMap((p) => p.items) ?? [], [q.data]);
+  const first = q.data?.pages[0];
+  const thresholds = first?.command_thresholds ?? release?.thresholds?.commands ?? null;
+  const cal = (first?.release ?? release)?.calibration;
+  const scale = useMemo(() => traceScale(cal), [cal]);
+  const cross = useMemo(() => crossings(events, scale), [events, scale]);
+  const bySeq = useMemo(() => {
+    const m = new Map<number, typeof cross>();
+    for (const c of cross) m.set(c.seq, [...(m.get(c.seq) ?? []), c]);
+    return m;
+  }, [cross]);
+  const total = withExec ? nAll : nScoredKinds;
+
+  return (
+    <section className="timeline-wrap" aria-labelledby="tl-h">
+      <div className="timeline-head">
+        <h2 id="tl-h">
+          Timeline
+          <span className="meta">
+            {q.isPending
+              ? "Loading…"
+              : events.length < total
+                ? `Showing 1–${events.length} of ${count(total, "line")}`
+                : count(events.length, "line")}
+          </span>
+        </h2>
+        <label className="check">
+          <input
+            type="checkbox"
+            checked={withExec}
+            onChange={(e) => {
+              setWithExec(e.target.checked);
+            }}
+          />
+          Show child exec (context only)
+        </label>
+      </div>
+      <TraceLegend scale={scale} cal={cal} />
+      {cross.length > 0 && (
+        <nav className="crossings" aria-label="Trace crossings">
+          <span className="meta">Crossings:</span>
+          <ul>
+            {cross.map((c) => (
+              <li key={`${c.seq}-${c.stat}`}>
+                <a href={`#cmd-${c.seq}`} title={crossingText(c)}>
+                  {c.stat === "rolling" ? "Rolling" : "CUSUM"} {c.up ? "up" : "down"} at #{c.seq}
+                </a>
+              </li>
+            ))}
+          </ul>
+        </nav>
+      )}
+      {q.isError && (
+        <ErrorNotice what="the timeline" error={q.error} retry={() => void q.refetch()} />
+      )}
+      <div className="panel timeline-panel">
+        <table className="timeline">
+          <caption className="sr-only">
+            Commands of the session in order, with the model's P(AI) per command and the session
+            trace.
+          </caption>
+          <thead>
+            <tr>
+              <th scope="col" className="trace-h">
+                <span className="sr-only">
+                  Trace: rolling mean and CUSUM of AI evidence against their alert levels; notches
+                  mark crossings
+                </span>
+                <span aria-hidden="true">Trace</span>
+              </th>
+              <th scope="col" className="col-n">
+                #
+              </th>
+              <th scope="col" className="col-time">
+                Time
+              </th>
+              <th
+                scope="col"
+                className="col-cap"
+                title="How the line was captured. Shown for context; never model input."
+              >
+                Capture
+              </th>
+              <th scope="col">Command</th>
+              <th scope="col" className="col-score">
+                P(AI){" "}
+                {thresholds ? (
+                  <span className="th-note">
+                    alert ≥ {prob(thresholds.alert)} · balanced ≥ {prob(thresholds.balanced)}
+                  </span>
+                ) : (
+                  <span className="th-note">no thresholds</span>
+                )}
+              </th>
+            </tr>
+          </thead>
+          <tbody>
+            {events.map((e, i) => (
+              <tr key={e.seq} id={`cmd-${e.seq}`}>
+                <TraceCell
+                  prev={events[i - 1]?.trace ?? null}
+                  cur={e.trace}
+                  next={events[i + 1]?.trace ?? null}
+                  scale={scale}
+                  notches={bySeq.get(e.seq) ?? []}
+                />
+                <th scope="row" className="col-n">
+                  {e.seq}
+                </th>
+                <td className="col-time" title={utc(e.ts)}>
+                  {utcTime(e.ts)}
+                </td>
+                <td className="col-cap">{CAPTURE[e.kind]}</td>
+                <td className={`cmd${e.kind === "exec" ? " cmd--context" : ""}`}>
+                  <CommandText text={e.text} />
+                  <CommandNotes e={e} />
+                </td>
+                <td className="col-score">
+                  <ScoreCell e={e} thresholds={thresholds} />
+                </td>
+              </tr>
+            ))}
+            {!q.isPending && events.length === 0 && !q.isError && (
+              <tr>
+                <td className="trace" />
+                <td colSpan={5} className="empty-row">
+                  No commands in this session{withExec ? "" : " (typed or sh -c)"}.
+                </td>
+              </tr>
+            )}
+          </tbody>
+        </table>
+      </div>
+      {q.hasNextPage && (
+        <button
+          type="button"
+          className="btn load-more"
+          disabled={q.isFetchingNextPage}
+          onClick={() => void q.fetchNextPage()}
+        >
+          {q.isFetchingNextPage ? "Loading…" : "Load the next 500 lines"}
+        </button>
+      )}
+    </section>
+  );
+}

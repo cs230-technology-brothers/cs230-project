@@ -20,6 +20,8 @@ export default tseslint.config(
     rules: {
       "no-restricted-syntax": ["error", ...bannedSyntax],
       "@typescript-eslint/consistent-type-imports": "error",
+      // Horizontally scrolling tables sit in a labelled region that must take focus to scroll by keyboard.
+      "jsx-a11y/no-noninteractive-tabindex": ["error", { roles: ["tabpanel", "region"], tags: [] }],
     },
   },
   {

@@ -1,0 +1,269 @@
+// Typed API fixtures and msw handlers for the screen tests. Shapes follow schema.d.ts, so a contract change breaks here.
+import { HttpResponse, http } from "msw";
+import type { S } from "../api/queries";
+import { SESSION } from "./render";
+
+export const T0 = "2026-10-25T10:00:00Z";
+
+export const THRESHOLDS: S["Thresholds"] = { alert: 0.9964, balanced: 0.5 };
+
+export const CALIBRATION: S["CalibrationSummary"] = {
+  a_ref: 4,
+  alpha: 0.01,
+  calibration_hash: "c0ffee1234567890",
+  clip: 6,
+  created_at: T0,
+  cusum_threshold: 8,
+  fa_count: 0,
+  fa_n: 120,
+  fa_upper95: 0.0247,
+  k: 10,
+  kappa: 0.5,
+  n_min: 5,
+  provisional: true,
+  rolling_threshold: 1.2,
+};
+
+export const RELEASE: S["ReleaseRef"] = {
+  activated_at: T0,
+  calibration: CALIBRATION,
+  fake: false,
+  registered: true,
+  runtime: "onnx-cpu",
+  scrubber_version: "scrub-3",
+  tag: "authorship-20261024-131347",
+  thresholds: { commands: THRESHOLDS, windows: { alert: 0.95, balanced: 0.5 } },
+  unwrap_version: "unwrap-2",
+};
+
+export const HEURISTIC: S["Heuristic"] = {
+  anchor_comm: "node",
+  flagged: true,
+  harness_names: ["claude"],
+  kind: "heuristic",
+  no_tty: true,
+  parent_comms: ["node", "bash"],
+  summary: "no TTY · parent node",
+};
+
+const SCORE: S["SessionScore"] = {
+  calibration_hash: CALIBRATION.calibration_hash,
+  cusum: 9.1,
+  cusum_max: 9.1,
+  cusum_threshold: 8,
+  mean_logodds: 2.4,
+  n_kept: 12,
+  n_min: 5,
+  rolling: 2.1,
+  rolling_max: 2.5,
+  rolling_threshold: 1.2,
+  trigger_seq: 7,
+  updated_at: T0,
+};
+
+const ALERT_REF: S["AlertRef"] = {
+  closed_at: null,
+  id: "a1b2c3d4-0000-4000-8000-000000000001",
+  opened_at: T0,
+  severity: "high",
+  status: "new",
+  trigger: "rolling",
+  trigger_seq: 7,
+  updated_at: T0,
+};
+
+export const SUMMARY: S["SessionSummary"] = {
+  alert: ALERT_REF,
+  end_reason: null,
+  ended_at: null,
+  heuristic: HEURISTIC,
+  host: { id: "h0000000-0000-4000-8000-000000000001", kind: "sensor", name: "lab-vm-1" },
+  id: 42,
+  last_event_at: T0,
+  n_events: 3,
+  purged: false,
+  recent_logodds: [1, 2, 3],
+  score: SCORE,
+  scrub_quarantined: 0,
+  session_id: "5e550000-0000-4000-8000-000000000042",
+  started_at: T0,
+  user: { name_hmac: "abcdef0123456789", uid: 1000 },
+  verdict: null,
+};
+
+export const ALERT: S["AlertItem"] = {
+  calibration_hash: CALIBRATION.calibration_hash,
+  closed_at: null,
+  closed_severity: null,
+  id: ALERT_REF.id,
+  opened_at: T0,
+  session: SUMMARY,
+  severity: "high",
+  status: "new",
+  trigger: "rolling",
+  trigger_seq: 7,
+  updated_at: T0,
+};
+
+export const ALERT_DETAIL: S["AlertDetail"] = {
+  ...ALERT,
+  history: [
+    {
+      actor_email: null,
+      created_at: T0,
+      data: { severity: "high" },
+      id: 1,
+      kind: "opened",
+      note: null,
+    },
+  ],
+  snapshot: {
+    alpha: 0.01,
+    cusum_max: 9.1,
+    cusum_threshold: 8,
+    margin: 1.3,
+    provisional: true,
+    release_tag: RELEASE.tag,
+    rolling_max: 2.5,
+    rolling_threshold: 1.2,
+    runtime: "onnx-cpu",
+  },
+};
+
+export const COUNTS: S["EventCounts"] = {
+  exec: 4,
+  nested: 0,
+  pieces_failed: 0,
+  pieces_masked: 1,
+  pieces_scored: 2,
+  pieces_skipped: 0,
+  quarantined: 0,
+  shell_c: 2,
+  typed_line: 1,
+  unscored: 0,
+};
+
+export const DETAIL: S["SessionDetail"] = {
+  ...SUMMARY,
+  counts: COUNTS,
+  parent_session_id: null,
+  release: RELEASE,
+  root_session_id: SUMMARY.session_id,
+};
+
+function event(seq: number, over: Partial<S["EventItem"]>): S["EventItem"] {
+  return {
+    kind: "shell_c",
+    logodds: null,
+    nested_in_seq: null,
+    p_ai: null,
+    pieces: [],
+    reason: null,
+    redactions: {},
+    scoring: "scored",
+    seq,
+    status: "ok",
+    text: "true",
+    trace: { cusum: null, n_kept: 0, rolling: null },
+    truncated: false,
+    ts: T0,
+    verdict: null,
+    ...over,
+  };
+}
+
+export const SCRIPT_TEXT = `echo "<script>alert(1)</script>" > /tmp/x.html`;
+export const REDACTED_TEXT = "curl -H 'Authorization: <REDACTED:bearer_token>' https://api.example";
+
+export const EVENTS: S["EventItem"][] = [
+  event(1, {
+    kind: "typed_line",
+    text: SCRIPT_TEXT,
+    p_ai: 0.12,
+    logodds: -2,
+    verdict: "human",
+    trace: { cusum: 0, n_kept: 1, rolling: -2 },
+  }),
+  event(2, {
+    text: REDACTED_TEXT,
+    p_ai: 0.9981,
+    logodds: 6.2,
+    verdict: "ai",
+    redactions: { bearer_token: 1 },
+    trace: { cusum: 9.1, n_kept: 6, rolling: 2.1 },
+  }),
+  event(3, {
+    text: "  ",
+    scoring: "not_scored",
+    reason: "masked",
+    trace: { cusum: 9.1, n_kept: 6, rolling: 2.1 },
+  }),
+];
+
+export const EVENT_PAGE: S["EventPage"] = {
+  command_thresholds: THRESHOLDS,
+  items: EVENTS,
+  next_after_seq: null,
+  release: RELEASE,
+};
+
+export const MODEL: S["ModelStatus"] = {
+  alerts_enabled: true,
+  queue: { failed: 0, oldest_queued_age_s: 4, queued: 3, running: 1 },
+  release: RELEASE,
+  worker: {
+    heartbeat_age_s: 2,
+    matches_release: true,
+    model_loaded: true,
+    release_tag: RELEASE.tag,
+    runtime: "onnx-cpu",
+    status: "ok",
+    workers: 1,
+  },
+};
+
+export const HOST: S["Host"] = {
+  capture_stats: {},
+  clock_skew_s: null,
+  created_at: T0,
+  enrollment_token: { status: "none" },
+  health: { conditions: [], status: "healthy" },
+  host_token: { status: "active" },
+  id: SUMMARY.host.id,
+  kind: "sensor",
+  last_seen_at: T0,
+  last_session_at: T0,
+  late_redactions: 0,
+  n_sessions: 12,
+  name: "lab-vm-1",
+  open_alerts: 1,
+  scrub_budget_refusals: 0,
+  scrub_timeouts: 0,
+  scrubber_version: "scrub-3",
+  sensor_version: "0.3.0",
+  status: "active",
+  unresolved_causes: 0,
+};
+
+/** Signed in plus the header's model chip; add screen handlers with `server.use`. */
+export function signedIn(role: "analyst" | "admin" = "analyst") {
+  return [
+    http.get("/api/v1/auth/session", () =>
+      HttpResponse.json({ ...SESSION, user: { ...SESSION.user, role } }),
+    ),
+    http.get("/api/v1/model", () => HttpResponse.json(MODEL)),
+  ];
+}
+
+export const alertPage = (items: S["AlertItem"][], newCount = items.length): S["AlertPage"] => ({
+  items,
+  new_count: newCount,
+  next_cursor: null,
+  release: RELEASE,
+});
+
+export const sessionPage = (items: S["SessionSummary"][]): S["SessionPage"] => ({
+  items,
+  next_cursor: null,
+  release: RELEASE,
+});

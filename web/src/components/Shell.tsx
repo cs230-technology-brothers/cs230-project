@@ -2,6 +2,7 @@ import type { ReactNode } from "react";
 import { Link, NavLink, Outlet } from "react-router";
 import { useSession } from "../auth/session";
 import { ThemeSwitch } from "../theme/ThemeSwitch";
+import { ModelChip } from "./ModelChip";
 import { UserMenu } from "./UserMenu";
 import { Wordmark } from "./Wordmark";
 
@@ -44,6 +45,7 @@ export function Shell({
           </nav>
         )}
         <div className="header-end">
+          {nav && <ModelChip />}
           <ThemeSwitch />
           {signedIn && session && <UserMenu session={session} />}
         </div>
