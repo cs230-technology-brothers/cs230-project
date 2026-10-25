@@ -66,6 +66,20 @@ def test_an_event_that_overruns_alone_is_a_timeout_and_the_rest_is_scrubbed(tmp_
         pool.close()
 
 
+def test_partial_ok_returns_what_finished_and_marks_the_rest_skipped(tmp_path: Path) -> None:
+    pool = ScrubPool(1, event_budget_s=0.3, batch_budget_s=0.7, target=SLOW)
+    try:
+        texts = ["ls", *[f"HANG:{tmp_path / str(n)}" for n in range(6)], "pwd"]
+        results = pool.scrub_batch("h", texts, partial_ok=True)
+        assert len(results) == len(texts)
+        assert results[0].text == "ls" and not results[0].skipped
+        assert results[1].timed_out and not results[1].skipped  # overran its own budget
+        assert all(r.skipped and r.text == "" for r in results[-3:])
+        assert not any(r.skipped and r.timed_out for r in results)
+    finally:
+        pool.close()
+
+
 def run_all(pool: ScrubPool, hosts: list[str]) -> list[str]:
     """One `SLEEP` batch per host, all at once: 'ok' or the name of the error."""
     outcomes: list[str] = [""] * len(hosts)

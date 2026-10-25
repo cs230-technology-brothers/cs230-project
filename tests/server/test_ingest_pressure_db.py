@@ -115,6 +115,65 @@ def test_budget_exhaustion_is_503_and_stores_nothing(ingest_slow: Ingest) -> Non
     assert ingest.q("SELECT scrub_timeouts FROM hosts WHERE id = :h", h=host_id)[0][0] == 0
 
 
+def test_the_nth_attempt_of_a_refused_batch_is_accepted_with_the_unfinished_events_quarantined(
+    ingest_slow: Ingest,
+) -> None:
+    ingest = ingest_slow
+    host_id, token = ingest.enrolled()
+    retries = ingest.settings.rogue_scrub_budget_retries
+    assert retries == 3
+    events = [event(0, text="ls"), event(1, text="HANG"), event(2, text="HANG"), event(3, text="pwd")]
+    data = ingest.batch(host_id, [session(events)])
+    for attempt in range(1, retries):
+        response = ingest.send(token, data)
+        assert (response.status_code, response.json()) == (503, {"error": "scrub_budget"})
+        assert counts(ingest, host_id) == (0, 0, 0)  # nothing stored by a refused attempt
+        refusals = ingest.q("SELECT scrub_budget_refusals FROM hosts WHERE id = :h", h=host_id)[0][0]
+        assert refusals == attempt
+    response = ingest.send(token, data)
+    assert response.status_code == 202, response.text
+    body = response.json()
+    assert (body["accepted"], body["duplicates"]) == (4, 0)
+    assert [(q["seq"], q["kinds"]) for q in body["quarantined"]] == [
+        (1, ["scrub_timeout"]),
+        (2, ["scrub_budget"]),
+        (3, ["scrub_budget"]),
+    ]
+    assert body["unscored"] == {"scrub_timeout": 1, "scrub_budget": 2}
+    rows = ingest.q(
+        "SELECT e.seq, e.status, e.text, s.reason FROM events e JOIN sessions x ON x.id = e.session_pk"
+        " LEFT JOIN scores s ON s.event_id = e.id WHERE x.host_id = :h ORDER BY e.seq",
+        h=host_id,
+    )
+    assert [(r.seq, r.status, r.reason) for r in rows] == [
+        (0, "ok", None),
+        (1, "quarantined", "scrub_timeout"),
+        (2, "quarantined", "scrub_budget"),
+        (3, "quarantined", "scrub_budget"),
+    ]
+    assert rows[0].text == "ls"
+    assert {r.text for r in rows[1:]} == {"<REDACTED:scrub_timeout>"}
+    host = ingest.q("SELECT scrub_budget_refusals, scrub_timeouts FROM hosts WHERE id = :h", h=host_id)[0]
+    assert tuple(host) == (retries - 1, 1)  # the accepted attempt is not a refusal
+    assert ingest.send(token, data).status_code == 200  # the stored response replays
+
+
+def test_the_refusal_count_is_per_batch_id_and_a_batch_that_fits_the_budget_is_stored_whole(
+    ingest_slow: Ingest,
+) -> None:
+    ingest = ingest_slow
+    host_id, token = ingest.enrolled()
+    slow = ingest.batch(host_id, [session([event(n, text="HANG") for n in range(6)])])
+    assert ingest.send(token, slow).status_code == 503
+    assert ingest.send(token, slow).status_code == 503
+    other = ingest.batch(host_id, [session([event(n, text="HANG") for n in range(6)])])
+    assert ingest.send(token, other).status_code == 503  # a new batch_id starts at its own first attempt
+    fine = ingest.batch(host_id, [session([event(0), event(1, text="pwd")])])
+    assert ingest.send(token, fine).status_code == 202
+    assert ingest.q("SELECT scrub_budget_refusals FROM hosts WHERE id = :h", h=host_id)[0][0] == 3
+    assert ingest.q("SELECT count(*) FROM rate_limits WHERE key LIKE :k", k=f"scrubbudget:{host_id}:%")[0][0] == 2
+
+
 def test_events_that_time_out_alone_are_counted_on_the_host(ingest_slow: Ingest) -> None:
     ingest = ingest_slow
     host_id, token = ingest.enrolled()

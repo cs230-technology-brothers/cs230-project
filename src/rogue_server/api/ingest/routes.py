@@ -156,7 +156,7 @@ async def _store_batch(request: Request, host: auth.HostAuth) -> JSONResponse:
     prior = await run_in_threadpool(store.stored_response, engine, batch.batch_id, host.host_id)
     if prior is not None:
         return JSONResponse(prior, status_code=200)
-    scrubbed = await run_in_threadpool(store.rescrub, pool, host.host_id, batch)
+    scrubbed = await run_in_threadpool(store.rescrub, engine, settings, pool, host.host_id, batch)
     status, response = await run_in_threadpool(
         store.store_batch, engine, settings, host.host_id, batch, scrubbed, _ip(request)
     )

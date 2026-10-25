@@ -147,13 +147,47 @@ def _stored(key: Key, event_id: int, kind: str, cause_sid: Any, cause_seq: int |
     return Node(session_id=key[0], seq=key[1], kind=kind, is_shell=bool(is_shell), cause=cause, id=event_id)
 
 
-def rescrub(pool: ScrubPool, host_id: str, batch: Batch) -> list[ScrubResult]:
+def rescrub(engine: Engine, settings: Settings, pool: ScrubPool, host_id: str, batch: Batch) -> list[ScrubResult]:
+    """Re-scrub a batch. When the 5 s batch budget runs out the batch is refused (503, nothing stored) so the sensor
+    resends it; the Nth attempt of one batch_id (`ROGUE_SCRUB_BUDGET_RETRIES`) is taken as it stands instead, with the
+    events not finished in time marked `skipped`, so a host cannot be stalled by its own slow input."""
+    key = _refusal_key(host_id, batch.batch_id)
+    final = _budget_refusals(engine, key) + 1 >= settings.rogue_scrub_budget_retries
     try:
-        return pool.scrub_batch(host_id, [event.text for session in batch.sessions for event in session.events])
+        return pool.scrub_batch(
+            host_id, [event.text for session in batch.sessions for event in session.events], partial_ok=final
+        )
     except PoolBusyError:
         raise retry_later(503, "busy", 5) from None
     except BudgetExhaustedError:  # nothing was stored, so the sensor can resend the whole batch
+        _count_budget_refusal(engine, host_id, key)
         raise retry_later(503, "scrub_budget", 10) from None
+
+
+def _refusal_key(host_id: str, batch_id: UUID) -> str:
+    return f"scrubbudget:{host_id}:{batch_id}"
+
+
+def _budget_refusals(engine: Engine, key: str) -> int:
+    with engine.connect() as conn:
+        return conn.execute(
+            text("SELECT COALESCE(sum(hits), 0) FROM rate_limits WHERE key = :key"), {"key": key}
+        ).scalar_one()
+
+
+def _count_budget_refusal(engine: Engine, host_id: str, key: str) -> None:
+    with engine.begin() as conn:
+        conn.execute(
+            text(
+                "INSERT INTO rate_limits (key, window_start, hits) VALUES (:key, date_trunc('hour', now()), 1)"
+                " ON CONFLICT (key, window_start) DO UPDATE SET hits = rate_limits.hits + 1"
+            ),
+            {"key": key},
+        )
+        conn.execute(
+            text("UPDATE hosts SET scrub_budget_refusals = scrub_budget_refusals + 1 WHERE id = :host"),
+            {"host": host_id},
+        )
 
 
 def iso(value: datetime) -> str:
@@ -332,9 +366,10 @@ def _write_events(
 def _judge(node: Node, result: ScrubResult, mismatch: bool) -> None:
     """Decide the stored text, status and reason of one event from its re-scrub result."""
     event = node.payload
-    if result.timed_out:
-        node.text, node.status, node.reason = TIMEOUT_TEXT, "quarantined", "scrub_timeout"
-        node.hit_kinds = ["scrub_timeout"]
+    if result.timed_out or result.skipped:
+        reason = "scrub_timeout" if result.timed_out else "scrub_budget"
+        node.text, node.status, node.reason = TIMEOUT_TEXT, "quarantined", reason
+        node.hit_kinds = [reason]
     elif result.counts or result.text != event.text:
         node.text, node.status, node.reason = result.text, "quarantined", "late_redaction"
         node.hit_kinds = sorted(result.counts)

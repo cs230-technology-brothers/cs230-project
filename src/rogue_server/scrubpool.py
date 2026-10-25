@@ -6,7 +6,9 @@ The children get no environment beyond PATH and PYTHONPATH, so a scrubber bug ca
 
 The batch budget is a wall-clock cap that includes respawns. When it runs out before every event was tried, the whole
 batch is refused (`BudgetExhaustedError`, a 503) so the sensor resends it: an event is quarantined as a timeout only
-when it alone overran its own budget. At most `size + queue` threads are ever inside `scrub_batch`.
+when it alone overran its own budget. A caller that has refused the same batch often enough passes `partial_ok`: the
+events not finished in time then come back `skipped` instead. At most `size + queue` threads are ever inside
+`scrub_batch`.
 """
 
 import contextlib
@@ -36,6 +38,7 @@ class ScrubResult:
     text: str
     counts: dict[str, int] = field(default_factory=dict)
     timed_out: bool = False
+    skipped: bool = False  # never finished: the batch budget ran out first (only with `partial_ok`)
 
 
 class PoolBusyError(Exception):
@@ -141,9 +144,10 @@ class ScrubPool:
         with self._lock:
             return self._hosts.setdefault(host, threading.BoundedSemaphore(self.per_host))
 
-    def scrub_batch(self, host: str, texts: list[str]) -> list[ScrubResult]:
+    def scrub_batch(self, host: str, texts: list[str], *, partial_ok: bool = False) -> list[ScrubResult]:
         """One result per text. Raises PoolBusyError when the pool's queue is full or this host's slots or the pool
-        stay busy past the wait, and BudgetExhaustedError when the batch budget ends before every event was tried."""
+        stay busy past the wait, and BudgetExhaustedError when the batch budget ends before every event was tried
+        (unless `partial_ok`, which marks the rest `skipped`)."""
         if not texts:
             return []
         if not self._admitted.acquire(blocking=False):  # bounds the threadpool threads parked here
@@ -157,7 +161,7 @@ class ScrubPool:
                 if not self._slots.acquire(timeout=max(0.0, waited_until - time.monotonic())):
                     raise PoolBusyError
                 try:
-                    return self._run(texts)
+                    return self._run(texts, partial_ok)
                 finally:
                     self._slots.release()
             finally:
@@ -165,10 +169,19 @@ class ScrubPool:
         finally:
             self._admitted.release()
 
-    def _run(self, texts: list[str]) -> list[ScrubResult]:
+    def _run(self, texts: list[str], partial_ok: bool) -> list[ScrubResult]:
+        results: list[ScrubResult] = []
+        try:
+            self._fill(texts, results)
+        except BudgetExhaustedError:
+            if not partial_ok:
+                raise
+            results.extend(ScrubResult(text="", skipped=True) for _ in texts[len(results) :])
+        return results
+
+    def _fill(self, texts: list[str], results: list[ScrubResult]) -> None:
         deadline = time.monotonic() + self.batch_budget_s
         worker: _Worker | None = None
-        results: list[ScrubResult] = []
         try:
             worker = self._take(deadline)
             for text in texts:
@@ -195,7 +208,6 @@ class ScrubPool:
         finally:
             if worker is not None:
                 self._give_back(worker)
-        return results
 
     def _take(self, deadline: float) -> _Worker:
         with self._lock:

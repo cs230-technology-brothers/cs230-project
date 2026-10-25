@@ -73,3 +73,25 @@ def test_a_duplicate_or_invalid_name_fails_with_nothing_on_stdout(
     assert capsys.readouterr().out == ""
     assert main(["create-host", "--name", "bad/name"]) == 2
     assert capsys.readouterr().out == ""
+
+
+def test_unlock_user_clears_every_lockout_counter_and_is_audited(
+    authapp: AuthApp, cli_env: dict[str, str], capsys: pytest.CaptureFixture[str]
+) -> None:
+    email, _ = authapp.user("admin")
+    owner = authapp.new_client("198.51.100.7")
+    assert authapp.login(email, client=owner).status_code == 200
+    for _ in range(5):
+        authapp.login(email, "wrong password 12", client=authapp.new_client("203.0.113.9"))
+    assert authapp.login(email, client=authapp.new_client("203.0.113.9")).status_code == 401  # locked
+    for _ in range(4):
+        authapp.login(email, "wrong password 12", client=owner)  # 4 failures on the trusted device's bucket
+    assert main(["unlock-user", "--email", email.upper()]) == 0
+    out, err = capsys.readouterr()
+    assert out == "" and "cleared 3 lockout counters" in err  # per IP, account-wide and per device
+    assert authapp.q("SELECT 1 FROM rate_limits WHERE (key LIKE 'lock%') AND hits > 0") == []
+    assert authapp.login(email, client=authapp.new_client("203.0.113.9")).status_code == 200
+    (row,) = authapp.audit("user.unlocked")
+    assert (row.actor_type, row.actor_id) == ("system", "cli")
+    assert row.detail == {"counters_cleared": 3}
+    assert main(["unlock-user", "--email", "nobody@lab.test"]) == 1

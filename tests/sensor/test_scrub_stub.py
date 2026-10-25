@@ -4,6 +4,7 @@ import importlib
 import importlib.util
 import json
 import sys
+import time
 import types
 import uuid
 from datetime import UTC, datetime
@@ -41,6 +42,15 @@ SECRETS = [
     ("mysql --password='s3cretpw'", "s3cretpw"),
     ("sshpass -p s3cretpw ssh h", "s3cretpw"),
     ("password: 'hunter2hunter2'", "hunter2hunter2"),
+    ("MYTOKEN=abcd1234efgh", "abcd1234efgh"),
+    ("APITOKEN=abcd1234efgh", "abcd1234efgh"),
+    ("DBPASSWORD=hunter2hunter2", "hunter2hunter2"),
+    ("export my_api_key=zzzz1234yyyy", "zzzz1234yyyy"),
+    ("STRIPE_APIKEY=zzzz1234yyyy", "zzzz1234yyyy"),
+    ("mysql -u root -ps3cretpw db", "s3cretpw"),
+    ("mysqldump -h db -u root -ps3cretpw db > out.sql", "s3cretpw"),
+    ("mariadb -e 'select 1' -p's3cretpw'", "s3cretpw"),
+    ("/usr/bin/mysql --host=h -ps3cretpw", "s3cretpw"),
 ]
 
 
@@ -60,8 +70,33 @@ def test_the_stub_still_redacts_the_original_patterns_and_leaves_plain_commands_
         assert stub_scrub(plain) == (plain, {})
 
 
+def test_mysql_p_is_redacted_only_after_a_mysql_client_and_a_bare_p_is_left_alone() -> None:
+    for plain in (
+        "mysql -u root -p mydb", "mysql -P 3306 -h db", "mysqldump --protocol=tcp db", "grep -ps3cretpw file",
+        "mysql -u a | tee -ps3cretpw", "echo mysql; ls -ps3cretpw",
+    ):  # fmt: skip
+        assert stub_scrub(plain) == (plain, {})
+    assert stub_scrub("mysql -ps3cretpw")[1] == {"password_flag": 1}
+
+
+def test_a_keyword_inside_a_variable_name_is_enough() -> None:
+    out, found = stub_scrub("MYTOKEN=abcd1234 DBPASSWORD=hunter22 X_SECRET_KEY=s3cretvalue")
+    assert (
+        out == "MYTOKEN=<REDACTED:credential_assignment> DBPASSWORD=<REDACTED:credential_assignment> "
+        "X_SECRET_KEY=<REDACTED:credential_assignment>"
+    )
+    assert found == {"credential_assignment": 3}
+
+
+@pytest.mark.parametrize("text", ["mysql " * 20000, "token" * 40000, "a_" * 50000, "mysql -u a " * 10000])
+def test_the_new_patterns_stay_linear_on_adversarial_input(text: str) -> None:
+    started = time.monotonic()
+    stub_scrub(text)
+    assert time.monotonic() - started < 3
+
+
 def test_redaction_is_idempotent() -> None:
-    once, _ = stub_scrub("DB_PASSWORD=hunter2hunter2 --password x1234 " + GH)
+    once, _ = stub_scrub("DB_PASSWORD=hunter2hunter2 MYTOKEN=abcd1234 mysql -ps3cretpw --password x1234 " + GH)
     assert stub_scrub(once) == (once, {})
 
 

@@ -29,6 +29,7 @@ API_TABLES: dict[str, str] = {
     "alert_events": "SELECT, INSERT",
     "users": "SELECT, INSERT, UPDATE",
     "auth_sessions": "SELECT, INSERT, UPDATE",
+    "trusted_devices": "SELECT, INSERT, UPDATE, DELETE",  # a locked or evicted device is deleted
     "rate_limits": "SELECT, INSERT, UPDATE",
     "audit_log": "SELECT, INSERT",
     "jobs": "SELECT, INSERT, UPDATE",
@@ -38,7 +39,7 @@ API_TABLES: dict[str, str] = {
 }
 
 # rogue_worker: no privilege on event_context, session_context, ingest_batches, users, host_tokens,
-# enrollment_tokens, auth_sessions and rate_limits, so capture context never reaches the model.
+# enrollment_tokens, auth_sessions, trusted_devices and rate_limits, so capture context never reaches the model.
 WORKER_TABLES: dict[str, str] = {
     "sessions": "SELECT",
     "hosts": "SELECT",

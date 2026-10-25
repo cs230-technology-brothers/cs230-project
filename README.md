@@ -40,3 +40,11 @@ designed in [docs/design/architecture.md](docs/design/architecture.md).
 
 On the lab stack, `just host-create NAME` creates a sensor host and prints its enrollment token once (stdout only). The
 first analyst is the bootstrap admin from `deploy/.env`, who must change the password on first login.
+
+- `just user-unlock EMAIL` clears the login lockout of a user. Use it when a user with no trusted device yet (the
+  bootstrap admin before the first login) was locked out by bad attempts. In compose every client reaches the api from
+  the Docker `front` gateway IP, so the per-IP limit is effectively global; a signed-in browser keeps working through its
+  `__Host-rogue_device` cookie.
+- An old `replay-state` volume (created before the mode and ownership checks) is refused: run `just stack-down -v` (this
+  also deletes the database volume). A stale `~/.local/state/rogue-replay` from an old stack holds a token the new
+  server does not know: pass `--re-enroll` to the replay client, or remove the directory.

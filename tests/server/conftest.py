@@ -85,6 +85,15 @@ def authapp(auth: Ingest) -> Iterator[AuthApp]:
 
 
 @pytest.fixture
+def authapp_week(migrated: Cluster) -> Iterator[AuthApp]:
+    """Like `authapp`, with ROGUE_DEVICE_COOKIE_DAYS=7."""
+    for ingest in _ingest(migrated, ScrubPool(1), "https://testserver", rogue_device_cookie_days=7):
+        ingest.q("DELETE FROM rate_limits")
+        yield AuthApp(ingest)
+        ingest.q("DELETE FROM users WHERE email LIKE '%@lab.test'")
+
+
+@pytest.fixture
 def ingest_tiny_budget(migrated: Cluster) -> Iterator[Ingest]:
     """A pool whose per-event budget no scrub can meet, to exercise the timeout path."""
     yield from _ingest(migrated, ScrubPool(1, event_budget_s=1e-9))

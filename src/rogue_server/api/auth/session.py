@@ -125,3 +125,15 @@ def revoke_user_sessions(conn: Connection, user_id: str) -> None:
         text("UPDATE auth_sessions SET revoked_at = now() WHERE user_id = :user AND revoked_at IS NULL"),
         {"user": user_id},
     )
+
+
+def count_password_failure(engine: Engine, session_id: str) -> int:
+    """Count one wrong `current_password` on this session. Returns the wrong guesses it has made so far."""
+    with engine.begin() as conn:
+        return conn.execute(
+            text(
+                "UPDATE auth_sessions SET password_failures = password_failures + 1"
+                " WHERE id = :id RETURNING password_failures"
+            ),
+            {"id": session_id},
+        ).scalar_one()

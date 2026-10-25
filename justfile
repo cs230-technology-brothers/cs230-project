@@ -85,7 +85,9 @@ replay *args:
 # (needs the stack up and `just stack-env-dev`). Arguments replace the default input: input first, then options, e.g.
 #   just stack-replay /data/processed/nl2bash.parquet --limit 5 --kind typed_line
 # The dev enroll token goes into deploy/secrets/replay_enroll_token (0644 in a 0700 directory, gitignored; the
-# container user is not the host user) and is mounted as a compose secret; it is never printed or put in the environment. `--kind` and `--tty` default to label-blind values.
+# container user is not the host user) and is mounted as a compose secret; it is never printed or put in the environment.
+# The file is deleted when the run ends (the host token it earned lives in the replay-state volume, and the next run
+# writes the file again). `--kind` and `--tty` default to label-blind values.
 [positional-arguments]
 stack-replay *args:
     #!/usr/bin/env bash
@@ -95,6 +97,7 @@ stack-replay *args:
     token=$(sed -n 's/^ROGUE_DEV_ENROLL_TOKEN=//p' deploy/.env | head -n 1)
     if [[ -z "$token" ]]; then echo "no ROGUE_DEV_ENROLL_TOKEN in deploy/.env (run just stack-env-dev)" >&2; exit 1; fi
     (umask 133; printf '%s' "$token" > deploy/secrets/replay_enroll_token)
+    trap 'rm -f deploy/secrets/replay_enroll_token' EXIT
     chmod 644 deploy/secrets/replay_enroll_token
     unset token
     docker compose -f deploy/compose.yaml --profile dev run --rm --build replay "$@"
@@ -103,6 +106,12 @@ stack-replay *args:
 [positional-arguments]
 host-create name:
     docker compose -f deploy/compose.yaml exec -T api python -m rogue_server.admin create-host --name "$1"
+
+# Clear the login lockout of a user in the running stack (the way back in when the admin locked out before ever
+# getting a device cookie)
+[positional-arguments]
+user-unlock email:
+    docker compose -f deploy/compose.yaml exec -T api python -m rogue_server.admin unlock-user --email "$1"
 
 # Run the server tests against the throwaway Postgres of the `test` profile (127.0.0.1:55432); `just test` skips them
 [positional-arguments]

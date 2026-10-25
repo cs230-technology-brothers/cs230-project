@@ -21,6 +21,7 @@ WORKER_BLIND = [
     "host_tokens",
     "enrollment_tokens",
     "auth_sessions",
+    "trusted_devices",
     "rate_limits",
 ]
 

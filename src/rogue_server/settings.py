@@ -52,6 +52,7 @@ class Settings(BaseSettings):
     rogue_enrollment_ttl_hours: int = Field(24, ge=1)
     rogue_host_token_ttl_days: int = Field(90, ge=1)
     rogue_token_rotation_grace_hours: int = Field(24, ge=1)
+    rogue_device_cookie_days: int = Field(90, ge=1)
 
     rogue_model_release: str = ""
     rogue_models_source: str = "model-cache"
@@ -73,6 +74,7 @@ class Settings(BaseSettings):
     rogue_ingest_max_events: int = Field(1000, ge=1, le=1000)
     rogue_scrub_pool_size: int = Field(4, ge=1, le=32)
     rogue_ingest_max_inflight_per_host: int = Field(2, ge=1, le=16)
+    rogue_scrub_budget_retries: int = Field(3, ge=1, le=10)  # attempts of one batch_id before it is accepted
 
     @property
     def development(self) -> bool:

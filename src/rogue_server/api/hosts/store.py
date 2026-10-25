@@ -46,6 +46,7 @@ class Issued:
 HOST_SQL = (
     "SELECT h.id, h.name, h.kind, h.status, h.created_at, h.last_seen_at, h.sensor_version, h.scrubber_version,"
     " h.capture_stats, h.clock_skew_s, h.late_redactions, h.unresolved_causes, h.scrub_timeouts,"
+    " h.scrub_budget_refusals,"
     " ht.status AS ht_status, ht.expires_at AS ht_expires_at, et.status AS et_status, et.expires_at AS et_expires_at"
     " FROM hosts h"
     " LEFT JOIN LATERAL (SELECT CASE WHEN t.expires_at <= now() THEN 'expired' ELSE t.status END AS status,"
@@ -72,6 +73,7 @@ def _row_to_host(row: Any) -> dict[str, Any]:
         "late_redactions": row.late_redactions,
         "unresolved_causes": row.unresolved_causes,
         "scrub_timeouts": row.scrub_timeouts,
+        "scrub_budget_refusals": row.scrub_budget_refusals,
         "host_token": {"status": row.ht_status or "none", "expires_at": row.ht_expires_at},
         "enrollment_token": {"status": row.et_status or "none", "expires_at": row.et_expires_at},
     }

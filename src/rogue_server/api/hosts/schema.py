@@ -42,6 +42,7 @@ class Host(BaseModel):
     late_redactions: int
     unresolved_causes: int
     scrub_timeouts: int
+    scrub_budget_refusals: int
     host_token: TokenStatus
     enrollment_token: TokenStatus
 

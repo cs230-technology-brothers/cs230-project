@@ -1,21 +1,22 @@
 """The `/auth` routes: login, logout, session info and password change (architecture.md section 5, ADR 0005)."""
 
 from datetime import datetime
-from typing import Annotated, Literal, NoReturn
+from typing import Annotated, Any, Literal, NoReturn
 
 from fastapi import APIRouter, Depends, Request, Response
 from pydantic import BaseModel, ConfigDict, Field
-from sqlalchemy import Engine, text
+from sqlalchemy import Engine, Row, text
 
-from rogue_server.api.auth import guard, lockout, passwords, session
+from rogue_server.api.auth import guard, lockout, passwords, session, trusted
 from rogue_server.api.deps import ApiError, engine_of, forbidden, ip_of, settings_of
 from rogue_server.api.ingest.auth import audit, hit_rate_limit
-from rogue_server.api.ingest.errors import IngestError, retry_later
+from rogue_server.api.ingest.errors import IngestError
 from rogue_server.settings import Settings
 
 router = APIRouter(prefix="/api/v1/auth", tags=["auth"])
 
 LOGIN_PER_IP_MINUTE = 10
+PASSWORD_GUESSES_PER_SESSION = 5
 Role = Literal["analyst", "admin"]
 
 
@@ -68,6 +69,22 @@ def _clear_cookie(response: Response) -> None:
     response.delete_cookie(session.COOKIE, path="/", secure=True, httponly=True, samesite="strict")
 
 
+def _set_device_cookie(response: Response, raw: str, settings: Settings) -> None:
+    response.set_cookie(
+        trusted.COOKIE,
+        raw,
+        max_age=settings.rogue_device_cookie_days * 86400,
+        path="/",
+        secure=True,
+        httponly=True,
+        samesite="strict",
+    )
+
+
+def _clear_device_cookie(response: Response) -> None:
+    response.delete_cookie(trusted.COOKIE, path="/", secure=True, httponly=True, samesite="strict")
+
+
 def _session_out(settings: Settings, principal: session.Principal) -> SessionOut:
     key = settings.rogue_secret_key
     assert key is not None
@@ -102,10 +119,58 @@ def _login_failed(engine: Engine, user_key: str, reason: str, ip: str | None, *,
         )
 
 
+def _find_user(engine: Engine, email: str) -> Row[Any] | None:
+    with engine.connect() as conn:
+        return conn.execute(
+            text("SELECT id, password_hash, disabled FROM users WHERE lower(email) = lower(:email)"),
+            {"email": email.strip()},
+        ).one_or_none()
+
+
+def _trusted_failed(engine: Engine, user: Row[Any], device_id: str, ip: str | None) -> NoReturn:
+    """A wrong password from a trusted device counts against that device only; the 5th invalidates its cookie."""
+    locked = lockout.record_device_failure(engine, device_id) >= lockout.LOCK_AFTER
+    user_id = str(user.id)
+    with engine.begin() as conn:
+        audit(
+            conn,
+            "login.failure",
+            actor_type="user",
+            actor_id=user_id,
+            target_type=None,
+            target_id=None,
+            ip=ip,
+            detail={"reason": "bad_password", "trusted_device": True},
+        )
+        if locked:
+            trusted.revoke(conn, device_id)
+            audit(
+                conn,
+                "login.device_locked",
+                actor_type="user",
+                actor_id=user_id,
+                target_type="user",
+                target_id=user_id,
+                ip=ip,
+            )
+    headers: dict[str, str] = {}
+    if locked:
+        cleared = Response()
+        _clear_device_cookie(cleared)
+        headers["Set-Cookie"] = cleared.headers["set-cookie"]
+    raise IngestError(401, "invalid_credentials", headers)
+
+
 @router.post("/login", response_model=SessionOut)
 def login(body: LoginRequest, request: Request, response: Response) -> SessionOut:
     engine, settings, ip = engine_of(request), settings_of(request), ip_of(request)
-    hit_rate_limit(engine, f"login:{ip or 'unknown'}", LOGIN_PER_IP_MINUTE, window="minute")
+    raw_device = request.cookies.get(trusted.COOKIE)
+    user, device_id, looked_up = None, None, False
+    if raw_device is not None:
+        user, looked_up = _find_user(engine, body.email), True
+        device_id = trusted.find(engine, str(user.id), raw_device) if user is not None else None
+    if device_id is None:  # a trusted device is limited per device only, not by the (often shared) IP
+        hit_rate_limit(engine, f"login:{ip or 'unknown'}", LOGIN_PER_IP_MINUTE, window="minute")
     origin = request.headers.get("origin")
     fetch_site = request.headers.get("sec-fetch-site")
     # Origin is required here so a cross-site page cannot log the victim in as the attacker.
@@ -126,27 +191,30 @@ def login(body: LoginRequest, request: Request, response: Response) -> SessionOu
                 detail={"reason": "origin"},
             )
         raise forbidden("csrf")
-    with engine.connect() as conn:
-        user = conn.execute(
-            text("SELECT id, password_hash, disabled FROM users WHERE lower(email) = lower(:email)"),
-            {"email": body.email.strip()},
-        ).one_or_none()
-    user_key = str(user.id) if user is not None else "unknown"
-    block = lockout.blocked(engine, user_key, ip)
+    if not looked_up:
+        user = _find_user(engine, body.email)
     stored = user.password_hash if user is not None and not user.disabled else None
     matched = passwords.verify_password(stored, body.password)  # a dummy hash when there is no usable account
-    if user is None or not matched or block is not None:
-        reason = (
-            "unknown_user"
-            if user is None
-            else "disabled"
-            if user.disabled
-            else block[0]
-            if block is not None
-            else "bad_password"
-        )
-        _login_failed(engine, user_key, reason, ip, count=block is None)
-        raise _invalid_credentials()
+    if device_id is not None:
+        assert user is not None
+        if not matched:
+            _trusted_failed(engine, user, device_id, ip)
+    else:
+        user_key = str(user.id) if user is not None else "unknown"
+        block = lockout.blocked(engine, user_key, ip)
+        if user is None or not matched or block is not None:
+            reason = (
+                "unknown_user"
+                if user is None
+                else "disabled"
+                if user.disabled
+                else block[0]
+                if block is not None
+                else "bad_password"
+            )
+            _login_failed(engine, user_key, reason, ip, count=block is None)
+            raise _invalid_credentials()
+    assert user is not None
     user_id = str(user.id)
     rehash = passwords.hash_password(body.password) if passwords.needs_rehash(user.password_hash) else None
     old = request.cookies.get(session.COOKIE)
@@ -158,7 +226,14 @@ def login(body: LoginRequest, request: Request, response: Response) -> SessionOu
             ),
             {"id": user_id, "rehash": rehash},
         )
-        lockout.clear(conn, user_id, ip)
+        if device_id is None:
+            lockout.clear(conn, user_id, ip)
+            device_cookie = trusted.issue(conn, settings, user_id)
+        else:
+            assert raw_device is not None
+            lockout.clear_device(conn, device_id)
+            trusted.touch(conn, settings, device_id)
+            device_cookie = raw_device
         if old is not None and (previous := session.load_principal(engine, settings, old)) is not None:
             session.revoke_session(conn, previous.session_id)
         raw, _ = session.create_session(conn, settings, user_id, ip)
@@ -170,8 +245,10 @@ def login(body: LoginRequest, request: Request, response: Response) -> SessionOu
             target_type="user",
             target_id=user_id,
             ip=ip,
+            detail={"trusted_device": device_id is not None},
         )
     _set_cookie(response, raw, settings)
+    _set_device_cookie(response, device_cookie, settings)
     return _session_out(settings, _principal(engine, settings, raw))
 
 
@@ -209,15 +286,15 @@ def change_password(
 ) -> SessionOut:
     engine, settings, ip = engine_of(request), settings_of(request), ip_of(request)
     hit_rate_limit(engine, f"password:{principal.user_id}", LOGIN_PER_IP_MINUTE, window="minute")
-    if (block := lockout.blocked(engine, principal.user_id, ip)) is not None:
-        raise retry_later(429, "rate_limited", block[1])
     with engine.connect() as conn:
         stored = conn.execute(
             text("SELECT password_hash FROM users WHERE id = :id"), {"id": principal.user_id}
         ).scalar_one()
     if not passwords.verify_password(stored, body.current_password):
         _audit_password(engine, principal, ip, "password.change_failed", {"reason": "bad_password"})
-        if lockout.record_failure(engine, principal.user_id, ip) >= lockout.LOCK_AFTER:
+        # Counted per session, not per (user, IP): a thief with a stolen session cannot rotate IPs to keep guessing,
+        # and these guesses do not feed the login lockout that protects the real user.
+        if session.count_password_failure(engine, principal.session_id) >= PASSWORD_GUESSES_PER_SESSION:
             _revoke_after_guessing(engine, principal, ip)
         raise ApiError(403, "wrong_password")
     problem = passwords.check_policy(body.new_password, email=principal.email, current=body.current_password)
@@ -235,6 +312,7 @@ def change_password(
         )
         lockout.clear(conn, principal.user_id, ip)
         session.revoke_user_sessions(conn, principal.user_id)
+        trusted.revoke_others(conn, principal.user_id, request.cookies.get(trusted.COOKIE))
         raw, _ = session.create_session(conn, settings, principal.user_id, ip)
         audit(
             conn,
@@ -266,7 +344,7 @@ def _audit_password(
 
 
 def _revoke_after_guessing(engine: Engine, principal: session.Principal, ip: str | None) -> NoReturn:
-    """The 5th wrong current password from one IP ends the session and clears its cookie."""
+    """The 5th wrong current password on one session ends it and clears its cookie, whatever the IP."""
     with engine.begin() as conn:
         session.revoke_session(conn, principal.session_id)
         audit(
