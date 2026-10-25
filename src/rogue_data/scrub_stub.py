@@ -7,15 +7,22 @@ version string cannot drift. No dependencies beyond the standard library.
 import re
 from collections import Counter
 
-STUB_VERSION = "dev-stub-0"
+STUB_VERSION = "dev-stub-1"
 
-# Same kind names as the real scrubber, for the few patterns the stub covers.
+# Kind names are the real scrubber's (the server validates redactions against the loaded scrubber's kinds, so a
+# sensor on the stub must not invent names). ROGUE's own tokens (rge_/rgh_) have no kind of their own there:
+# `api_key`. Keywords are bounded by "not preceded by a letter or digit" instead of \b, so `_` before them
+# (GH_TOKEN) still matches.
+_NOT_ALNUM = r"(?<![A-Za-z0-9])"
 STUB_PATTERNS: dict[str, re.Pattern[str]] = {
     "private_key": re.compile(r"-----BEGIN [A-Z ]*PRIVATE KEY-----\n.*?(?:-----END [A-Z ]*PRIVATE KEY-----|\Z)", re.S),
     "aws_access_key": re.compile(r"\b(?:AKIA|ASIA)[0-9A-Z]{16}\b"),
+    "github_token": re.compile(_NOT_ALNUM + r"(?:gh[pousr]_[A-Za-z0-9]{20,}|github_pat_[A-Za-z0-9_]{20,})"),
+    "api_key": re.compile(_NOT_ALNUM + r"rg[eh]_[A-Za-z0-9]{6,}\.[A-Za-z0-9_-]{16,}"),
     "bearer_token": re.compile(r"(\bBearer\s+)(?!<)[A-Za-z0-9._~+/=-]{16,}", re.I),
+    "password_flag": re.compile(r"((?:sshpass\s+-p|--password)[ =]['\"]?)(?!<)[^\s'\"]+"),
     "credential_assignment": re.compile(
-        r"(\b(?:passw(?:or)?d|secret|token)[\"']?\s*[:=]\s*[\"']?)(?!<)[^\s'\"]{4,}", re.I
+        _NOT_ALNUM + r"((?:passw(?:or)?d|secret|token)[A-Za-z0-9_]*[\"']?\s*[:=]\s*[\"']?)(?!<)[^\s'\"]{4,}", re.I
     ),
 }
 

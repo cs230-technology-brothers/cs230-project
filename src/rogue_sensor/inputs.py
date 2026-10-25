@@ -1,8 +1,9 @@
 """Recorded sessions as input: a raw-table parquet (`rogue_data/schema.py`) or a simple JSONL file.
 
-Parquet rows become `typed_line` events, or `shell_c` when the row clearly comes from an agent harness:
-`author == 'ai'` or `harness` is set (the schema has no capture path, so this stands in for "an agent handed this
-string to `sh -c`"). Everything else, human and unknown authors without a harness, is a `typed_line`.
+Parquet rows become `typed_line` events by default (`--kind typed_line`): the labels (`author`, `harness`) must not
+decide the capture path of a replay. `--kind shell_c` makes every row a `shell_c`; `--kind label` is an explicit opt-in
+that derives the kind from the labels (`author == 'ai'` or `harness` set means `shell_c`). That is circular for any
+evaluation (the kind then is the label) and is meant for dev demos only. JSONL carries its own `kind`.
 
 JSONL: one event per line, `{"session": "<any string>", "kind": "typed_line"|"shell_c"|"exec", "text": "...",
 "ts"?: RFC 3339, "cause_seq"?: int, "is_shell"?: bool, "uid"?: int, "user"?: "<name>"}`. `seq` is the event's
@@ -20,6 +21,7 @@ from typing import Any
 import pyarrow.dataset as ds
 
 KINDS = ("typed_line", "shell_c", "exec")
+ROW_KINDS = ("typed_line", "shell_c", "label")  # `label` derives the kind from the labels: circular, dev demos only
 DEFAULT_UID = 1000
 DEFAULT_USER = "replay"
 
@@ -44,11 +46,7 @@ class ReplaySession:
     events: list[ReplayEvent] = field(default_factory=list)
     uid: int = DEFAULT_UID
     user: str = DEFAULT_USER
-
-    @property
-    def agent(self) -> bool:
-        """Any `shell_c` marks an agent-driven session (it sets `has_tty` false in the replay context)."""
-        return any(event.kind == "shell_c" for event in self.events)
+    agent: bool = False  # the label of the session; only `--tty label` lets it reach `has_tty`
 
 
 def kind_of_row(author: str | None, harness: str | None) -> str:
@@ -73,7 +71,10 @@ def read_parquet(
     trajectory_id: str | None = None,
     limit: int | None = None,
     include_unentered: bool = False,
+    kind: str = "typed_line",
 ) -> list[ReplaySession]:
+    if kind not in ROW_KINDS:
+        raise InputError(f"kind must be one of {', '.join(ROW_KINDS)}")
     dataset = ds.dataset(path, format="parquet")
     names = set(dataset.schema.names)
     missing = {"source", "trajectory_id", "step", "command", "author"} - names
@@ -121,9 +122,9 @@ def read_parquet(
             if not isinstance(row["command"], str) or not row["command"].strip():
                 continue
             seq = row["step"] if ordered else index
-            session.events.append(
-                ReplayEvent(seq=seq, kind=kind_of_row(row["author"], row.get("harness")), text=row["command"])
-            )
+            labelled = kind_of_row(row["author"], row.get("harness"))
+            session.agent = session.agent or labelled == "shell_c"
+            session.events.append(ReplayEvent(seq=seq, kind=labelled if kind == "label" else kind, text=row["command"]))
         if session.events:
             sessions.append(session)
     return sessions
@@ -181,6 +182,7 @@ def read_jsonl(path: Path, *, limit: int | None = None) -> list[ReplaySession]:
         if cause is not None and cause >= seq:
             raise InputError(f"line {number}: 'cause_seq' must name an earlier event of the session")
         session.events.append(ReplayEvent(seq=seq, kind=kind, text=text, ts=ts, cause_seq=cause, is_shell=is_shell))
+        session.agent = session.agent or kind == "shell_c"
     return list(sessions.values())
 
 
@@ -191,11 +193,17 @@ def read_sessions(
     trajectory_id: str | None = None,
     limit: int | None = None,
     include_unentered: bool = False,
+    kind: str = "typed_line",
 ) -> list[ReplaySession]:
     suffix = path.suffix.lower()
     if suffix == ".parquet":
         return read_parquet(
-            path, source=source, trajectory_id=trajectory_id, limit=limit, include_unentered=include_unentered
+            path,
+            source=source,
+            trajectory_id=trajectory_id,
+            limit=limit,
+            include_unentered=include_unentered,
+            kind=kind,
         )
     if suffix in (".jsonl", ".ndjson"):
         if source is not None or trajectory_id is not None:

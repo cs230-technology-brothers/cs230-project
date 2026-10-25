@@ -38,8 +38,10 @@ class AuthApp:
         )
         return email, password
 
-    def new_client(self) -> TestClient:
-        return TestClient(self.app.client.app, base_url="https://testserver")
+    def new_client(self, ip: str | None = None) -> TestClient:
+        """A client with its own cookie jar; `ip` sets the address the server sees."""
+        client = ("testclient", 50000) if ip is None else (ip, 50000)
+        return TestClient(self.app.client.app, base_url="https://testserver", client=client)
 
     def login(
         self,

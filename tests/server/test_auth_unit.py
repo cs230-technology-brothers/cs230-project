@@ -135,24 +135,52 @@ def test_verifying_without_a_hash_is_false_but_still_hashes() -> None:
     assert passwords.verify_password("not-a-hash", "x") is False
 
 
+# Bearer tokens, checked inside the handlers (ingest/auth.py); test_ingest_auth_db.py asserts each one gives 401.
+INGEST_PATHS = {
+    "/api/v1/ingest/enroll",
+    "/api/v1/ingest/token/rotate",
+    "/api/v1/ingest/config",
+    "/api/v1/ingest/batches",
+}
+
+
+def api_routes(app: Any) -> list[tuple[str, set[str], Any]]:
+    """(path, methods, dependant) of every route, including those of included routers (FastAPI wraps those)."""
+    found = []
+    for route in app.routes:
+        if isinstance(route, APIRoute):
+            found.append((route.path, set(route.methods), route.dependant))
+        elif hasattr(route, "effective_route_contexts"):
+            found += [(c.path, set(c.methods), c.dependant) for c in route.effective_route_contexts()]
+    return found
+
+
+def test_the_route_enumeration_sees_the_included_routers(client: TestClient) -> None:
+    paths = {path for path, _, _ in api_routes(client.app)}
+    assert paths >= INGEST_PATHS and "/api/v1/auth/login" in paths and "/api/v1/hosts" in paths
+
+
+def test_the_ingest_routes_are_exactly_the_four_that_are_tested_for_401(client: TestClient) -> None:
+    assert {p for p, _, _ in api_routes(client.app) if p.startswith("/api/v1/ingest")} == INGEST_PATHS
+
+
 def test_every_api_route_has_an_auth_dependency(client: TestClient) -> None:
     allowed = {guard.session_user, guard.analyst, guard.admin}
-    host_authenticated = "/api/v1/ingest/"  # bearer tokens, checked inside the handlers (ingest/auth.py)
-    unguarded = []
-    for route in client.app.routes:  # ty: ignore[unresolved-attribute]
-        if not isinstance(route, APIRoute) or not route.path.startswith("/api/"):
-            continue
 
-        def calls(dependant) -> set:  # noqa: ANN001
-            found = {dependant.call}
-            for sub in dependant.dependencies:
-                found |= calls(sub)
-            return found
+    def calls(dependant: Any) -> set:
+        found = {dependant.call}
+        for sub in dependant.dependencies:
+            found |= calls(sub)
+        return found
 
-        if route.path.startswith(host_authenticated) or route.path == "/api/v1/auth/login":
-            continue
-        if not (calls(route.dependant) & allowed):
-            unguarded.append((route.methods, route.path))
+    unguarded = [
+        (methods, path)
+        for path, methods, dependant in api_routes(client.app)
+        if path.startswith("/api/")
+        and path not in INGEST_PATHS
+        and path != "/api/v1/auth/login"
+        and not (calls(dependant) & allowed)
+    ]
     assert not unguarded
 
 

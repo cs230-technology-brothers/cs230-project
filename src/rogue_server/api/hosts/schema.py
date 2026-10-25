@@ -41,6 +41,7 @@ class Host(BaseModel):
     clock_skew_s: float | None
     late_redactions: int
     unresolved_causes: int
+    scrub_timeouts: int
     host_token: TokenStatus
     enrollment_token: TokenStatus
 

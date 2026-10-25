@@ -13,10 +13,12 @@ from fastapi.responses import JSONResponse
 from sqlalchemy import Engine, text
 from starlette.types import ASGIApp, Message, Receive, Scope, Send
 
+from rogue_server import scrub
 from rogue_server.api import auth, hosts, ingest
 from rogue_server.api.auth import guard
 from rogue_server.api.bodylimit import BodyLimit
 from rogue_server.api.deps import handle_validation_error
+from rogue_server.api.ingest.limits import Inflight
 from rogue_server.db import make_engine
 from rogue_server.migrate.schema import head_revision
 from rogue_server.scrubpool import ScrubPool
@@ -89,10 +91,16 @@ def check_ready(engine: Engine) -> str | None:
     try:
         with engine.connect() as conn:
             version = conn.execute(text("SELECT version_num FROM alembic_version")).scalar()
+            if version != head_revision():
+                return "schema"
+            release = conn.execute(
+                text("SELECT r.scrubber_version FROM active_release a JOIN model_releases r ON r.tag = a.tag")
+            ).scalar()
     except Exception as exc:
         log.warning("readiness: database unavailable (%s)", type(exc).__name__)
         return "database"
-    return None if version == head_revision() else "schema"
+    # The api re-scrubs with its own scrubber; a release that expects another one would see different text.
+    return "scrubber" if release is not None and release != scrub.SCRUBBER_VERSION else None
 
 
 def create_app(settings: Settings, engine: Engine | None = None, pool: ScrubPool | None = None) -> FastAPI:
@@ -102,6 +110,7 @@ def create_app(settings: Settings, engine: Engine | None = None, pool: ScrubPool
         app.state.settings = settings
         app.state.engine = engine if engine is not None else make_engine(_database_url(settings), "rogue-api")
         app.state.pool = pool if pool is not None else ScrubPool(settings.rogue_scrub_pool_size)
+        app.state.inflight = Inflight()
         try:
             yield
         finally:

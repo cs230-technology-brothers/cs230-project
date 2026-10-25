@@ -8,20 +8,24 @@ from fastapi import Request
 
 from rogue_server.api.auth import session
 from rogue_server.api.deps import ApiError, engine_of, forbidden, ip_of, settings_of, unauthenticated
-from rogue_server.api.ingest.auth import audit
+from rogue_server.api.ingest.auth import audit, count_hits
 
 ANALYST_ROLES = frozenset({"analyst", "admin"})
 ADMIN_ROLES = frozenset({"admin"})
 
 
 def audit_denied(request: Request, principal: session.Principal | None, reason: str, **detail: str) -> None:
+    """One row per (user, reason) per minute, so a signed-in user cannot flood the append-only audit log."""
+    actor = principal.user_id if principal else "unknown"
+    if count_hits(engine_of(request), f"denied:{actor}:{reason}", window="minute")[0] > 1:
+        return
     route = getattr(request.scope.get("route"), "path", "unmatched")
     with engine_of(request).begin() as conn:
         audit(
             conn,
             "authz.denied",
             actor_type="user",
-            actor_id=principal.user_id if principal else "unknown",
+            actor_id=actor,
             target_type="route",
             target_id=f"{request.method} {route}",
             ip=ip_of(request),

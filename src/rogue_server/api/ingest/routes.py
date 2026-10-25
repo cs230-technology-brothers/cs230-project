@@ -14,6 +14,7 @@ from sqlalchemy import Engine
 
 from rogue_server.api.ingest import auth, body, store
 from rogue_server.api.ingest.errors import IngestError, unauthorized
+from rogue_server.api.ingest.limits import Inflight
 from rogue_server.api.ingest.schema import (
     MAX_CONTEXT_BYTES,
     MAX_EVENTS,
@@ -29,6 +30,7 @@ from rogue_server.tokens import bearer, parse_token
 
 router = APIRouter(prefix="/api/v1/ingest", tags=["ingest"])
 SMALL_BODY = 4096
+REQUESTS_PER_MINUTE = 120  # authenticated /batches requests per host, failures counting twice
 
 
 def _engine(request: Request) -> Engine:
@@ -125,6 +127,22 @@ async def config(request: Request) -> JSONResponse:
 async def batches(request: Request) -> JSONResponse:
     host = await _host(request)
     engine, settings = _engine(request), _settings(request)
+    inflight: Inflight = request.app.state.inflight
+    # Every authenticated request counts once; one the host got wrong counts twice (not 429: that one is ours).
+    await run_in_threadpool(
+        auth.hit_rate_limit, engine, f"batches:{host.host_id}", REQUESTS_PER_MINUTE, 1, window="minute"
+    )
+    with inflight.enter(host.host_id, settings.rogue_ingest_max_inflight_per_host):  # before the body is read
+        try:
+            return await _store_batch(request, host)
+        except IngestError as exc:
+            if 400 <= exc.status < 500 and exc.status != 429:
+                await run_in_threadpool(auth.count_hits, engine, f"batches:{host.host_id}", 1, window="minute")
+            raise
+
+
+async def _store_batch(request: Request, host: auth.HostAuth) -> JSONResponse:
+    engine, settings = _engine(request), _settings(request)
     pool: ScrubPool = request.app.state.pool
     await run_in_threadpool(store.check_batch_rate, engine, host.host_id)
     batch = await _read(
@@ -146,6 +164,9 @@ async def batches(request: Request) -> JSONResponse:
 
 
 def _audit_mismatch(engine: Engine, host: auth.HostAuth, ip: str | None) -> None:
+    hits, _ = auth.count_hits(engine, f"mismatch:{host.host_id}", window="minute")
+    if hits > 1:  # one audit row per host per minute
+        return
     with engine.begin() as conn:
         auth.audit(
             conn,

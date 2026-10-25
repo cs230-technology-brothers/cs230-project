@@ -88,19 +88,25 @@ def test_names_are_unique_and_validated(authapp: AuthApp) -> None:
     assert authapp.send(client, "POST", HOSTS, csrf, {"name": unique(), "kind": "replay"}).status_code == 422
 
 
-def test_patch_renames_and_audits_without_the_name(authapp: AuthApp) -> None:
+def test_patch_renames_and_audits_the_old_and_new_names(authapp: AuthApp) -> None:
     client, csrf, _ = authapp.signed_in("admin")
     first, second = unique("one"), unique("two")
     host_id = authapp.send(client, "POST", HOSTS, csrf, {"name": first}).json()["host_id"]
     other = authapp.send(client, "POST", HOSTS, csrf, {"name": second}).json()["host_id"]
-    renamed = authapp.send(client, "PATCH", f"{HOSTS}/{host_id}", csrf, {"name": unique("renamed")})
+    new_name = unique("renamed")
+    renamed = authapp.send(client, "PATCH", f"{HOSTS}/{host_id}", csrf, {"name": new_name})
     assert renamed.status_code == 200 and renamed.json()["name"].startswith("renamed-")
     clash = authapp.send(client, "PATCH", f"{HOSTS}/{other}", csrf, {"name": renamed.json()["name"]})
     assert clash.status_code == 409
     assert (
         authapp.send(client, "PATCH", f"{HOSTS}/{host_id}", csrf, {"name": "x", "status": "active"}).status_code == 422
     )
-    assert authapp.audit("host.updated", target_id=host_id)[0].detail == {"fields": ["name"]}
+    assert authapp.audit("host.updated", target_id=host_id)[0].detail == {
+        "fields": ["name"],
+        "old_name": first,
+        "new_name": new_name,
+    }
+    assert len(authapp.audit("host.updated", target_id=other)) == 0  # the 409 rename was rolled back, not audited
 
 
 def test_unknown_hosts_are_404_and_bad_ids_422(authapp: AuthApp) -> None:

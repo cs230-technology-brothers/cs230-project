@@ -55,10 +55,10 @@ def audit(
     )
 
 
-def hit_rate_limit(
-    engine: Engine, key: str, limit: int, hits: int = 1, *, window: Literal["hour", "minute"] = "hour"
-) -> None:
-    """Count `hits` in the current fixed window (committed on its own) and raise 429 above `limit`."""
+def count_hits(
+    engine: Engine, key: str, hits: int = 1, *, window: Literal["hour", "minute"] = "hour"
+) -> tuple[int, int]:
+    """Add `hits` to the current fixed window (committed on its own): (hits now, seconds until the window ends)."""
     with engine.begin() as conn:
         row = conn.execute(
             text(
@@ -69,8 +69,16 @@ def hit_rate_limit(
             ),
             {"key": key, "hits": hits, "unit": window, "secs": 3600 if window == "hour" else 60},
         ).one()
-    if row[0] > limit:
-        raise retry_later(429, "rate_limited", row[1])
+    return row[0], row[1]
+
+
+def hit_rate_limit(
+    engine: Engine, key: str, limit: int, hits: int = 1, *, window: Literal["hour", "minute"] = "hour"
+) -> None:
+    """Count `hits` in the current fixed window and raise 429 above `limit`."""
+    total, wait = count_hits(engine, key, hits, window=window)
+    if total > limit:
+        raise retry_later(429, "rate_limited", wait)
 
 
 def revoke_host_tokens(conn: Connection, host_id: str) -> int:
@@ -274,10 +282,8 @@ def rotate(engine: Engine, auth: HostAuth, rotation_id: str, ip: str | None, set
                 issued = None
         elif usable:
             grace = settings.rogue_token_rotation_grace_hours
-            conn.execute(
-                text("UPDATE host_tokens SET status = 'revoked' WHERE host_id = :host AND status = 'grace'"),
-                {"host": auth.host_id},
-            )
+            # An older token still inside its grace stays as it is: its successor was used (to get here), so any use
+            # of it is theft and is audited as such by authenticate_host.
             conn.execute(
                 text(
                     "UPDATE host_tokens SET status = 'grace', grace_until = now() + make_interval(hours => :grace)"

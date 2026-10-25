@@ -3,6 +3,10 @@
 Python `re` cannot be interrupted in a thread, so each text is sent to a child process that is killed when it overruns
 the per-event budget. A batch has an overall budget too, and one host may hold at most `per_host` workers at a time.
 The children get no environment beyond PATH and PYTHONPATH, so a scrubber bug cannot leak a secret from the api.
+
+The batch budget is a wall-clock cap that includes respawns. When it runs out before every event was tried, the whole
+batch is refused (`BudgetExhaustedError`, a 503) so the sensor resends it: an event is quarantined as a timeout only
+when it alone overran its own budget. At most `size + queue` threads are ever inside `scrub_batch`.
 """
 
 import contextlib
@@ -35,11 +39,15 @@ class ScrubResult:
 
 
 class PoolBusyError(Exception):
-    """No worker became free within the wait: answer 503."""
+    """No worker became free within the wait, or too many callers are already queued: answer 503."""
+
+
+class BudgetExhaustedError(Exception):
+    """The batch budget ran out before every event was tried: answer 503, store nothing."""
 
 
 class _Worker:
-    def __init__(self, target: str) -> None:
+    def __init__(self, target: str, start_timeout: float = START_TIMEOUT_S) -> None:
         env = {"PATH": os.environ.get("PATH", ""), "PYTHONPATH": os.pathsep.join(sys.path), "PYTHONHASHSEED": "0"}
         self.proc = subprocess.Popen(  # noqa: S603 - fixed argv, no shell
             [sys.executable, "-m", "rogue_server.scrubpool", target],
@@ -54,7 +62,7 @@ class _Worker:
         self._in = self.proc.stdin.fileno()
         self._out = self.proc.stdout.fileno()
         self.alive = True
-        if self._read(1, time.monotonic() + START_TIMEOUT_S) != b"R":
+        if self._read(1, time.monotonic() + start_timeout) != b"R":
             self.kill()
             raise RuntimeError("scrub worker did not start")
 
@@ -114,6 +122,7 @@ class ScrubPool:
         batch_budget_s: float = BATCH_BUDGET_S,
         per_host: int = PER_HOST,
         wait_s: float = WAIT_S,
+        queue: int | None = None,
         target: str = DEFAULT_TARGET,
     ) -> None:
         self.event_budget_s = event_budget_s
@@ -122,6 +131,7 @@ class ScrubPool:
         self.wait_s = wait_s
         self.target = target
         self._slots = threading.BoundedSemaphore(size)
+        self._admitted = threading.BoundedSemaphore(size + (size if queue is None else queue))
         self._idle: list[_Worker] = []
         self._hosts: dict[str, threading.BoundedSemaphore] = {}
         self._lock = threading.Lock()
@@ -132,56 +142,69 @@ class ScrubPool:
             return self._hosts.setdefault(host, threading.BoundedSemaphore(self.per_host))
 
     def scrub_batch(self, host: str, texts: list[str]) -> list[ScrubResult]:
-        """One result per text. Raises PoolBusyError when this host's slots or the pool stay busy past the wait."""
+        """One result per text. Raises PoolBusyError when the pool's queue is full or this host's slots or the pool
+        stay busy past the wait, and BudgetExhaustedError when the batch budget ends before every event was tried."""
         if not texts:
             return []
-        waited_until = time.monotonic() + self.wait_s
-        host_slot = self._host_semaphore(host)
-        if not host_slot.acquire(timeout=self.wait_s):
+        if not self._admitted.acquire(blocking=False):  # bounds the threadpool threads parked here
             raise PoolBusyError
         try:
-            if not self._slots.acquire(timeout=max(0.0, waited_until - time.monotonic())):
+            waited_until = time.monotonic() + self.wait_s
+            host_slot = self._host_semaphore(host)
+            if not host_slot.acquire(timeout=self.wait_s):
                 raise PoolBusyError
             try:
-                return self._run(texts)
+                if not self._slots.acquire(timeout=max(0.0, waited_until - time.monotonic())):
+                    raise PoolBusyError
+                try:
+                    return self._run(texts)
+                finally:
+                    self._slots.release()
             finally:
-                self._slots.release()
+                host_slot.release()
         finally:
-            host_slot.release()
+            self._admitted.release()
 
     def _run(self, texts: list[str]) -> list[ScrubResult]:
-        worker = self._take()
-        started = time.monotonic()
-        spawn_s = 0.0
+        deadline = time.monotonic() + self.batch_budget_s
+        worker: _Worker | None = None
         results: list[ScrubResult] = []
         try:
+            worker = self._take(deadline)
             for text in texts:
-                left = self.batch_budget_s + spawn_s - (time.monotonic() - started)
+                left = deadline - time.monotonic()
                 if left <= 0:
-                    results.append(ScrubResult(text="", timed_out=True))
-                    continue
+                    raise BudgetExhaustedError
                 if not worker.alive:
-                    began = time.monotonic()
-                    worker = _Worker(self.target)
-                    spawn_s += time.monotonic() - began
+                    worker = _Worker(self.target, min(START_TIMEOUT_S, left))
+                    left = deadline - time.monotonic()
+                    if left <= 0:
+                        raise BudgetExhaustedError
                 result = worker.request(text, min(self.event_budget_s, left))
-                if result is None:
-                    worker.kill()
-                    results.append(ScrubResult(text="", timed_out=True))
-                else:
+                if result is not None:
                     results.append(result)
+                    continue
+                worker.kill()
+                if left < self.event_budget_s:  # the batch cap cut this attempt short, not the event's own budget
+                    raise BudgetExhaustedError
+                results.append(ScrubResult(text="", timed_out=True))
+        except RuntimeError:
+            if time.monotonic() < deadline:
+                raise  # a worker that failed to start for another reason
+            raise BudgetExhaustedError from None
         finally:
-            self._give_back(worker)
+            if worker is not None:
+                self._give_back(worker)
         return results
 
-    def _take(self) -> _Worker:
+    def _take(self, deadline: float) -> _Worker:
         with self._lock:
             while self._idle:
                 worker = self._idle.pop()
                 if worker.alive and worker.proc.poll() is None:
                     return worker
                 worker.kill()
-        return _Worker(self.target)
+        return _Worker(self.target, min(START_TIMEOUT_S, max(0.0, deadline - time.monotonic())))
 
     def _give_back(self, worker: _Worker) -> None:
         with self._lock:

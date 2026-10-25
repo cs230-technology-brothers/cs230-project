@@ -1,9 +1,16 @@
 """The client's state directory (architecture.md section 3, "Token storage"): the host token, the cached
-`/ingest/config`, batches not yet delivered and the quarantine records. Directory 0700, files 0600, every write atomic.
+`/ingest/config`, batches not yet delivered and the quarantine records. Directory 0700, files 0600, every write atomic
+(temp file, fsync, rename, fsync of the directory).
+
+A directory is created with mode 0700 only when it is new. An existing one is never chmod-ed (a `--state-dir $HOME`
+must not be tightened behind the user's back): it is refused if it is a symlink, belongs to another user or is
+accessible to group or others.
 """
 
+import errno
 import json
 import os
+import stat
 import uuid
 from datetime import UTC, datetime
 from pathlib import Path
@@ -18,6 +25,53 @@ class StateError(Exception):
     pass
 
 
+def fsync_dir(path: Path) -> None:
+    fd = os.open(path, os.O_RDONLY | os.O_DIRECTORY)
+    try:
+        os.fsync(fd)
+    finally:
+        os.close(fd)
+
+
+def check_dir(path: Path) -> None:
+    """Refuse a symlink, a non-directory, a directory of another user and one open to group or others."""
+    try:
+        fd = os.open(path, os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW)
+    except OSError as error:
+        if error.errno == errno.ELOOP:
+            raise StateError(f"the state directory {path} is a symlink; use a real directory") from None
+        raise StateError(f"cannot open the state directory {path}: {error.strerror}") from None
+    try:
+        info = os.fstat(fd)
+    finally:
+        os.close(fd)
+    if not stat.S_ISDIR(info.st_mode):
+        raise StateError(f"{path} is not a directory")
+    if info.st_uid != os.getuid():
+        raise StateError(f"the state directory {path} belongs to another user")
+    if info.st_mode & (stat.S_IRWXG | stat.S_IRWXO):
+        raise StateError(
+            f"the state directory {path} is accessible to group or others (mode {stat.S_IMODE(info.st_mode):04o});"
+            " use a new directory or chmod it to 0700 yourself"
+        )
+
+
+def ensure_dir(path: Path) -> None:
+    """Create `path` (0700) if it is new, then check it either way."""
+    try:
+        os.mkdir(path, DIR_MODE)
+    except FileExistsError:
+        pass
+    except FileNotFoundError:
+        path.parent.mkdir(parents=True, exist_ok=True)
+        ensure_dir(path)
+        return
+    else:
+        os.chmod(path, DIR_MODE)  # new: the umask must not have narrowed it, nor anything widened it
+        fsync_dir(path.parent)
+    check_dir(path)
+
+
 def write_private(path: Path, data: bytes) -> None:
     """Write via a 0600 temp file in the same directory, then rename: a crash leaves the old file or the new one."""
     tmp = path.with_name(f".{path.name}.{uuid.uuid4().hex}.tmp")
@@ -28,6 +82,7 @@ def write_private(path: Path, data: bytes) -> None:
             handle.flush()
             os.fsync(handle.fileno())
         os.replace(tmp, path)
+        fsync_dir(path.parent)
     except BaseException:
         tmp.unlink(missing_ok=True)
         raise
@@ -41,10 +96,7 @@ class State:
 
     def open(self) -> None:
         for directory in (self.root, self.pending_dir, self.quarantine_dir):
-            directory.mkdir(mode=DIR_MODE, parents=True, exist_ok=True)
-            if directory.stat().st_uid != os.getuid():
-                raise StateError("the state directory belongs to another user")
-            directory.chmod(DIR_MODE)
+            ensure_dir(directory)
 
     def _read_json(self, name: str) -> dict[str, Any] | None:
         path = self.root / name

@@ -1,22 +1,21 @@
 """The `/auth` routes: login, logout, session info and password change (architecture.md section 5, ADR 0005)."""
 
 from datetime import datetime
-from typing import Annotated, Literal
+from typing import Annotated, Literal, NoReturn
 
 from fastapi import APIRouter, Depends, Request, Response
 from pydantic import BaseModel, ConfigDict, Field
 from sqlalchemy import Engine, text
 
-from rogue_server.api.auth import guard, passwords, session
+from rogue_server.api.auth import guard, lockout, passwords, session
 from rogue_server.api.deps import ApiError, engine_of, forbidden, ip_of, settings_of
 from rogue_server.api.ingest.auth import audit, hit_rate_limit
+from rogue_server.api.ingest.errors import IngestError, retry_later
 from rogue_server.settings import Settings
 
 router = APIRouter(prefix="/api/v1/auth", tags=["auth"])
 
 LOGIN_PER_IP_MINUTE = 10
-LOCK_AFTER = 5
-LOCK_MAX_MINUTES = 15
 Role = Literal["analyst", "admin"]
 
 
@@ -87,23 +86,15 @@ def _principal(engine: Engine, settings: Settings, raw: str) -> session.Principa
     return principal
 
 
-def _login_failed(engine: Engine, user_id: str | None, reason: str, ip: str | None) -> None:
+def _login_failed(engine: Engine, user_key: str, reason: str, ip: str | None, *, count: bool) -> None:
+    if count:
+        lockout.record_failure(engine, user_key, ip)
     with engine.begin() as conn:
-        if user_id is not None and reason == "bad_password":
-            conn.execute(
-                text(
-                    "UPDATE users SET failed_logins = failed_logins + 1, locked_until = CASE"
-                    " WHEN failed_logins + 1 >= :after THEN now() + make_interval(mins =>"
-                    " LEAST(:cap, CAST(power(2, failed_logins + 1 - :after) AS int))) ELSE locked_until END"
-                    " WHERE id = :id"
-                ),
-                {"id": user_id, "after": LOCK_AFTER, "cap": LOCK_MAX_MINUTES},
-            )
         audit(
             conn,
             "login.failure",
             actor_type="user",
-            actor_id=user_id or "unknown",
+            actor_id=user_key,
             target_type=None,
             target_id=None,
             ip=ip,
@@ -137,25 +128,24 @@ def login(body: LoginRequest, request: Request, response: Response) -> SessionOu
         raise forbidden("csrf")
     with engine.connect() as conn:
         user = conn.execute(
-            text(
-                "SELECT id, password_hash, disabled, COALESCE(locked_until > now(), false) AS locked"
-                " FROM users WHERE lower(email) = lower(:email)"
-            ),
+            text("SELECT id, password_hash, disabled FROM users WHERE lower(email) = lower(:email)"),
             {"email": body.email.strip()},
         ).one_or_none()
+    user_key = str(user.id) if user is not None else "unknown"
+    block = lockout.blocked(engine, user_key, ip)
     stored = user.password_hash if user is not None and not user.disabled else None
     matched = passwords.verify_password(stored, body.password)  # a dummy hash when there is no usable account
-    if user is None or not matched or user.locked:
+    if user is None or not matched or block is not None:
         reason = (
             "unknown_user"
             if user is None
             else "disabled"
             if user.disabled
-            else "locked"
-            if user.locked
+            else block[0]
+            if block is not None
             else "bad_password"
         )
-        _login_failed(engine, str(user.id) if user is not None else None, reason, ip)
+        _login_failed(engine, user_key, reason, ip, count=block is None)
         raise _invalid_credentials()
     user_id = str(user.id)
     rehash = passwords.hash_password(body.password) if passwords.needs_rehash(user.password_hash) else None
@@ -163,11 +153,12 @@ def login(body: LoginRequest, request: Request, response: Response) -> SessionOu
     with engine.begin() as conn:
         conn.execute(
             text(
-                "UPDATE users SET failed_logins = 0, locked_until = NULL, last_login_at = now(),"
-                " password_hash = COALESCE(:rehash, password_hash) WHERE id = :id"
+                "UPDATE users SET last_login_at = now(), password_hash = COALESCE(:rehash, password_hash)"
+                " WHERE id = :id"
             ),
             {"id": user_id, "rehash": rehash},
         )
+        lockout.clear(conn, user_id, ip)
         if old is not None and (previous := session.load_principal(engine, settings, old)) is not None:
             session.revoke_session(conn, previous.session_id)
         raw, _ = session.create_session(conn, settings, user_id, ip)
@@ -218,12 +209,16 @@ def change_password(
 ) -> SessionOut:
     engine, settings, ip = engine_of(request), settings_of(request), ip_of(request)
     hit_rate_limit(engine, f"password:{principal.user_id}", LOGIN_PER_IP_MINUTE, window="minute")
+    if (block := lockout.blocked(engine, principal.user_id, ip)) is not None:
+        raise retry_later(429, "rate_limited", block[1])
     with engine.connect() as conn:
         stored = conn.execute(
             text("SELECT password_hash FROM users WHERE id = :id"), {"id": principal.user_id}
         ).scalar_one()
     if not passwords.verify_password(stored, body.current_password):
         _audit_password(engine, principal, ip, "password.change_failed", {"reason": "bad_password"})
+        if lockout.record_failure(engine, principal.user_id, ip) >= lockout.LOCK_AFTER:
+            _revoke_after_guessing(engine, principal, ip)
         raise ApiError(403, "wrong_password")
     problem = passwords.check_policy(body.new_password, email=principal.email, current=body.current_password)
     if problem is not None:
@@ -233,11 +228,12 @@ def change_password(
     with engine.begin() as conn:
         conn.execute(
             text(
-                "UPDATE users SET password_hash = :hash, must_change_password = false, password_changed_at = now(),"
-                " failed_logins = 0, locked_until = NULL WHERE id = :id"
+                "UPDATE users SET password_hash = :hash, must_change_password = false, password_changed_at = now()"
+                " WHERE id = :id"
             ),
             {"hash": digest, "id": principal.user_id},
         )
+        lockout.clear(conn, principal.user_id, ip)
         session.revoke_user_sessions(conn, principal.user_id)
         raw, _ = session.create_session(conn, settings, principal.user_id, ip)
         audit(
@@ -267,3 +263,22 @@ def _audit_password(
             ip=ip,
             detail=detail,
         )
+
+
+def _revoke_after_guessing(engine: Engine, principal: session.Principal, ip: str | None) -> NoReturn:
+    """The 5th wrong current password from one IP ends the session and clears its cookie."""
+    with engine.begin() as conn:
+        session.revoke_session(conn, principal.session_id)
+        audit(
+            conn,
+            "password.session_revoked",
+            actor_type="user",
+            actor_id=principal.user_id,
+            target_type="user",
+            target_id=principal.user_id,
+            ip=ip,
+            detail={"reason": "wrong_current_password"},
+        )
+    cleared = Response()
+    _clear_cookie(cleared)
+    raise IngestError(401, "invalid_credentials", {"Set-Cookie": cleared.headers["set-cookie"]})

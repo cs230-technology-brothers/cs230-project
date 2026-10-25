@@ -67,6 +67,8 @@ stack-migrate:
     docker compose -f deploy/compose.yaml run --rm migrate
 
 # Replay recorded sessions (a raw-table parquet or a .jsonl; see --help) through the ingest API of the running stack.
+# kind and has_tty are NOT derived from the labels by default (--kind typed_line --tty true); `label` is an explicit,
+# circular opt-in for dev demos.
 # The dev enroll token is read from deploy/.env into the environment for the first run and never printed; the host
 # token is kept in ~/.local/state/rogue-replay (--state-dir). Set ROGUE_REPLAY_URL or pass --url to change the target.
 [positional-arguments]
@@ -79,9 +81,23 @@ replay *args:
     fi
     uv run python -m rogue_sensor.replay "$@"
 
-# Development only: replay the fixture from a container on the `front` network (needs the stack up and `just stack-env-dev`)
-stack-replay:
-    docker compose -f deploy/compose.yaml --profile dev run --rm --build replay
+# Development only: replay the fixture (or a file under data/, see below) from a container on the `front` network
+# (needs the stack up and `just stack-env-dev`). Arguments replace the default input: input first, then options, e.g.
+#   just stack-replay /data/processed/nl2bash.parquet --limit 5 --kind typed_line
+# The dev enroll token goes into deploy/secrets/replay_enroll_token (0644 in a 0700 directory, gitignored; the
+# container user is not the host user) and is mounted as a compose secret; it is never printed or put in the environment. `--kind` and `--tty` default to label-blind values.
+[positional-arguments]
+stack-replay *args:
+    #!/usr/bin/env bash
+    set -euo pipefail
+    mkdir -p deploy/secrets
+    chmod 700 deploy/secrets
+    token=$(sed -n 's/^ROGUE_DEV_ENROLL_TOKEN=//p' deploy/.env | head -n 1)
+    if [[ -z "$token" ]]; then echo "no ROGUE_DEV_ENROLL_TOKEN in deploy/.env (run just stack-env-dev)" >&2; exit 1; fi
+    (umask 133; printf '%s' "$token" > deploy/secrets/replay_enroll_token)
+    chmod 644 deploy/secrets/replay_enroll_token
+    unset token
+    docker compose -f deploy/compose.yaml --profile dev run --rm --build replay "$@"
 
 # Create a sensor host in the running stack and print its one-time enrollment token (stdout) and nothing else
 [positional-arguments]

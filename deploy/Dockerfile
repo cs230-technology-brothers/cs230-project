@@ -23,7 +23,8 @@ RUN --mount=type=cache,target=/root/.cache/uv \
 FROM python:3.13.17-slim-bookworm
 RUN useradd --system --uid 10001 --user-group --no-create-home --home-dir /nonexistent --shell /usr/sbin/nologin rogue \
     && mkdir -p /app/runs /exports /state \
-    && chown rogue:rogue /app/runs /exports /state
+    && chown rogue:rogue /app/runs /exports /state \
+    && chmod 0700 /state
 COPY --from=build /app /app
 ENV PATH=/app/.venv/bin:$PATH \
     PYTHONUNBUFFERED=1 \

@@ -61,15 +61,14 @@ def _cut(text: str, limit: int) -> str:
 def prepare_text(
     raw: str, scrub: Callable[[str], tuple[str, Counter[str]]], max_bytes: int
 ) -> tuple[str, dict[str, int], bool]:
-    """(redacted text, redactions, truncated). Order of ADR 0003: bound the length, scrub, bound again in case
-    placeholders made the text longer. NULs are dropped and lone surrogates become U+FFFD."""
+    """(redacted text, redactions, truncated). Scrub the whole text first and bound it after: a cut before the scrubber
+    could split a secret and leave a fragment its patterns no longer match. NULs are dropped and lone surrogates
+    become U+FFFD."""
     text = SURROGATES.sub("\ufffd", raw.replace("\x00", ""))
-    truncated = False
-    if len(text.encode("utf-8")) > max_bytes:
-        text, truncated = _cut(text, max_bytes), True
     text, found = scrub(text)
-    if len(text.encode("utf-8")) > max_bytes:
-        text, truncated = _cut(text, max_bytes), True
+    truncated = len(text.encode("utf-8")) > max_bytes
+    if truncated:
+        text = _cut(text, max_bytes)
     return text, {kind: min(count, MAX_REDACTION_COUNT) for kind, count in found.items() if count > 0}, truncated
 
 
@@ -85,6 +84,7 @@ class Builder:
         limits: Limits,
         now: datetime,
         spacing: float,
+        tty: str = "true",
     ) -> None:
         self.host_id = host_id
         self.sensor_version = sensor_version
@@ -94,7 +94,12 @@ class Builder:
         self.limits = limits
         self.now = now
         self.spacing = spacing
+        self.tty = tty
         self.redacted = 0  # events that had at least one redaction, for the summary
+
+    def has_tty(self, session: ReplaySession) -> bool:
+        """`true`/`false` are fixed; `label` follows the session's label (circular: dev demos only)."""
+        return {"true": True, "false": False}.get(self.tty, not session.agent)
 
     def _event(self, session: ReplaySession, event: ReplayEvent, ts: datetime, index: int) -> dict[str, Any]:
         text, redactions, truncated = prepare_text(event.text, self.scrub, self.limits.max_text_bytes)
@@ -107,13 +112,13 @@ class Builder:
             "text": text,
             "redactions": redactions,
             "truncated": truncated,
-            # Replay context: never scored, never in the model input. Agent sessions have no tty.
+            # Replay context: never scored, never in the model input.
             "context": {
                 "pid": 20000 + index,
                 "ppid": 1,
                 "comm": "sh" if event.kind == "shell_c" else "bash",
                 "parent_comm": "replay",
-                "has_tty": not session.agent,
+                "has_tty": self.has_tty(session),
             },
         }
         if event.cause_seq is not None:
@@ -141,7 +146,7 @@ class Builder:
             header: dict[str, Any] = {
                 "session_id": session_id(self.host_id, session.key),
                 "user": {"uid": session.uid, "name_hmac": name_hmac(self.hmac_key, session.user)},
-                "context": {"has_tty": not session.agent, "anchor_comm": "replay"},
+                "context": {"has_tty": self.has_tty(session), "anchor_comm": "replay"},
             }
             started = session.events[0].ts or start + timedelta(seconds=self.spacing)
             chunk: dict[str, Any] | None = None

@@ -29,25 +29,31 @@ Two kinds of callers: sensors (machines, bearer token, ingest only) and analysts
 
 - Local accounts (email, password). Passwords use argon2id through `argon2-cffi` (library defaults, RFC 9106 low-memory profile), rehashed on login when parameters change. Minimum 12 and maximum 128 characters, no composition rules (NIST SP 800-63B). New passwords are checked against a bundled list of common and breached passwords (no external call; the `api` has no egress).
 - **Bootstrap admin:** the `migrate` job creates the first admin from `ROGUE_BOOTSTRAP_ADMIN_EMAIL` and `ROGUE_BOOTSTRAP_ADMIN_PASSWORD` only while `users` is empty, with `must_change_password`. The variables are ignored afterwards and may be removed. In production a placeholder password is refused (ADR 0001).
-- **Sessions:** server-side in Postgres (`auth_sessions`), not JWTs. The cookie `__Host-rogue_session` holds 32 random bytes (only the hash is stored) with `Secure; HttpOnly; SameSite=Lax; Path=/`. Idle timeout 2 h (`ROGUE_SESSION_IDLE_MINUTES`), absolute 12 h (`ROGUE_SESSION_ABSOLUTE_HOURS`). A new id is issued at login (fixation). Logout, password change, user disable and role change revoke sessions server-side.
+- **Sessions:** server-side in Postgres (`auth_sessions`), not JWTs. The cookie `__Host-rogue_session` holds 32 random bytes (only the hash is stored) with `Secure; HttpOnly; SameSite=Strict; Path=/`. Strict is kept instead of Lax: a link from an alert email lands signed out, which is acceptable for the lab and removes cross-site cookie sends. Idle timeout 2 h (`ROGUE_SESSION_IDLE_MINUTES`), absolute 12 h (`ROGUE_SESSION_ABSOLUTE_HOURS`). A new id is issued at login (fixation). Logout, password change, user disable and role change revoke sessions server-side.
 - **CSRF:** four layers on every analyst route with an unsafe method:
-  1. `SameSite=Lax`;
+  1. `SameSite=Strict`;
   2. header `X-CSRF-Token` = HMAC-SHA256(`ROGUE_SECRET_KEY`, session id), returned in the body of `GET /api/v1/auth/session` and kept in memory by the SPA (not in a cookie);
-  3. the `Origin` header must equal the origin of `ROGUE_PUBLIC_URL` when present, and is required on `POST /auth/login` (login CSRF);
-  4. JSON bodies only (`Content-Type: application/json`).
+  3. `Sec-Fetch-Site`, when present, must be `same-origin`; the `Origin` header must equal the origin of `ROGUE_PUBLIC_URL` when present, and is required on `POST /auth/login` (login CSRF);
+  4. JSON required on every unsafe cookie route: any other `Content-Type` gets `415`, with or without a body.
 
   Rotating `ROGUE_SECRET_KEY` invalidates CSRF tokens only (the SPA refetches), not sessions.
 - **Roles:** `analyst` reads hosts, sessions, alerts, the model page; triages, labels and notes alerts. `admin` adds host and token management, users, export, audit log, system status. Checked by a router-level dependency; the default is deny, and a test enumerates all routes and fails on any without an auth dependency.
-- **Throttling:** failed logins back off per account (5 failures, then lock 1 minute, doubling to 15) and per IP; the error and timing are identical for unknown users (a dummy hash runs). No self-service password reset in v1; an admin resets.
+- **Throttling and lockout** (`api/auth/lockout.py`, counted in `rate_limits`; the error and timing are identical for unknown users, which are counted the same way, and a dummy hash runs). No self-service password reset in v1; an admin resets.
+  - Per (user, client IP): 5 failed passwords inside a fixed 15-minute window lock that pair until the window ends. An attacker on another IP cannot lock the real user out.
+  - Per account: 50 failures an hour from all IPs stop logins for the rest of that hour, with one audit row (`login.account_backstop`).
+  - Attempts made while blocked are not counted and get the same generic `401` at login (a correct password too, so a lock does not reveal the account) and `429` with `Retry-After` at `POST /auth/password`; an unauthenticated attacker therefore cannot extend a lock; the count decays when the window rolls over. A correct password resets the (user, IP) count only.
+  - A wrong `current_password` on `POST /auth/password` counts toward the same lockout; at 5 the session is revoked and the cookie cleared.
+  - `users.failed_logins` and `users.locked_until` are no longer used (columns kept).
+  - `audit_denied` (role and CSRF denials) writes at most one row per user, reason and minute, so a signed-in user cannot flood the audit log.
 - **OIDC later:** `users` reserves `oidc_issuer` and `oidc_sub`. Cognito or Google Identity Platform would replace only the password step (authorization code with PKCE); the server-side session, CSRF and roles stay. Roles would come from a group claim.
 
 ### Rate limits
 
 | Route | Limit | Key | Notes |
 |---|---|---|---|
-| `POST /auth/login` | 10/min | IP | plus per-account backoff |
+| `POST /auth/login` | 10/min | IP | plus the lockout above |
 | `POST /ingest/enroll` | 10/h | IP | failures count double |
-| `POST /ingest/batches` | 60/min | host | counted from `ingest_batches`; `429` with `Retry-After` |
+| `POST /ingest/batches` | 120 requests/min | host | every authenticated request counts, failures twice; 60 stored batches/min; at most 2 in flight; `429` with `Retry-After` |
 | `POST /ingest/token/rotate` | 5/h | host | |
 | Analyst API | 600/min | user | coarse; exports 5/h |
 

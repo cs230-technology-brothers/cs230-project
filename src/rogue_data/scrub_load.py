@@ -30,7 +30,9 @@ class Scrubber:
 def load(*, allow_stub: bool) -> Scrubber:
     try:
         module = importlib.import_module("rogue_data.scrub")
-    except ImportError:
+    except ModuleNotFoundError as error:
+        if error.name != "rogue_data.scrub":  # an import inside the real scrubber failed: never fall back
+            raise
         if not allow_stub:
             raise ScrubberUnavailableError(
                 "rogue_data.scrub is not importable, so text cannot be redacted with the real scrubber"

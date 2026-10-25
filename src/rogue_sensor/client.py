@@ -7,6 +7,7 @@ the name HMAC key or any text; errors carry a status or a reason code only.
 import gzip
 import ipaddress
 import json
+import math
 import random
 import re
 import ssl
@@ -134,6 +135,8 @@ def retry_after_seconds(value: str | None) -> float:
     try:
         seconds = float(value) if value is not None else 1.0
     except ValueError:
+        seconds = 1.0
+    if not math.isfinite(seconds):  # "nan" would reach time.sleep and raise
         seconds = 1.0
     return min(max(seconds, 0.0), RETRY_AFTER_CAP_S)
 

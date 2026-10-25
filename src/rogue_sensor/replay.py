@@ -25,7 +25,7 @@ from typing import Any
 from rogue_data.scrub_load import Scrubber, ScrubberUnavailableError, load
 from rogue_sensor.build import Builder, Limits, encode
 from rogue_sensor.client import ClientError, Ingest, ReenrollRequiredError, Transport, UrllibTransport, check_url
-from rogue_sensor.inputs import InputError, read_sessions
+from rogue_sensor.inputs import ROW_KINDS, InputError, read_sessions
 from rogue_sensor.state import State, StateError
 
 SENSOR_VERSION = "0.1.0+replay"
@@ -74,6 +74,20 @@ def parser() -> argparse.ArgumentParser:
     p.add_argument("--trajectory-id", help="parquet only: keep this trajectory")
     p.add_argument("--limit", type=int, help="replay the first N sessions")
     p.add_argument("--include-unentered", action="store_true", help="parquet: keep rows with extra.entered == false")
+    p.add_argument(
+        "--kind",
+        choices=ROW_KINDS,
+        default="typed_line",
+        help="parquet only (JSONL has its own kind): the capture kind of every row. `label` derives it from"
+        " author/harness: CIRCULAR (the kind becomes the label), for dev demos only (default: %(default)s)",
+    )
+    p.add_argument(
+        "--tty",
+        choices=("true", "false", "label"),
+        default="true",
+        help="the has_tty of the replay context. `label` derives it from the session's label: CIRCULAR,"
+        " for dev demos only (default: %(default)s)",
+    )
     p.add_argument(
         "--pace",
         type=float,
@@ -164,6 +178,7 @@ def run(
         trajectory_id=args.trajectory_id,
         limit=args.limit,
         include_unentered=args.include_unentered,
+        kind=args.kind,
     )
     summary = Summary(sessions=len(sessions), events=sum(len(s.events) for s in sessions))
     state = State(args.state_dir)
@@ -218,6 +233,7 @@ def run(
         limits=Limits.from_config(config),
         now=now(),
         spacing=args.pace if args.pace > 0 else 1.0,
+        tty=args.tty,
     )
     for batch in builder.batches(sessions):
         body = encode(batch)

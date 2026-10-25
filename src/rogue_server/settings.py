@@ -72,6 +72,7 @@ class Settings(BaseSettings):
     rogue_ingest_max_inflated_kb: int = Field(4096, ge=1, le=4096)
     rogue_ingest_max_events: int = Field(1000, ge=1, le=1000)
     rogue_scrub_pool_size: int = Field(4, ge=1, le=32)
+    rogue_ingest_max_inflight_per_host: int = Field(2, ge=1, le=16)
 
     @property
     def development(self) -> bool:

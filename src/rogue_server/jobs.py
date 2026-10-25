@@ -55,14 +55,17 @@ def claim(conn: Connection, worker_id: str, limit: int, lease_seconds: int = LEA
     rows = conn.execute(
         text(
             """
-            UPDATE jobs SET state = 'running', locked_by = :w, dirty = false, attempts = attempts + 1,
-                   locked_until = now() + make_interval(secs => :lease), updated_at = now()
-            WHERE id IN (SELECT id FROM jobs
-                         WHERE attempts < :max
-                           AND ((state = 'queued' AND run_after <= now())
-                                OR (state = 'running' AND locked_until < now()))
-                         ORDER BY priority DESC, run_after, id LIMIT :n FOR UPDATE SKIP LOCKED)
-            RETURNING id, kind, key, attempts
+            WITH claimed AS (
+                UPDATE jobs SET state = 'running', locked_by = :w, dirty = false, attempts = attempts + 1,
+                       locked_until = now() + make_interval(secs => :lease), updated_at = now()
+                WHERE id IN (SELECT id FROM jobs
+                             WHERE attempts < :max
+                               AND ((state = 'queued' AND run_after <= now())
+                                    OR (state = 'running' AND locked_until < now()))
+                             ORDER BY priority DESC, run_after, id LIMIT :n FOR UPDATE SKIP LOCKED)
+                RETURNING id, kind, key, attempts, priority, run_after
+            )
+            SELECT id, kind, key, attempts FROM claimed ORDER BY priority DESC, run_after, id
             """
         ),
         {"w": worker_id, "lease": lease_seconds, "max": MAX_ATTEMPTS, "n": limit},

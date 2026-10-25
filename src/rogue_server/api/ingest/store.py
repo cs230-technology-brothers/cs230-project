@@ -18,7 +18,7 @@ from rogue_server import jobs, scrub
 from rogue_server.api.ingest.auth import audit
 from rogue_server.api.ingest.errors import IngestError, retry_later
 from rogue_server.api.ingest.schema import Batch
-from rogue_server.scrubpool import PoolBusyError, ScrubPool, ScrubResult
+from rogue_server.scrubpool import BudgetExhaustedError, PoolBusyError, ScrubPool, ScrubResult
 from rogue_server.settings import Settings
 
 MAX_HOPS = 32
@@ -152,6 +152,8 @@ def rescrub(pool: ScrubPool, host_id: str, batch: Batch) -> list[ScrubResult]:
         return pool.scrub_batch(host_id, [event.text for session in batch.sessions for event in session.events])
     except PoolBusyError:
         raise retry_later(503, "busy", 5) from None
+    except BudgetExhaustedError:  # nothing was stored, so the sensor can resend the whole batch
+        raise retry_later(503, "scrub_budget", 10) from None
 
 
 def iso(value: datetime) -> str:
@@ -179,10 +181,11 @@ def store_batch(
         release = active_release(conn, settings)
         mismatch = batch.scrubber_version != release.scrubber_version
         n_events = sum(len(s.events) for s in batch.sessions)
-        conn.execute(
+        inserted = conn.execute(
             text(
                 "INSERT INTO ingest_batches (batch_id, host_id, scrubber_version, n_sessions, n_events)"
-                " VALUES (:id, :host, :scrubber, :sessions, :events)"
+                " VALUES (:id, :host, :scrubber, :sessions, :events) ON CONFLICT (batch_id) DO NOTHING"
+                " RETURNING batch_id"
             ),
             {
                 "id": batch.batch_id,
@@ -191,7 +194,12 @@ def store_batch(
                 "sessions": len(batch.sessions),
                 "events": n_events,
             },
-        )
+        ).one_or_none()
+        if inserted is None:  # another host's request won the id while the per-host lock did not cover it
+            prior = _stored_response(conn, batch.batch_id, host_id)
+            if prior is None:
+                raise retry_later(503, "busy", 1)
+            return 200, prior
         walker = _Walker(conn, host_id)
         touched, accepted, duplicates, unresolved, late = _write_events(
             conn, walker, batch, host_id, scrubbed, mismatch, release
@@ -205,14 +213,27 @@ def store_batch(
         for session_pk in touched:
             jobs.enqueue_score_session(conn, session_pk)
         skew = (now - batch.sent_at).total_seconds()
+        previous_ip = conn.execute(text("SELECT last_ip FROM hosts WHERE id = :host"), {"host": host_id}).scalar()
+        if previous_ip is not None and previous_ip != ip:
+            audit(
+                conn,
+                "host.ip_changed",
+                actor_type="host",
+                actor_id=host_id,
+                target_type="host",
+                target_id=host_id,
+                ip=ip,
+                detail={"previous_ip": previous_ip},
+            )
         conn.execute(
             text(
                 "UPDATE hosts SET last_seen_at = now(), last_ip = :ip, sensor_version = :sensor,"
                 " scrubber_version = :scrubber, capture_stats = CAST(:stats AS jsonb), clock_skew_s = :skew,"
-                " late_redactions = late_redactions + :late, unresolved_causes = unresolved_causes + :unresolved"
-                " WHERE id = :host"
+                " late_redactions = late_redactions + :late, unresolved_causes = unresolved_causes + :unresolved,"
+                " scrub_timeouts = scrub_timeouts + :timeouts WHERE id = :host"
             ),
             {
+                "timeouts": sum(1 for n in walker.registry.values() if n.new and n.reason == "scrub_timeout"),
                 "ip": ip,
                 "sensor": batch.sensor_version,
                 "scrubber": batch.scrubber_version,

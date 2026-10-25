@@ -106,33 +106,92 @@ def test_login_is_rate_limited_per_ip(authapp: AuthApp) -> None:
     assert int(limited.headers["retry-after"]) >= 1
 
 
-def test_an_account_locks_after_five_failures_and_the_lock_looks_like_a_bad_password(authapp: AuthApp) -> None:
+def _lock_hits(authapp: AuthApp) -> list[int]:
+    return [r.hits for r in authapp.q("SELECT hits FROM rate_limits WHERE key LIKE 'lock:%' ORDER BY key")]
+
+
+def _age_windows(authapp: AuthApp, prefix: str, interval: str) -> None:
+    authapp.q(f"UPDATE rate_limits SET window_start = window_start - interval '{interval}' WHERE key LIKE :p", p=prefix)
+
+
+def test_five_failures_lock_the_user_on_that_ip_and_the_lock_looks_like_a_bad_password(authapp: AuthApp) -> None:
     email, _ = authapp.user()
     for _ in range(5):
         assert authapp.login(email, "wrong password 12").status_code == 401
-    locked = authapp.login(email)  # the right password, but the account is locked
+    locked = authapp.login(email)  # the right password, but this IP is locked
     assert locked.status_code == 401 and locked.json() == {"error": "invalid_credentials"}
-    assert authapp.q("SELECT failed_logins, locked_until > now() AS l FROM users WHERE email = :e", e=email)[0].l
     assert authapp.audit("login.failure")[-1].detail == {"reason": "locked"}
-    authapp.q("UPDATE users SET locked_until = now() - interval '1 second' WHERE email = :e", e=email)
+    _age_windows(authapp, "lock:%", "16 minutes")  # the lock window has passed
     assert authapp.login(email).status_code == 200
-    assert authapp.q("SELECT failed_logins FROM users WHERE email = :e", e=email)[0].failed_logins == 0
 
 
-def test_the_lock_doubles_up_to_fifteen_minutes(authapp: AuthApp) -> None:
+def test_attempts_made_while_locked_are_not_counted_and_do_not_extend_the_lock(authapp: AuthApp) -> None:
     email, _ = authapp.user()
-    minutes = []
-    for _ in range(10):
-        authapp.q("UPDATE users SET locked_until = NULL WHERE email = :e", e=email)
-        authapp.q("DELETE FROM rate_limits")
+    for _ in range(5):
         authapp.login(email, "wrong password 12")
-        row = authapp.q(
-            "SELECT failed_logins, CAST(EXTRACT(EPOCH FROM locked_until - now()) / 60 AS int) AS m"
-            " FROM users WHERE email = :e",
-            e=email,
-        )[0]
-        minutes.append((row.failed_logins, row.m if row.failed_logins >= 5 else None))
-    assert [m for _, m in minutes[4:]] == [1, 2, 4, 8, 15, 15]  # int() truncates, so exactly 1 minute shows as 0 or 1
+    for guess in ("wrong password 12", PASSWORD, "wrong password 13", PASSWORD):
+        assert authapp.login(email, guess).status_code == 401
+    assert _lock_hits(authapp) == [5]
+    assert [r.hits for r in authapp.q("SELECT hits FROM rate_limits WHERE key LIKE 'lockacct:%'")] == [5]
+    assert authapp.audit("login.failure")[-1].detail == {"reason": "locked"}
+    _age_windows(authapp, "lock:%", "16 minutes")
+    assert authapp.login(email).status_code == 200  # not still locked from the attempts above
+
+
+def test_the_failure_count_decays_when_the_window_passes(authapp: AuthApp) -> None:
+    email, _ = authapp.user()
+    for _ in range(4):
+        authapp.login(email, "wrong password 12")
+    _age_windows(authapp, "lock:%", "16 minutes")
+    for _ in range(4):
+        authapp.login(email, "wrong password 12")
+    assert authapp.login(email).status_code == 200  # 4 + 4 failures, but never 5 in one window
+
+
+def test_a_correct_password_resets_the_count_for_that_ip(authapp: AuthApp) -> None:
+    email, _ = authapp.user()
+    for _ in range(4):
+        authapp.login(email, "wrong password 12")
+    assert authapp.login(email).status_code == 200
+    assert set(_lock_hits(authapp)) <= {0}  # the api role has no DELETE on rate_limits, so the count is zeroed
+    for _ in range(4):
+        authapp.login(email, "wrong password 12")
+    assert authapp.login(email).status_code == 200
+
+
+def test_locking_one_ip_does_not_lock_the_user_out_from_another(authapp: AuthApp) -> None:
+    email, _ = authapp.user("admin")
+    attacker, owner = authapp.new_client("203.0.113.9"), authapp.new_client("198.51.100.7")
+    for _ in range(5):
+        assert authapp.login(email, "wrong password 12", client=attacker).status_code == 401
+    assert authapp.login(email, client=attacker).status_code == 401
+    assert authapp.login(email, client=owner).status_code == 200
+
+
+def test_the_account_backstop_blocks_every_ip_for_the_hour_and_is_audited_once(authapp: AuthApp) -> None:
+    email, _ = authapp.user("admin")
+    for n in range(10):  # 10 IPs x 5 failures = 50, with no single IP over its own limit
+        client = authapp.new_client(f"203.0.113.{n + 10}")
+        for _ in range(5):
+            authapp.login(email, "wrong password 12", client=client)
+    assert [r.hits for r in authapp.q("SELECT hits FROM rate_limits WHERE key LIKE 'lockacct:%'")] == [50]
+    assert len(authapp.audit("login.account_backstop")) == 1
+    owner = authapp.new_client("198.51.100.7")
+    assert authapp.login(email, client=owner).status_code == 401
+    assert authapp.audit("login.failure")[-1].detail == {"reason": "locked_account"}
+    assert [r.hits for r in authapp.q("SELECT hits FROM rate_limits WHERE key LIKE 'lockacct:%'")] == [50]
+    _age_windows(authapp, "lockacct:%", "1 hour")  # it does not lock indefinitely
+    assert authapp.login(email, client=owner).status_code == 200
+
+
+def test_unknown_users_are_counted_like_known_ones(authapp: AuthApp) -> None:
+    for _ in range(3):
+        authapp.login("ghost@lab.test", "wrong password 12")
+    rows = authapp.q("SELECT key, hits FROM rate_limits WHERE key LIKE 'lock%'")
+    assert sorted((r.key, r.hits) for r in rows) == [
+        ("lock:unknown:testclient", 3),
+        ("lockacct:unknown", 3),
+    ]
 
 
 def test_logging_in_again_rotates_the_session_and_revokes_the_old_one(authapp: AuthApp) -> None:
@@ -229,7 +288,7 @@ class TestCsrf:
             response = authapp.send(admin, "POST", path, token, {"name": "nope"})
             assert response.status_code == 403 and response.json() == {"error": "csrf"}, token
         denied = authapp.audit("authz.denied")[before:]
-        assert len(denied) == 5 and all(r.detail["reason"] == "csrf" for r in denied)
+        assert len(denied) == 1 and denied[0].detail["reason"] == "csrf"  # throttled to one per (user, reason) a minute
         assert authapp.send(admin, "POST", path, csrf, {"name": f"ok-{before}-x"}).status_code == 201
 
     def test_a_token_from_before_a_new_login_does_not_work_on_the_new_session(self, authapp: AuthApp) -> None:
@@ -284,7 +343,7 @@ class TestForcedPasswordChange:
             if path != "/api/v1/openapi.json":  # the schema is public in the development test app
                 assert response.status_code == 403 and response.json() == {"error": "password_change_required"}
         denied = authapp.audit("authz.denied")[before:]
-        assert len(denied) == 2 and all(r.detail["reason"] == "password_change_required" for r in denied)
+        assert len(denied) == 1 and denied[0].detail["reason"] == "password_change_required"
 
     def test_changing_the_password_lifts_the_gate_and_replaces_the_session(self, authapp: AuthApp) -> None:
         client, csrf, email = authapp.signed_in("admin", must_change=True)
@@ -355,13 +414,9 @@ class TestRoles:
             response = authapp.send(client, method, path, csrf, body)
             assert response.status_code == 403 and response.json() == {"error": "forbidden"}, path
         denied = authapp.audit("authz.denied", actor_id=user_id)
-        assert len(denied) == 4 and all(r.detail == {"reason": "role", "required": "admin"} for r in denied)
-        assert {r.target_id for r in denied} == {
-            "POST /api/v1/hosts",
-            "POST /api/v1/hosts/{host_id}/enrollment-tokens",
-            "POST /api/v1/hosts/{host_id}/revoke",
-            "PATCH /api/v1/hosts/{host_id}",
-        }
+        assert len(denied) == 1  # four denials, one audit row per (user, reason) a minute
+        assert denied[0].detail == {"reason": "role", "required": "admin"}
+        assert denied[0].target_id == "POST /api/v1/hosts"
         assert not authapp.q("SELECT 1 FROM hosts WHERE name IN ('analyst-made', 'analyst-renamed')")
 
     def test_an_admin_is_also_an_analyst(self, authapp: AuthApp) -> None:
@@ -373,3 +428,26 @@ class TestRoles:
         assert authapp.send(client, "POST", "/api/v1/hosts", csrf, {"name": "role-before"}).status_code == 201
         authapp.q("UPDATE users SET role = 'analyst' WHERE email = :e", e=email)
         assert authapp.send(client, "POST", "/api/v1/hosts", csrf, {"name": "role-after"}).status_code == 403
+
+    def test_denials_are_audited_once_per_user_and_reason_a_minute(self, authapp: AuthApp) -> None:
+        client, csrf, email = authapp.signed_in("analyst")
+        (user_id,) = (str(r.id) for r in authapp.q("SELECT id FROM users WHERE email = :e", e=email))
+        other, other_csrf, other_email = authapp.signed_in("analyst")
+        (other_id,) = (str(r.id) for r in authapp.q("SELECT id FROM users WHERE email = :e", e=other_email))
+        for _ in range(6):
+            assert authapp.send(client, "POST", "/api/v1/hosts", csrf, {"name": "denied-a"}).status_code == 403
+        assert len(authapp.audit("authz.denied", actor_id=user_id)) == 1
+        assert authapp.send(other, "POST", "/api/v1/hosts", other_csrf, {"name": "denied-b"}).status_code == 403
+        assert len(authapp.audit("authz.denied", actor_id=other_id)) == 1  # another user has its own budget
+        _age_windows(authapp, "denied:%", "2 minutes")
+        assert authapp.send(client, "POST", "/api/v1/hosts", csrf, {"name": "denied-c"}).status_code == 403
+        assert len(authapp.audit("authz.denied", actor_id=user_id)) == 2  # a new minute, a new row
+        admin, admin_csrf, admin_email = authapp.signed_in("admin")
+        (admin_id,) = (str(r.id) for r in authapp.q("SELECT id FROM users WHERE email = :e", e=admin_email))
+        for _ in range(3):
+            assert authapp.send(admin, "POST", "/api/v1/hosts", "0" * 64, {"name": "denied-d"}).status_code == 403
+        assert len(authapp.audit("authz.denied", actor_id=admin_id)) == 1
+        authapp.q("UPDATE users SET role = 'analyst' WHERE email = :e", e=admin_email)
+        assert authapp.send(admin, "POST", "/api/v1/hosts", admin_csrf, {"name": "denied-e"}).status_code == 403
+        reasons = [r.detail["reason"] for r in authapp.audit("authz.denied", actor_id=admin_id)]
+        assert reasons == ["csrf", "role"]  # another reason has its own budget

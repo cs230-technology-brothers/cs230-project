@@ -42,7 +42,7 @@ def test_secrets_reach_only_their_services() -> None:
     assert services_with("GH_TOKEN") == {"models"}
     assert services_with("ROGUE_DB_ADMIN_URL") == {"migrate"}
     assert services_with("ROGUE_DEV_ENROLL_TOKEN") == {"migrate"}
-    assert services_with("ROGUE_ENROLL_TOKEN") == {"replay"}
+    assert services_with("ROGUE_ENROLL_TOKEN") == set()  # the replay service reads it from a secret file
     assert services_with("ROGUE_DB_OWNER_PASSWORD") == {"migrate"}
     assert services_with("ROGUE_DB_API_PASSWORD") == {"migrate"}
     assert services_with("ROGUE_DB_WORKER_PASSWORD") == {"migrate"}
@@ -145,10 +145,27 @@ def test_python_services_are_locked_down() -> None:
 def test_replay_is_a_dev_only_client_of_the_proxy() -> None:
     spec = SERVICES["replay"]
     assert env_of("replay")["ROGUE_REPLAY_URL"] == "http://proxy:8080"
-    assert spec["volumes"] == ["../tests/fixtures:/fixtures:ro", "replay-state:/state"]
-    assert "--allow-insecure-http" in spec["command"]
-    assert "ROGUE_ENROLL_TOKEN" not in " ".join(spec["command"])  # never on argv
+    assert spec["volumes"] == ["../tests/fixtures:/fixtures:ro", "../data:/data:ro", "replay-state:/state"]
+    assert "--allow-insecure-http" in spec["entrypoint"]
+    assert spec["command"] == ["/fixtures/replay_sessions.jsonl"]  # the fixture stays the default input
     assert spec["depends_on"] == {"proxy": {"condition": "service_healthy"}}
+
+
+def test_replay_reads_the_enroll_token_from_a_secret_file_never_the_environment() -> None:
+    spec = SERVICES["replay"]
+    assert not [name for name in env_of("replay") if "TOKEN" in name]
+    assert "${ROGUE_DEV_ENROLL_TOKEN" not in yaml.safe_dump(spec)
+    entrypoint = spec["entrypoint"]
+    assert entrypoint[entrypoint.index("--enroll-token-file") + 1] == "/run/secrets/replay_enroll_token"
+    assert not any(a.startswith("rge_") for a in entrypoint + spec["command"])
+    assert spec["secrets"] == ["replay_enroll_token"]
+    assert COMPOSE["secrets"]["replay_enroll_token"] == {"file": "./secrets/replay_enroll_token"}
+
+
+def test_replay_keeps_the_label_blind_defaults_unless_asked() -> None:
+    spec = SERVICES["replay"]
+    argv = " ".join(spec["entrypoint"] + spec["command"])
+    assert "--kind" not in argv and "--tty" not in argv  # the CLI defaults (typed_line, true) apply
 
 
 def test_postgres_never_logs_statements_or_parameters() -> None:

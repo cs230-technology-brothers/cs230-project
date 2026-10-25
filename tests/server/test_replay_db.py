@@ -95,7 +95,7 @@ def test_enroll_and_ship_the_fixture(ingest: Ingest, replay_host: tuple[str, str
     assert sum(1 for r in rows if "<REDACTED:" in r.text) == 3
     assert {k for r in rows for k in (r.redactions or {})} == {
         "aws_access_key",
-        "credential_assignment",
+        "password_flag",
         "bearer_token",
     }
 

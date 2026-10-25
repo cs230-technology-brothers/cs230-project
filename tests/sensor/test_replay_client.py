@@ -23,7 +23,7 @@ from rogue_sensor.client import (
     check_url,
     retry_after_seconds,
 )
-from rogue_sensor.state import State, write_private
+from rogue_sensor.state import State, StateError, write_private
 
 HOST_TOKEN = "rgh_" + "A" * 12 + "." + "b" * 43
 ENROLL_TOKEN = "rge_" + "C" * 12 + "." + "d" * 43
@@ -104,12 +104,96 @@ def test_the_state_directory_is_0700_and_its_files_0600_whatever_the_umask(tmp_p
         assert mode(file) == 0o600, file
 
 
-def test_an_existing_loose_directory_is_tightened(tmp_path: Path) -> None:
+def test_an_existing_directory_with_group_or_other_access_is_refused_and_left_alone(tmp_path: Path) -> None:
+    for loose in (0o755, 0o750, 0o701, 0o770):
+        root = tmp_path / f"state{loose:o}"
+        root.mkdir()
+        root.chmod(loose)
+        with pytest.raises(StateError, match="group or others"):
+            State(root).open()
+        assert mode(root) == loose  # never tightened behind the user's back
+        assert list(root.iterdir()) == []
+
+
+def test_an_existing_private_directory_is_used_as_it_is(tmp_path: Path) -> None:
     root = tmp_path / "state"
-    root.mkdir(mode=0o755)
-    root.chmod(0o755)
+    root.mkdir(mode=0o700)
+    root.chmod(0o700)
+    (root / "mine.txt").write_text("keep")
     State(root).open()
     assert mode(root) == 0o700
+    assert (root / "mine.txt").read_text() == "keep"
+
+
+def test_an_existing_directory_with_loose_subdirectories_is_refused(tmp_path: Path) -> None:
+    root = tmp_path / "state"
+    root.mkdir(mode=0o700)
+    (root / "pending").mkdir()
+    (root / "pending").chmod(0o755)
+    with pytest.raises(StateError, match="group or others"):
+        State(root).open()
+
+
+def test_a_new_directory_is_created_0700_whatever_the_umask(tmp_path: Path) -> None:
+    old = os.umask(0)
+    try:
+        State(tmp_path / "x" / "y" / "state").open()
+    finally:
+        os.umask(old)
+    assert mode(tmp_path / "x" / "y" / "state") == 0o700
+
+
+def test_a_symlinked_state_directory_is_refused(tmp_path: Path) -> None:
+    real = tmp_path / "real"
+    real.mkdir(mode=0o700)
+    link = tmp_path / "link"
+    link.symlink_to(real)
+    with pytest.raises(StateError, match="symlink"):
+        State(link).open()
+    assert list(real.iterdir()) == []
+
+
+def test_a_symlinked_subdirectory_is_refused(tmp_path: Path) -> None:
+    root = tmp_path / "state"
+    root.mkdir(mode=0o700)
+    target = tmp_path / "elsewhere"
+    target.mkdir(mode=0o700)
+    (root / "pending").symlink_to(target)
+    with pytest.raises(StateError, match="symlink"):
+        State(root).open()
+
+
+def test_a_file_in_place_of_the_directory_is_refused(tmp_path: Path) -> None:
+    path = tmp_path / "state"
+    path.write_text("x")
+    with pytest.raises(StateError):
+        State(path).open()
+
+
+def test_a_directory_of_another_user_is_refused(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    root = tmp_path / "state"
+    root.mkdir(mode=0o700)
+    monkeypatch.setattr(os, "getuid", lambda: os.stat(root).st_uid + 1)
+    with pytest.raises(StateError, match="another user"):
+        State(root).open()
+
+
+def test_an_atomic_write_fsyncs_the_directory_after_the_rename(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    events: list[str] = []
+    real_fsync, real_replace = os.fsync, os.replace
+
+    def fsync(fd: int) -> None:
+        events.append("fsync-dir" if stat.S_ISDIR(os.fstat(fd).st_mode) else "fsync-file")
+        real_fsync(fd)
+
+    def replace(src: str | os.PathLike[str], dst: str | os.PathLike[str]) -> None:
+        events.append("replace")
+        real_replace(src, dst)
+
+    monkeypatch.setattr(os, "fsync", fsync)
+    monkeypatch.setattr(os, "replace", replace)
+    write_private(tmp_path / "f.json", b"x")
+    assert events == ["fsync-file", "replace", "fsync-dir"]
 
 
 def test_a_write_leaves_no_temp_file_and_replaces_atomically(tmp_path: Path) -> None:
@@ -233,6 +317,21 @@ def test_retry_after_is_honoured_for_429_and_503_and_capped() -> None:
     assert retry_after_seconds("soon") == 1.0
     assert retry_after_seconds("99999") == 300.0
     assert retry_after_seconds("-5") == 0.0
+    assert retry_after_seconds("0") == 0.0
+    assert retry_after_seconds("300") == 300.0
+
+
+@pytest.mark.parametrize("value", ["nan", "NaN", "inf", "-inf", "Infinity", "-Infinity", "", "1e999"])
+def test_a_non_finite_retry_after_falls_back_to_one_second_and_never_reaches_sleep(value: str) -> None:
+    assert retry_after_seconds(value) == 1.0
+
+
+def test_a_nan_retry_after_does_not_crash_the_client(tmp_path: Path) -> None:
+    script = Script(reply(429, retry_after="nan"), reply(200, {"ok": True}))
+    ingest, sleeps = make(tmp_path, script, host=host_file())
+    outcome, _ = ingest.send_batch("00000000-0000-0000-0000-0000000000aa", b"x")
+    assert outcome != "quarantined"
+    assert sleeps == [1.0]
 
 
 def test_429_and_503_wait_the_retry_after_then_resend(tmp_path: Path) -> None:
@@ -416,3 +515,14 @@ def test_without_the_real_scrubber_the_stub_needs_allow_stub() -> None:
         pytest.skip("rogue_data.scrub is installed")
     with pytest.raises(scrub_load.ScrubberUnavailableError):
         scrub_load.load(allow_stub=False)
+
+
+def test_the_cli_defaults_do_not_derive_kind_or_tty_from_the_labels() -> None:
+    args = replay.parser().parse_args(["x.parquet"])
+    assert (args.kind, args.tty) == ("typed_line", "true")
+    args = replay.parser().parse_args(["x.parquet", "--kind", "label", "--tty", "label"])
+    assert (args.kind, args.tty) == ("label", "label")
+    with pytest.raises(SystemExit):
+        replay.parser().parse_args(["x.parquet", "--kind", "exec"])
+    helps = {a.dest: a.help or "" for a in replay.parser()._actions}
+    assert "CIRCULAR" in helps["kind"] and "CIRCULAR" in helps["tty"]

@@ -45,7 +45,7 @@ class Issued:
 
 HOST_SQL = (
     "SELECT h.id, h.name, h.kind, h.status, h.created_at, h.last_seen_at, h.sensor_version, h.scrubber_version,"
-    " h.capture_stats, h.clock_skew_s, h.late_redactions, h.unresolved_causes,"
+    " h.capture_stats, h.clock_skew_s, h.late_redactions, h.unresolved_causes, h.scrub_timeouts,"
     " ht.status AS ht_status, ht.expires_at AS ht_expires_at, et.status AS et_status, et.expires_at AS et_expires_at"
     " FROM hosts h"
     " LEFT JOIN LATERAL (SELECT CASE WHEN t.expires_at <= now() THEN 'expired' ELSE t.status END AS status,"
@@ -71,6 +71,7 @@ def _row_to_host(row: Any) -> dict[str, Any]:
         "clock_skew_s": row.clock_skew_s,
         "late_redactions": row.late_redactions,
         "unresolved_causes": row.unresolved_causes,
+        "scrub_timeouts": row.scrub_timeouts,
         "host_token": {"status": row.ht_status or "none", "expires_at": row.ht_expires_at},
         "enrollment_token": {"status": row.et_status or "none", "expires_at": row.et_expires_at},
     }
@@ -174,12 +175,16 @@ def revoke_host(engine: Engine, host_id: str, actor: Actor) -> dict[str, int]:
 def rename_host(engine: Engine, host_id: str, name: str, actor: Actor) -> None:
     try:
         with engine.begin() as conn:
-            updated = conn.execute(
-                text("UPDATE hosts SET name = :name WHERE id = :id"), {"name": name, "id": host_id}
-            ).rowcount
-            if not updated:
+            old = conn.execute(
+                text(
+                    "UPDATE hosts h SET name = :name FROM (SELECT name FROM hosts WHERE id = :id FOR UPDATE) o"
+                    " WHERE h.id = :id RETURNING o.name"
+                ),
+                {"name": name, "id": host_id},
+            ).scalar_one_or_none()
+            if old is None:
                 raise HostNotFoundError
-            _audit(conn, "host.updated", actor, host_id, {"fields": ["name"]})
+            _audit(conn, "host.updated", actor, host_id, {"fields": ["name"], "old_name": old, "new_name": name})
     except IntegrityError as exc:
         if isinstance(exc.orig, psycopg.errors.UniqueViolation):
             raise NameTakenError from None

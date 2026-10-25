@@ -35,7 +35,7 @@ def row(source: str, tid: str, step: int, command: str, author: str, **extra: An
     return {"source": source, "trajectory_id": tid, "step": step, "command": command, "author": author, **extra}
 
 
-def builder(limits: Limits | None = None, spacing: float = 1.0) -> Builder:
+def builder(limits: Limits | None = None, spacing: float = 1.0, tty: str = "true") -> Builder:
     return Builder(
         host_id=HOST,
         sensor_version="0.1.0",
@@ -45,6 +45,7 @@ def builder(limits: Limits | None = None, spacing: float = 1.0) -> Builder:
         limits=limits or Limits(),
         now=NOW,
         spacing=spacing,
+        tty=tty,
     )
 
 
@@ -117,7 +118,7 @@ def test_parquet_rows_map_to_ordered_events_with_seq_from_step(tmp_path: Path) -
         (2, "pwd", "typed_line"),
         (5, "whoami", "typed_line"),
     ]
-    assert [(e.seq, e.kind) for e in sessions["src2/t9"].events] == [(0, "shell_c")]
+    assert [(e.seq, e.kind) for e in sessions["src2/t9"].events] == [(0, "typed_line")]
     kept = read_sessions(path, include_unentered=True)
     assert len([s for s in kept if s.key == "src2/t9"][0].events) == 2
 
@@ -174,12 +175,21 @@ def test_text_is_scrubbed_and_the_redaction_counts_filled() -> None:
     assert (redactions, truncated) == ({"aws_access_key": 2}, False)
 
 
-def test_long_text_is_cut_at_whitespace_before_scrubbing_and_marked_truncated() -> None:
+def test_long_text_is_cut_at_whitespace_and_marked_truncated() -> None:
     raw = "word " * 100
     text, _, truncated = prepare_text(raw, stub_scrub, 22)
     assert truncated is True
     assert text == "word word word word"
     assert len(text.encode()) <= 22
+
+
+def test_text_is_scrubbed_before_it_is_cut_so_a_cut_cannot_leave_a_secret_fragment() -> None:
+    raw = f"KEY={FAKE_KEY}"
+    text, redactions, truncated = prepare_text(raw, stub_scrub, 14)
+    assert truncated is True
+    assert "AKIA" not in text  # cutting first would have left `AKIAIOSFOD`, which no pattern matches
+    assert redactions == {"aws_access_key": 1}
+    assert len(text.encode()) <= 14
 
 
 def test_text_that_grows_when_scrubbed_is_cut_again() -> None:
@@ -251,9 +261,9 @@ def test_timestamps_are_spaced_in_the_past_and_increase_with_pace_zero() -> None
     assert batch["sessions"][0]["started_at"] == batch["sessions"][0]["events"][0]["ts"]
 
 
-def test_replay_context_follows_the_author_and_user_comes_from_the_session() -> None:
+def test_replay_context_follows_the_label_only_when_asked_and_user_comes_from_the_session() -> None:
     sessions = read_sessions(FIXTURE)
-    [batch] = builder().batches(sessions)
+    [batch] = builder(tty="label").batches(sessions)
     human, agent, nested = batch["sessions"]
     assert human["user"] == {"uid": 1001, "name_hmac": name_hmac("k" * 40, "alice")}
     assert agent["user"]["uid"] == 1000
@@ -272,7 +282,7 @@ def test_redactions_and_cause_reach_the_payload_and_the_secret_does_not() -> Non
     assert "correcthorsebattery" not in body
     events = [e for s in batch["sessions"] for e in s["events"]]
     assert any(e["redactions"].get("aws_access_key") == 1 for e in events)
-    assert any(e["redactions"].get("credential_assignment") for e in events)
+    assert any(e["redactions"].get("password_flag") for e in events)
     assert any(e["redactions"].get("bearer_token") for e in events)
     assert b.redacted == 3
     exec_events = [e for e in events if e["kind"] == "exec"]
@@ -284,3 +294,55 @@ def test_encode_is_deterministic() -> None:
     [batch] = builder().batches(read_sessions(FIXTURE))
     assert encode(batch) == encode(batch)
     assert json.loads(gzip.decompress(encode(batch)))["batch_id"] == batch["batch_id"]
+
+
+def label_rows(tmp_path: Path) -> Path:
+    return rows_parquet(
+        tmp_path / "raw.parquet",
+        [
+            row("s", "h", 0, "ls", "human"),
+            row("s", "a", 0, "echo hi", "ai"),
+            row("s", "a", 1, "pwd", "ai"),
+            row("s", "x", 0, "id", "unknown", harness="openhands"),
+        ],
+    )
+
+
+def kinds_and_tty(sessions: list[ReplaySession], tty: str) -> dict[str, tuple[set[str], set[bool]]]:
+    [batch] = builder(tty=tty).batches(sessions)
+    return {
+        s["session_id"]: ({e["kind"] for e in s["events"]}, {e["context"]["has_tty"] for e in s["events"]})
+        for s in batch["sessions"]
+    }
+
+
+def test_replay_defaults_do_not_depend_on_the_labels(tmp_path: Path) -> None:
+    path = label_rows(tmp_path)
+    for result in kinds_and_tty(read_sessions(path), "true").values():
+        assert result == ({"typed_line"}, {True})
+
+
+def test_a_parquet_replay_can_force_one_kind_and_tty_for_every_row(tmp_path: Path) -> None:
+    path = label_rows(tmp_path)
+    for result in kinds_and_tty(read_sessions(path, kind="shell_c"), "false").values():
+        assert result == ({"shell_c"}, {False})
+
+
+def test_label_mode_is_the_explicit_opt_in_that_derives_from_the_labels(tmp_path: Path) -> None:
+    path = label_rows(tmp_path)
+    sessions = {s.key: s for s in read_sessions(path, kind="label")}
+    assert [e.kind for e in sessions["s/h"].events] == ["typed_line"]
+    assert [e.kind for e in sessions["s/a"].events] == ["shell_c", "shell_c"]
+    assert [e.kind for e in sessions["s/x"].events] == ["shell_c"]
+    got = kinds_and_tty(list(sessions.values()), "label")
+    assert sorted(min(tty) for _, tty in got.values() if len(tty) == 1) == [False, False, True]
+
+
+def test_the_label_does_not_reach_has_tty_unless_tty_is_label(tmp_path: Path) -> None:
+    sessions = read_sessions(label_rows(tmp_path), kind="label")
+    assert all(tty == {True} for _, tty in kinds_and_tty(sessions, "true").values())
+
+
+def test_an_unknown_kind_is_refused(tmp_path: Path) -> None:
+    with pytest.raises(InputError):
+        read_sessions(label_rows(tmp_path), kind="bogus")

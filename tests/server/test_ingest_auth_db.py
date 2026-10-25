@@ -5,6 +5,7 @@ import hashlib
 from rogue_server.tokens import new_token
 
 from .ingest_util import Ingest, dump, headers
+from .test_auth_unit import INGEST_PATHS
 
 UNAUTHORIZED = {"error": "unauthorized"}
 
@@ -204,3 +205,28 @@ def test_rotate_validates_its_body_and_needs_a_host_token(ingest: Ingest) -> Non
         assert response.json() == {"error": "invalid_body"}
     for bad in (None, enrollment, swap_secret(token)):
         assert ingest.rotate(bad).status_code == 401
+
+
+def test_every_ingest_route_is_401_without_a_token(ingest: Ingest) -> None:
+    body = dump({})
+    for path in sorted(INGEST_PATHS):
+        for method in ("GET", "POST"):
+            if path.endswith("/config") != (method == "GET"):
+                continue
+            response = ingest.client.request(method, path, content=body, headers=headers(None))
+            assert (response.status_code, response.json()) == (401, UNAUTHORIZED), path
+            assert response.headers["www-authenticate"] == "Bearer"
+            ingest.q("DELETE FROM rate_limits")
+
+
+def test_a_token_dropped_by_a_second_rotation_inside_its_grace_is_theft_when_used(ingest: Ingest) -> None:
+    host_id, first = ingest.enrolled()
+    second = ingest.rotate(first, "rotation-0001").json()["host_token"]
+    assert ingest.config(second).status_code == 200
+    third = ingest.rotate(second, "rotation-0002").json()["host_token"]
+    assert ingest.config(third).status_code == 200
+    assert audit(ingest, "token.theft_suspected", host_id) == 0
+    assert ingest.config(first).status_code == 401  # superseded twice over, still inside its grace
+    assert audit(ingest, "token.theft_suspected", host_id) == 1
+    assert host_status(ingest, host_id) == "pending"
+    assert ingest.config(third).status_code == 401  # the chain is revoked
