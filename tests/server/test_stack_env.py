@@ -1,4 +1,4 @@
-"""`just stack-env`: generated secrets, no overwrite without --force, mode 0600, no secret on stdout."""
+"""`just stack-env`: generated secrets, idempotent re-runs that keep secrets, mode 0600, no secret on stdout."""
 
 import importlib.util
 import re
@@ -71,12 +71,13 @@ def test_production_profile_keeps_the_template_and_has_no_dev_token(tmp_path: Pa
 def test_dev_profile_is_loopback_with_fake_scorer_and_enroll_token(tmp_path: Path) -> None:
     env = parse(run(tmp_path, "--dev").read_text())
     assert env["ROGUE_ENV"] == "development"
-    assert env["ROGUE_PUBLIC_URL"] == "https://rogue.localhost:8443"
-    assert env["ROGUE_HOSTNAME"] == "rogue.localhost"
+    assert env["ROGUE_PUBLIC_URL"] == "http://localhost:8080"
+    assert env["ROGUE_HOSTNAME"] == "localhost"
+    assert env["ROGUE_REPLAY_URL"] == "http://localhost:8080"
     assert env["ROGUE_BIND_ADDR"] == "127.0.0.1"
     assert env["ROGUE_SCORER"] == "fake"
     assert env["ROGUE_MODEL_RELEASE"] == ""
-    assert env["ROGUE_HSTS_MAX_AGE"] == "0"
+    assert not {"ROGUE_HSTS_MAX_AGE", "ROGUE_TLS", "ROGUE_HTTPS_PORT"} & env.keys()
     assert re.fullmatch(r"rge_[A-Za-z0-9]{12}\.[A-Za-z0-9_-]{43}", env["ROGUE_DEV_ENROLL_TOKEN"])
 
 
@@ -94,12 +95,80 @@ def test_file_mode_is_0600(tmp_path: Path) -> None:
     assert stat.S_IMODE(out.stat().st_mode) == 0o600
 
 
-def test_refuses_to_overwrite_without_force(tmp_path: Path) -> None:
+def test_rerun_keeps_every_existing_value_and_succeeds(tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
     out = run(tmp_path)
     before = out.read_text()
-    with pytest.raises(SystemExit, match="--force"):
-        stack_env.main(["--out", str(out)])
+    out.chmod(0o644)
+    capsys.readouterr()
+    assert stack_env.main(["--out", str(out)]) == 0
     assert out.read_text() == before
+    assert stat.S_IMODE(out.stat().st_mode) == 0o600
+    shown = capsys.readouterr().out
+    assert "kept" in shown and "POSTGRES_PASSWORD" in shown
+    assert not any(value in shown for name, value in parse(before).items() if name in SECRET_NAMES)
+
+
+def test_dev_rerun_keeps_secrets_and_the_enroll_token(tmp_path: Path) -> None:
+    first = parse(run(tmp_path, "--dev").read_text())
+    second = parse(run(tmp_path, "--dev").read_text())
+    assert second == first
+
+
+def test_rerun_generates_only_the_missing_secrets_and_drops_retired_variables(tmp_path: Path) -> None:
+    out = run(tmp_path)
+    old = parse(out.read_text())
+    lines = [line for line in out.read_text().splitlines() if not line.startswith("ROGUE_SECRET_KEY=")]
+    out.write_text("\n".join([*lines, "ROGUE_TLS=internal", "ROGUE_HTTPS_PORT=8443"]) + "\n")
+    assert stack_env.main(["--out", str(out)]) == 0
+    new = parse(out.read_text())
+    assert new["ROGUE_SECRET_KEY"] not in ("", "CHANGE_ME", old["ROGUE_SECRET_KEY"])
+    assert {k: v for k, v in new.items() if k != "ROGUE_SECRET_KEY"} == {
+        k: v for k, v in old.items() if k != "ROGUE_SECRET_KEY"
+    }
+
+
+def test_rerun_adds_variables_new_in_the_template_and_keeps_edited_values(tmp_path: Path) -> None:
+    out = run(tmp_path)
+    text = out.read_text().replace("ROGUE_LOG_LEVEL=info", "ROGUE_LOG_LEVEL=warning")
+    text = "\n".join(line for line in text.splitlines() if not line.startswith("ROGUE_INGEST_BATCH_RETENTION_DAYS="))
+    out.write_text(text + "\n")
+    assert stack_env.main(["--out", str(out)]) == 0
+    env = parse(out.read_text())
+    assert env["ROGUE_LOG_LEVEL"] == "warning"
+    assert env["ROGUE_INGEST_BATCH_RETENTION_DAYS"] == "30"
+
+
+def test_dev_rerun_upgrades_an_old_https_dev_file_without_rotating_secrets(tmp_path: Path) -> None:
+    out = run(tmp_path, "--dev")
+    old = parse(out.read_text())
+    legacy = {
+        "ROGUE_PUBLIC_URL": "https://rogue.localhost:8443",
+        "ROGUE_HOSTNAME": "rogue.localhost",
+        "ROGUE_REPLAY_URL": "https://rogue.localhost",
+    }
+    text = out.read_text()
+    for name, value in legacy.items():
+        text = text.replace(f"{name}={old[name]}", f"{name}={value}")
+    out.write_text(
+        text + "ROGUE_HSTS_MAX_AGE=0\nROGUE_TLS=internal\nROGUE_HTTPS_PORT=8443\nROGUE_REPLAY_CA_FILE=/ca/root.crt\n"
+    )
+    assert stack_env.main(["--dev", "--out", str(out)]) == 0
+    assert parse(out.read_text()) == old
+
+
+def test_a_profile_switch_needs_force_and_leaves_the_file_alone(tmp_path: Path) -> None:
+    dev = run(tmp_path / "dev", "--dev")
+    before = dev.read_text()
+    with pytest.raises(SystemExit, match="--force"):
+        stack_env.main(["--out", str(dev)])
+    assert dev.read_text() == before
+    prod = run(tmp_path / "prod")
+    before = prod.read_text()
+    with pytest.raises(SystemExit, match="--force"):
+        stack_env.main(["--dev", "--out", str(prod)])
+    assert prod.read_text() == before
+    assert stack_env.main(["--dev", "--force", "--out", str(prod)]) == 0
+    assert parse(prod.read_text())["ROGUE_ENV"] == "development"
 
 
 def test_force_replaces_the_file_atomically_with_mode_0600(tmp_path: Path) -> None:
@@ -115,6 +184,7 @@ def test_force_replaces_the_file_atomically_with_mode_0600(tmp_path: Path) -> No
 
 def test_never_prints_a_secret(tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
     out = run(tmp_path, "--dev")
+    stack_env.main(["--dev", "--out", str(out)])
     shown = capsys.readouterr()
     env = parse(out.read_text())
     for name in [*SECRET_NAMES, "ROGUE_DEV_ENROLL_TOKEN"]:

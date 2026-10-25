@@ -41,11 +41,11 @@ models-pack run:
 models-publish tag:
     uv run python -m rogue_authorship publish {{tag}}
 
-# Write deploy/.env with random secrets (production mode; refuses to overwrite without --force)
+# Write deploy/.env with random secrets (production mode); re-running keeps existing values, --force rotates all
 stack-env *args:
     uv run python deploy/stack_env.py {{args}}
 
-# The same for local development: loopback origin, fake scorer, random dev enroll token
+# The same for local development: loopback http origin, fake scorer, random dev enroll token
 stack-env-dev *args:
     uv run python deploy/stack_env.py --dev {{args}}
 
@@ -54,7 +54,7 @@ stack-up *args:
     uv run python deploy/stack_check.py
     docker compose -f deploy/compose.yaml up -d --build --wait {{args}}
 
-# Stop the stack; keeps the volumes (add -v to delete the database and the Caddy CA)
+# Stop the stack; keeps the volumes (add -v to delete the database)
 stack-down *args:
     docker compose -f deploy/compose.yaml --profile test down {{args}}
 
@@ -65,12 +65,6 @@ stack-logs *services:
 # Re-run the one-shot migrate service (roles, Alembic, grants, first admin; idempotent)
 stack-migrate:
     docker compose -f deploy/compose.yaml run --rm migrate
-
-# Export Caddy's local root certificate for the sensor VMs (ca_file) to deploy/ca/root.crt
-lab-ca:
-    mkdir -p deploy/ca
-    docker compose -f deploy/compose.yaml cp proxy:/data/caddy/pki/authorities/local/root.crt deploy/ca/root.crt
-    @echo "wrote deploy/ca/root.crt"
 
 # Run the server tests against the throwaway Postgres of the `test` profile (127.0.0.1:55432); `just test` skips them
 [positional-arguments]

@@ -50,7 +50,7 @@ def prod_env(role: str) -> dict[str, str]:
 
 
 def dev_env(role: str) -> dict[str, str]:
-    return prod_env(role) | {"ROGUE_ENV": "development", "ROGUE_PUBLIC_URL": "https://rogue.localhost:8443"}
+    return prod_env(role) | {"ROGUE_ENV": "development", "ROGUE_PUBLIC_URL": "http://localhost:8080"}
 
 
 def problems(monkeypatch: pytest.MonkeyPatch, role: str, env: dict[str, str]) -> list[str]:
@@ -160,18 +160,77 @@ def test_good_development_env_passes(monkeypatch: pytest.MonkeyPatch, role: str)
 
 @pytest.mark.parametrize(
     "public_url",
-    ["https://rogue.localhost:8443", "https://localhost", "https://127.0.0.1:8443", "https://[::1]:8443"],
+    [
+        "http://localhost:8080",
+        "http://rogue.localhost:8080",
+        "http://127.0.0.1:8080",
+        "http://[::1]:8080",
+        "https://rogue.localhost:8443",
+        "https://localhost",
+        "https://127.0.0.1:8443",
+        "https://[::1]:8443",
+    ],
 )
-def test_development_accepts_https_loopback_origins(monkeypatch: pytest.MonkeyPatch, public_url: str) -> None:
+def test_development_accepts_loopback_origins_over_http_or_https(
+    monkeypatch: pytest.MonkeyPatch, public_url: str
+) -> None:
     assert problems(monkeypatch, "api", dev_env("api") | {"ROGUE_PUBLIC_URL": public_url}) == []
 
 
 @pytest.mark.parametrize(
     "public_url",
-    ["http://rogue.localhost:8443", "https://rogue.lab:8443", "https://10.0.0.5", "https://localhost.evil.example"],
+    [
+        "http://rogue.lab:8080",
+        "https://rogue.lab:8443",
+        "https://10.0.0.5",
+        "http://10.0.0.5:8080",
+        "https://localhost.evil.example",
+        "ftp://localhost",
+    ],
 )
 def test_development_refuses_other_origins(monkeypatch: pytest.MonkeyPatch, public_url: str) -> None:
     assert problems(monkeypatch, "api", dev_env("api") | {"ROGUE_PUBLIC_URL": public_url}) == ["ROGUE_PUBLIC_URL"]
+
+
+@pytest.mark.parametrize("public_url", ["http://localhost:8080", "http://127.0.0.1:8080", "http://app.localhost"])
+@pytest.mark.parametrize("addr", ["", "127.0.0.1", "::1"])
+def test_production_accepts_http_only_for_a_loopback_url_and_bind(
+    monkeypatch: pytest.MonkeyPatch, public_url: str, addr: str
+) -> None:
+    env = prod_env("api") | {"ROGUE_PUBLIC_URL": public_url, "ROGUE_BIND_ADDR": addr}
+    assert problems(monkeypatch, "api", env) == []
+
+
+@pytest.mark.parametrize("addr", ["0.0.0.0", "192.168.1.10", "::"])
+def test_production_refuses_http_when_the_bind_address_is_not_loopback(
+    monkeypatch: pytest.MonkeyPatch, addr: str
+) -> None:
+    env = prod_env("api") | {"ROGUE_PUBLIC_URL": "http://localhost:8080", "ROGUE_BIND_ADDR": addr}
+    assert problems(monkeypatch, "api", env) == ["ROGUE_PUBLIC_URL"]
+
+
+@pytest.mark.parametrize("public_url", ["http://rogue.lab:8080", "http://10.0.0.5", "http://localhost.evil.example"])
+def test_production_refuses_http_for_a_non_loopback_host_even_on_loopback_bind(
+    monkeypatch: pytest.MonkeyPatch, public_url: str
+) -> None:
+    env = prod_env("api") | {"ROGUE_PUBLIC_URL": public_url, "ROGUE_BIND_ADDR": "127.0.0.1"}
+    assert problems(monkeypatch, "api", env) == ["ROGUE_PUBLIC_URL"]
+
+
+def test_production_accepts_https_for_any_host_and_bind(monkeypatch: pytest.MonkeyPatch) -> None:
+    env = prod_env("api") | {"ROGUE_PUBLIC_URL": "https://rogue.lab", "ROGUE_BIND_ADDR": "192.168.1.10"}
+    assert problems(monkeypatch, "api", env) == []
+
+
+@pytest.mark.parametrize(
+    ("name", "floor"), [("retention_days", 7), ("audit_retention_days", 90), ("ingest_batch_retention_days", 7)]
+)
+def test_retention_defaults_and_floors(name: str, floor: int) -> None:
+    field = f"rogue_{name}"
+    assert getattr(Settings(), field) == (365 if name == "audit_retention_days" else 30)
+    assert Settings(**{field: floor}).model_dump()[field] == floor  # ty: ignore[invalid-argument-type]
+    with pytest.raises(ValueError, match=field):
+        Settings(**{field: floor - 1})  # ty: ignore[invalid-argument-type]
 
 
 @pytest.mark.parametrize("addr", ["", "127.0.0.1", "127.0.0.2", "::1", "[::1]"])
@@ -282,7 +341,15 @@ def test_is_loopback_bind(addr: str, expected: bool) -> None:
 
 @pytest.mark.parametrize(
     ("origin", "expected"),
-    [("https://rogue.localhost:8443", True), ("http://localhost", False), ("https://example.com", False), ("", False)],
+    [
+        ("https://rogue.localhost:8443", True),
+        ("http://localhost", True),
+        ("http://127.0.0.1:8080", True),
+        ("http://example.com", False),
+        ("https://example.com", False),
+        ("ftp://localhost", False),
+        ("", False),
+    ],
 )
 def test_is_loopback_public_url(origin: str, expected: bool) -> None:
     assert is_loopback_public_url(origin) is expected

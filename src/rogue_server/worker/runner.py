@@ -176,5 +176,8 @@ def housekeeping(engine: Engine, settings: Settings, retention: bool) -> bool:
             rows = conn.execute(
                 text("SELECT purge_audit(:days)"), {"days": settings.rogue_audit_retention_days}
             ).scalar()
-            log.info("retention sweep: %s sessions purged, %s audit rows", sessions, rows)
+            batches = conn.execute(
+                text("SELECT purge_ingest_batches(:days)"), {"days": settings.rogue_ingest_batch_retention_days}
+            ).scalar()
+            log.info("retention sweep: %s sessions purged, %s ingest batches, %s audit rows", sessions, batches, rows)
     return True

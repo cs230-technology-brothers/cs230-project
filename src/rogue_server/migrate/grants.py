@@ -57,7 +57,12 @@ WORKER_TABLES: dict[str, str] = {
     "alembic_version": "SELECT",
 }
 WORKER_EVENT_COLUMNS = ("id", "session_pk", "seq", "ts", "kind", "text", "status", "nested_in")
-PURGE_FUNCTIONS = ("purge_expired_events(integer)", "purge_audit(integer)", "purge_auth_housekeeping()")
+PURGE_FUNCTIONS = (
+    "purge_expired_events(integer)",
+    "purge_audit(integer)",
+    "purge_auth_housekeeping()",
+    "purge_ingest_batches(integer)",
+)
 # Tables nobody but the owner may read at all (none yet); listed so apply() knows they are deliberate.
 NO_RUNTIME_ACCESS: set[str] = set()
 

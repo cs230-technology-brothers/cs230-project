@@ -31,7 +31,7 @@ class Cluster:
     def settings(self, **overrides: object) -> Settings:
         fields: dict[str, object] = {
             "rogue_env": "development",
-            "rogue_public_url": "https://rogue.localhost:8443",
+            "rogue_public_url": "http://localhost:8080",
             "database_url": SecretStr(self.role_url(OWNER).render_as_string(hide_password=False)),
             "rogue_db_admin_url": SecretStr(
                 self.admin.set(drivername="postgresql+psycopg").render_as_string(hide_password=False)

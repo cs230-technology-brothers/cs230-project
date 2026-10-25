@@ -4,7 +4,7 @@ Status: Proposed (2026-10-25). Owner: app-engineer. Related: 0004 (datastore, jo
 
 ## Context
 
-Sensors run on separate lab VMs and send redacted sessions over the network, so the ingest endpoint is exposed beyond localhost and must always use TLS. The lab starts on one host with docker compose; AWS or GCP may follow. The model is a pinned private GitHub release (`rogue_authorship.release.ensure_run()`), and the worker runs on CPU unless a GPU is present. Nothing in the app code may assume compose.
+Sensors run on separate lab VMs and send redacted sessions over the network, so the ingest endpoint is exposed beyond localhost and must use TLS whenever it crosses a network. The compose stack itself serves plain HTTP on loopback; TLS is terminated outside compose (see TLS below). The lab starts on one host with docker compose; AWS or GCP may follow. The model is a pinned private GitHub release (`rogue_authorship.release.ensure_run()`), and the worker runs on CPU unless a GPU is present. Nothing in the app code may assume compose.
 
 ## Decision
 
@@ -17,7 +17,7 @@ Sensors run on separate lab VMs and send redacted sessions over the network, so 
 | `models` | one-shot: `python -m rogue_authorship pull $ROGUE_MODEL_RELEASE` into `${ROGUE_MODELS_SOURCE}` (default volume `model-cache`); the only service with `GH_TOKEN` | default |
 | `api` | FastAPI on uvicorn, internal `:8000`, metrics `:9100` | default |
 | `worker` | scoring, alert engine, retention, export; model volume `:ro`, no egress, `rogue_worker` DB role | default |
-| `proxy` | Caddy: TLS, static web build, `/api/*` to `api` | default |
+| `proxy` | Caddy: plain HTTP, static web build, `/api/*` to `api` | default |
 | `replay` | `python -m rogue_sensor.replay` (ADR 0002) and the demo seed; enrolls a host of `kind=replay` (set server-side) and uses the same ingest API as a sensor | `dev` |
 | `worker-gpu` | `worker` on the `-cu130` image with an NVIDIA device reservation | `gpu` |
 | `db-test` | throwaway Postgres on `127.0.0.1:55432` for pytest | `test` |
@@ -35,15 +35,16 @@ Sensors run on separate lab VMs and send redacted sessions over the network, so 
 
 ### TLS
 
-- Default `ROGUE_TLS=internal`: Caddy's local CA. `just lab-ca` exports the root certificate for the sensor VMs (sensor config `ca_file`). `ROGUE_HOSTNAME` must be the name or address the VMs use, so the certificate's SAN covers it. Alternatives in the same variable: an ACME email, or a cert and key path. Port 80 only redirects.
+- The compose stack serves plain HTTP only (Caddy on container port 8080, `auto_https off`, no HSTS), published on `ROGUE_BIND_ADDR:ROGUE_HTTP_PORT`, loopback by default. It answers only for the expected `Host` values (`ROGUE_HOSTNAME`, `localhost`, `127.0.0.1`, with the port), against DNS rebinding. `localhost` is a secure context in browsers, so `__Host-` and `Secure` cookies work over HTTP there.
+- `ROGUE_PUBLIC_URL` may be `http` only when its host and `ROGUE_BIND_ADDR` are both loopback, so no token crosses a network in clear text; any other public URL must be `https`, terminated in front of the stack.
 - Cloud: no proxy. The load balancer terminates TLS and re-encrypts to the container (AWS: an ALB HTTPS target group with a self-signed certificate, which the ALB does not validate, so an active attacker inside the VPC is an accepted risk; GCP: the hop from Google's front end to Cloud Run is Google-managed and unverified against this rule). The app honors `X-Forwarded-*` only from `FORWARDED_ALLOW_IPS`.
-- Never run ingest over plain HTTP, not even in dev, and not between a load balancer and the container.
+- Never run ingest over plain HTTP across a network, and not between a load balancer and the container. Sensors on lab VMs need a TLS front before they ship over a network (architecture.md section 14).
 
 ### Config and secrets
 
 - Twelve-factor: one `Settings` class (pydantic-settings) reads env; nothing else touches `os.environ`; no `if compose` branches. Logs go to stdout as JSON. App containers hold no state (sessions, queue and audit are in Postgres) and handle SIGTERM by finishing the current batch.
 - Secrets arrive as env, per service: each compose service lists its own `environment:` (no shared `env_file:`), with `${VAR:?}` for required variables and `${VAR:-}` for optional ones (an empty `GH_TOKEN` must not abort `compose up`), so `GH_TOKEN` reaches only `models` and each process gets only its own `DATABASE_URL` (`architecture.md` section 8). Locally `deploy/.env` (git-ignored); in the cloud Secrets Manager or Secret Manager injection, and for builds a BuildKit `--secret`, never an `ARG`. `.env.example` holds `CHANGE_ME` placeholders, and `just stack-env` generates random values, so no fixed credential exists.
-- `ROGUE_ENV` is `production` (also when unset) or `development`. `just stack-env` writes production, which is also what the lab stack runs. `development` is accepted only with an https `ROGUE_PUBLIC_URL` on loopback or `.localhost` and a loopback `ROGUE_BIND_ADDR`, checked by the app itself (a plain `docker compose up` is covered), and relaxes only the list in `architecture.md` section 8 (fake scorer, debug logs, local model source, the dev enroll token, docs UI). In production every process refuses to start, naming the variables but never their values (an empty value counts as unset), if a secret is a placeholder, a `dev-only-` value or too short (the passwords are parsed out of each role's `DATABASE_URL`), `ROGUE_PUBLIC_URL` is not https, the log level is `debug`, the model release is unset or not in `RELEASES`, `ROGUE_MODELS_SOURCE` is a local path, or a dev-only feature is on (`ROGUE_DEV_ENROLL_TOKEN`, `ROGUE_SCORER=fake`), or `api` or `worker` holds `ROGUE_DB_ADMIN_URL`.
+- `ROGUE_ENV` is `production` (also when unset) or `development`. `just stack-env` writes production, which is also what the lab stack runs. `development` is accepted only with an `ROGUE_PUBLIC_URL` on loopback or `.localhost` (http or https) and a loopback `ROGUE_BIND_ADDR`, checked by the app itself (a plain `docker compose up` is covered), and relaxes only the list in `architecture.md` section 8 (fake scorer, debug logs, local model source, the dev enroll token, docs UI). In production every process refuses to start, naming the variables but never their values (an empty value counts as unset), if a secret is a placeholder, a `dev-only-` value or too short (the passwords are parsed out of each role's `DATABASE_URL`), `ROGUE_PUBLIC_URL` is neither https nor an http URL with a loopback host and bind address, the log level is `debug`, the model release is unset or not in `RELEASES`, `ROGUE_MODELS_SOURCE` is a local path, or a dev-only feature is on (`ROGUE_DEV_ENROLL_TOKEN`, `ROGUE_SCORER=fake`), or `api` or `worker` holds `ROGUE_DB_ADMIN_URL`.
 
 ### Migrations
 
@@ -70,15 +71,15 @@ Terraform is deferred (`deploy/terraform/{aws,gcp}` later); it implements this c
 ## Alternatives considered
 
 - Kubernetes or Helm first: more moving parts than a lab needs, and compose maps onto it later.
-- Traefik or nginx with mkcert: more configuration for the same result; Caddy's internal CA needs none.
+- Traefik or nginx with mkcert: more configuration for the same result, and compose no longer terminates TLS.
 - Separate `api` and `worker` images now: smaller api image, but two build pipelines. Deferred.
 - Docker secrets files instead of env: not portable to ECS or Cloud Run without a shim (an optional `<NAME>_FILE` convention can come later).
-- Plain HTTP on the lab network: rejected, tokens would cross it.
+- Plain HTTP across a network, including the lab network: rejected, tokens would cross it. Compose publishes HTTP on loopback only by default.
 
 ## Consequences
 
 - One image and one config path from laptop to cloud. The cost is a larger api image (torch present, unused).
-- Sensor VMs must trust the Caddy root CA; `just lab-ca` automates the export.
+- Sensor VMs cannot reach the compose stack over a network until a TLS front exists (open question, architecture.md section 14).
 - Cloud Run workers need always-on CPU (or a worker pool); GKE or ECS may suit the worker better (open question).
 - Tokens, cookies and command text stay encrypted to the container in the cloud, at the cost of a certificate on the `api` container.
 - The CPU torch wheel needs a different index from `pyproject.toml`'s `pytorch-cu130` source; the exact `uv` invocation is verified when the Dockerfile is written.

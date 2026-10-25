@@ -9,7 +9,7 @@ server's own helpers, and prints variable names only, never values.
 import sys
 from pathlib import Path
 
-from rogue_server.settings import is_loopback_bind, is_loopback_public_url
+from rogue_server.settings import is_loopback_bind, is_loopback_public_url, public_url_allowed
 
 HERE = Path(__file__).resolve().parent
 
@@ -32,6 +32,10 @@ def problems(env: dict[str, str]) -> list[str]:
         if not is_loopback_public_url(env.get("ROGUE_PUBLIC_URL", "")):
             found.append("ROGUE_PUBLIC_URL")
     else:
+        if env.get("ROGUE_PUBLIC_URL") and not public_url_allowed(
+            env["ROGUE_PUBLIC_URL"], env.get("ROGUE_BIND_ADDR", "")
+        ):
+            found.append("ROGUE_PUBLIC_URL")
         source = env.get("ROGUE_MODELS_SOURCE", "model-cache")
         if "/" in source or source.startswith("."):
             found.append("ROGUE_MODELS_SOURCE")

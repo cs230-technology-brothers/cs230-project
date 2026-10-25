@@ -1,22 +1,13 @@
 # Caddy for the lab stack (architecture.md sections 8 and 9). Variables come from the proxy service's environment.
+# Plain HTTP only: TLS, where needed, is terminated outside compose (a cloud load balancer, ADR 0001).
 # Cloud deployments have no proxy: the load balancer and a response-headers policy take over these headers.
 {
-	# Plain HTTP only redirects, to the published origin (ROGUE_PUBLIC_URL carries the host port).
-	auto_https disable_redirects
-	# Unprivileged ports inside the container; compose maps 443 and 80 to them.
+	auto_https off
+	# Unprivileged port inside the container; compose publishes ROGUE_HTTP_PORT to it.
 	http_port 8080
-	https_port 8443
-	# The container's trust store is not writable; sensors get the CA through `just lab-ca`.
-	skip_install_trust
 }
 
-http://{$ROGUE_HOSTNAME} {
-	redir {$ROGUE_PUBLIC_URL}{uri} permanent
-}
-
-{$ROGUE_HOSTNAME} {
-	tls {$ROGUE_TLS:internal}
-
+:8080 {
 	# Access log to stdout. Request headers (Authorization, Cookie, host tokens) are dropped altogether.
 	log {
 		output stdout
@@ -26,9 +17,14 @@ http://{$ROGUE_HOSTNAME} {
 		}
 	}
 
+	# DNS rebinding guard: answer only for the expected Host values; nothing else is proxied.
+	@badhost expression "!({http.request.hostport} in ['{$ROGUE_HOSTNAME}:{$ROGUE_HTTP_PORT:8080}', 'localhost:{$ROGUE_HTTP_PORT:8080}', '127.0.0.1:{$ROGUE_HTTP_PORT:8080}'])"
+	handle @badhost {
+		respond 421
+	}
+
 	header {
 		-Server
-		Strict-Transport-Security "max-age={$ROGUE_HSTS_MAX_AGE:31536000}"
 		X-Content-Type-Options nosniff
 		Referrer-Policy no-referrer
 		Permissions-Policy "camera=(), microphone=(), geolocation=(), usb=(), payment=()"

@@ -1,5 +1,6 @@
 """The grant matrix of architecture.md section 5, probed as each role against a real Postgres."""
 
+import uuid
 from collections.abc import Iterator
 
 import psycopg
@@ -86,7 +87,16 @@ def test_purging_old_audit_rows_goes_through_the_function_and_is_audited(migrate
 
 @pytest.mark.parametrize(
     "call",
-    ["purge_audit(0)", "purge_audit(89)", "purge_audit(NULL)", "purge_expired_events(0)", "purge_expired_events(6)"],
+    [
+        "purge_audit(0)",
+        "purge_audit(89)",
+        "purge_audit(NULL)",
+        "purge_expired_events(0)",
+        "purge_expired_events(6)",
+        "purge_ingest_batches(0)",
+        "purge_ingest_batches(6)",
+        "purge_ingest_batches(NULL)",
+    ],
 )
 def test_the_worker_cannot_purge_below_the_retention_floor(migrated: Cluster, call: str) -> None:
     with migrated.connect(OWNER) as conn:
@@ -113,6 +123,29 @@ def test_a_recent_session_survives_a_floor_sweep_and_an_old_one_is_purged(
     with migrated.connect(OWNER) as conn:
         assert conn.execute("SELECT purged_at IS NOT NULL FROM sessions WHERE id = %s", (old,)).fetchone() == (True,)
         assert conn.execute("SELECT purged_at IS NULL FROM sessions WHERE id = %s", (recent,)).fetchone() == (True,)
+
+
+def test_old_ingest_batches_are_purged_and_their_events_keep_their_rows(migrated: Cluster, api_engine: Engine) -> None:
+    session_pk, [event] = seed_session(api_engine, [("typed_line", "ls")])
+    old, recent = str(uuid.uuid4()), str(uuid.uuid4())
+    with migrated.connect(API) as conn:
+        host = conn.execute("SELECT host_id FROM sessions WHERE id = %s", (session_pk,)).fetchone()[0]  # ty: ignore[not-subscriptable]
+        for batch in (old, recent):
+            conn.execute("INSERT INTO ingest_batches (batch_id, host_id) VALUES (%s, %s)", (batch, host))
+    with migrated.connect(OWNER) as conn:
+        conn.execute("UPDATE events SET batch_id = %s WHERE id = %s", (old, event))
+        conn.execute("UPDATE ingest_batches SET received_at = now() - interval '8 days' WHERE batch_id = %s", (old,))
+        conn.execute("UPDATE ingest_batches SET received_at = now() - interval '6 days' WHERE batch_id = %s", (recent,))
+    with migrated.connect(API) as conn, pytest.raises(DENIED):
+        conn.execute("SELECT purge_ingest_batches(7)")
+    with migrated.connect(WORKER) as conn:
+        assert conn.execute("SELECT purge_ingest_batches(7)").fetchone()[0] >= 1  # ty: ignore[not-subscriptable]
+    with migrated.connect(OWNER) as conn:
+        assert conn.execute("SELECT count(*) FROM ingest_batches WHERE batch_id = %s", (old,)).fetchone() == (0,)
+        assert conn.execute("SELECT count(*) FROM ingest_batches WHERE batch_id = %s", (recent,)).fetchone() == (1,)
+        assert conn.execute("SELECT batch_id FROM events WHERE id = %s", (event,)).fetchone() == (None,)
+        audit = conn.execute("SELECT count(*) FROM audit_log WHERE action = 'retention.purge_batches'").fetchone()
+        assert audit[0] >= 1  # ty: ignore[not-subscriptable]
 
 
 def test_the_api_may_write_only_unscored_score_rows(migrated: Cluster, api_engine: Engine) -> None:

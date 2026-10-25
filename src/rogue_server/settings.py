@@ -62,6 +62,7 @@ class Settings(BaseSettings):
     # The floors match the minimums enforced in SQL by the purge functions (migration 0001).
     rogue_retention_days: int = Field(30, ge=7)
     rogue_audit_retention_days: int = Field(365, ge=90)
+    rogue_ingest_batch_retention_days: int = Field(30, ge=7)
     rogue_export_dir: str = "/exports"
 
     # The limits are fixed by the ingest contract (section 4); a deployment may only lower them.
@@ -129,8 +130,7 @@ class Settings(BaseSettings):
 
     def _check_development(self) -> set[str]:
         problems: set[str] = set()
-        parts = urlsplit(self.rogue_public_url)
-        if self.rogue_public_url and (parts.scheme != "https" or not _is_loopback_host(parts.hostname)):
+        if self.rogue_public_url and not is_loopback_public_url(self.rogue_public_url):
             problems.add("ROGUE_PUBLIC_URL")
         if not is_loopback_bind(self.rogue_bind_addr):
             problems.add("ROGUE_BIND_ADDR")
@@ -138,7 +138,7 @@ class Settings(BaseSettings):
 
     def _check_production(self, role: Role) -> set[str]:
         problems: set[str] = set()
-        if self.rogue_public_url and urlsplit(self.rogue_public_url).scheme != "https":
+        if self.rogue_public_url and not public_url_allowed(self.rogue_public_url, self.rogue_bind_addr):
             problems.add("ROGUE_PUBLIC_URL")
         if self.rogue_log_level == "debug":
             problems.add("ROGUE_LOG_LEVEL")
@@ -214,8 +214,16 @@ def is_loopback_bind(addr: str) -> bool:
 
 
 def is_loopback_public_url(url: str) -> bool:
+    """A loopback host over http or https (development mode)."""
     parts = urlsplit(url)
-    return parts.scheme == "https" and _is_loopback_host(parts.hostname)
+    return parts.scheme in ("http", "https") and _is_loopback_host(parts.hostname)
+
+
+def public_url_allowed(url: str, bind_addr: str) -> bool:
+    """https, or plain http only when the URL host and the bind address are both loopback (no token on a network)."""
+    if urlsplit(url).scheme == "https":
+        return True
+    return is_loopback_public_url(url) and is_loopback_bind(bind_addr)
 
 
 def load_settings(role: Role) -> Settings:

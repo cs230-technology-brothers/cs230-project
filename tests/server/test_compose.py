@@ -83,10 +83,7 @@ def test_required_secrets_abort_compose_and_optional_ones_do_not() -> None:
 def test_ports_bind_to_the_configured_address_and_default_to_loopback() -> None:
     published = {name: spec["ports"] for name, spec in SERVICES.items() if "ports" in spec}
     assert set(published) == {"proxy", "db-test"}
-    assert published["proxy"] == [
-        "${ROGUE_BIND_ADDR:-127.0.0.1}:${ROGUE_HTTPS_PORT:-8443}:8443",
-        "${ROGUE_BIND_ADDR:-127.0.0.1}:${ROGUE_HTTP_PORT:-8080}:8080",
-    ]
+    assert published["proxy"] == ["${ROGUE_BIND_ADDR:-127.0.0.1}:${ROGUE_HTTP_PORT:-8080}:8080"]
     assert published["db-test"] == ["127.0.0.1:55432:5432"]
     assert env_of("api")["ROGUE_BIND_ADDR"] == "${ROGUE_BIND_ADDR:-127.0.0.1}"
 
@@ -105,7 +102,7 @@ def test_networks() -> None:
     assert attached["models"] == {"egress"}  # the only service that reaches GitHub
 
 
-def test_proxy_alias_matches_the_certificate_name() -> None:
+def test_proxy_alias_is_the_hostname() -> None:
     assert SERVICES["proxy"]["networks"]["front"]["aliases"] == ["${ROGUE_HOSTNAME:?}"]
 
 
@@ -174,9 +171,7 @@ def test_dockerignore_keeps_data_and_secrets_out_of_the_build_context() -> None:
 
 
 def test_caddyfile_headers_proxying_and_logging() -> None:
-    assert "tls {$ROGUE_TLS:internal}" in CADDYFILE
     for header in (
-        "Strict-Transport-Security",
         "X-Content-Type-Options nosniff",
         "Referrer-Policy no-referrer",
         'Permissions-Policy "camera=(), microphone=(), geolocation=(), usb=(), payment=()"',
@@ -186,13 +181,32 @@ def test_caddyfile_headers_proxying_and_logging() -> None:
         "-Server",
     ):
         assert header in CADDYFILE
-    assert "max-age={$ROGUE_HSTS_MAX_AGE:31536000}" in CADDYFILE
+    assert "Strict-Transport-Security" not in CADDYFILE
     for path in ("/api/v1/ingest/*", "/api/*", "/healthz", "/readyz"):
         assert f"handle {path} {{" in CADDYFILE, path
     assert CADDYFILE.count("reverse_proxy api:8000") == 4
     assert "max_size {$ROGUE_INGEST_MAX_BODY_KB:1024}KiB" in CADDYFILE
     assert "log_credentials" not in CADDYFILE
     assert "request>headers delete" in CADDYFILE
+
+
+def test_caddyfile_is_http_only() -> None:
+    config = re.sub(r"#.*", "", CADDYFILE)
+    assert "auto_https off" in config
+    assert re.search(r"^:8080 \{$", config, re.M)
+    for gone in ("tls ", "redir", "https_port", "8443", "skip_install_trust", "ROGUE_TLS", "HSTS"):
+        assert gone not in config, gone
+    assert "ROGUE_TLS" not in (DEPLOY / "compose.yaml").read_text()
+    assert "caddy-data" not in (DEPLOY / "compose.yaml").read_text()
+
+
+def test_caddy_answers_only_for_the_expected_hosts_before_any_route() -> None:
+    for host in ("{$ROGUE_HOSTNAME}:", "'localhost:", "'127.0.0.1:"):
+        assert host in CADDYFILE
+    assert CADDYFILE.count("{$ROGUE_HTTP_PORT:8080}") == 3
+    assert "handle @badhost {\n\t\trespond 421" in CADDYFILE
+    assert CADDYFILE.index("handle @badhost") < CADDYFILE.index("handle /api/v1/ingest/*")
+    assert env_of("proxy")["ROGUE_HTTP_PORT"] == "${ROGUE_HTTP_PORT:-8080}"
 
 
 def test_ingest_routes_are_matched_before_the_general_api_route() -> None:
@@ -252,10 +266,12 @@ def test_the_proxy_runs_unprivileged_on_high_ports_without_capabilities() -> Non
     dockerfile = (DEPLOY / "proxy/Dockerfile").read_text()
     assert re.search(r"^USER 65532:65532$", dockerfile, re.M)
     assert "chown -R 65532:65532 /data /config" in dockerfile
-    assert "http_port 8080" in CADDYFILE and "https_port 8443" in CADDYFILE
-    assert "skip_install_trust" in CADDYFILE
+    assert "EXPOSE 8080" in dockerfile
+    assert "http_port 8080" in CADDYFILE
     spec = SERVICES["proxy"]
     assert spec["cap_drop"] == ["ALL"] and "cap_add" not in spec
+    assert spec["read_only"] is True
+    assert all("uid=65532" in mount for mount in spec["tmpfs"])
 
 
 def test_the_api_trusts_forwarded_headers_from_the_edge_subnet_only() -> None:

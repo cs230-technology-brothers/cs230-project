@@ -66,6 +66,6 @@ Counters live in Postgres (`rate_limits`, fixed windows), because in-memory limi
 ## Consequences
 
 - Every ingest request costs one indexed Postgres lookup; fine at this scale.
-- The `__Host-` cookie prefix needs HTTPS (browsers accept Secure cookies on `http://localhost` for Vite dev).
+- The `__Host-` cookie prefix needs a secure context: HTTPS, or `http://localhost` (the loopback compose stack and Vite dev). Any other deployment must be behind a TLS front.
 - Compromised hosts are contained by revoking one token; data already ingested stays and is flagged in the audit log.
 - The CSRF key (`ROGUE_SECRET_KEY`) is a deployment secret, as is the bootstrap password until changed. The `name_hmac` key (`ROGUE_NAME_HMAC_KEY`) is not secret from enrolled hosts: `/ingest/config` serves it to each and they cache it. `name_hmac` is pseudonymity against readers of the database only, and one compromised lab VM can dictionary-reverse every user.

@@ -2,8 +2,13 @@
 
     python deploy/stack_env.py [--dev] [--force] [--out PATH]
 
-Refuses to overwrite an existing file without --force, writes it with mode 0600 and prints variable names only, never
-values. --dev writes the development profile: a loopback origin, the fake scorer and a random dev enroll token.
+Safe to re-run. If the output file exists it is rebuilt from the template: every variable already in it keeps its
+value (secrets are never rotated), CHANGE_ME variables it lacks get a new random value, and variables the template
+no longer has are dropped. --dev writes the development profile (a loopback http origin, the fake scorer and a random
+dev enroll token) and reapplies its non-secret values over the old ones; an existing dev enroll token is kept.
+Switching between the development and production profile is refused without --force, which regenerates everything
+(rotates every secret). The file is written atomically with mode 0600 and only variable names are printed, never
+values.
 """
 
 import argparse
@@ -18,16 +23,18 @@ from pathlib import Path
 HERE = Path(__file__).resolve().parent
 PLACEHOLDER = "CHANGE_ME"
 TOKEN_ID_ALPHABET = string.ascii_letters + string.digits
+ENROLL_TOKEN = "ROGUE_DEV_ENROLL_TOKEN"
+LINE = re.compile(r"([A-Z][A-Z0-9_]*)=(.*)")
 
 # What `just stack-env-dev` changes besides the secrets (architecture.md section 8, "Development mode").
 DEV_VALUES = {
     "ROGUE_ENV": "development",
-    "ROGUE_PUBLIC_URL": "https://rogue.localhost:8443",
-    "ROGUE_HOSTNAME": "rogue.localhost",
+    "ROGUE_PUBLIC_URL": "http://localhost:8080",
+    "ROGUE_HOSTNAME": "localhost",
     "ROGUE_BIND_ADDR": "127.0.0.1",
-    "ROGUE_HSTS_MAX_AGE": "0",
     "ROGUE_SCORER": "fake",
     "ROGUE_MODEL_RELEASE": "",  # the phase 1 `models` stub refuses a pinned release
+    "ROGUE_REPLAY_URL": "http://localhost:8080",
 }
 
 
@@ -42,33 +49,68 @@ def new_enroll_token() -> str:
     return f"rge_{token_id}.{new_secret()}"
 
 
-def render(template: str, dev: bool) -> tuple[str, list[str]]:
-    """Returns the new file text and the names of the generated variables."""
+def parse(text: str) -> dict[str, str]:
+    found = (LINE.fullmatch(line) for line in text.splitlines())
+    return {match[1]: match[2] for match in found if match}
+
+
+def profile(env: dict[str, str]) -> str:
+    return "development" if env.get("ROGUE_ENV") == "development" else "production"
+
+
+class Report:
+    """Names of the variables per outcome; never values."""
+
+    def __init__(self) -> None:
+        self.kept: list[str] = []
+        self.generated: list[str] = []
+        self.updated: list[str] = []
+        self.added: list[str] = []
+        self.removed: list[str] = []
+
+
+def render(template: str, dev: bool, old: dict[str, str] | None = None) -> tuple[str, Report]:
+    """The new file text and what happened to each variable. `old` holds the existing file's variables, if any."""
+    old = old or {}
     overrides = dict(DEV_VALUES) if dev else {}
-    generated: list[str] = []
-    if dev:
-        overrides["ROGUE_DEV_ENROLL_TOKEN"] = new_enroll_token()
-        generated.append("ROGUE_DEV_ENROLL_TOKEN")
+    report = Report()
     lines = []
+    seen = set()
     for line in template.splitlines():
-        match = re.fullmatch(r"([A-Z][A-Z0-9_]*)=(.*)", line)
+        match = LINE.fullmatch(line)
         if match:
-            name, value = match.groups()
+            name, default = match.groups()
+            seen.add(name)
+            previous = old.get(name)
             if name in overrides:
-                line = f"{name}={overrides.pop(name)}"
-            elif value == PLACEHOLDER:
+                value = overrides.pop(name)
+                line = f"{name}={value}"
+                if previous is not None:
+                    (report.kept if previous == value else report.updated).append(name)
+                else:
+                    report.added.append(name)
+            elif dev and name == ENROLL_TOKEN:
+                keep = bool(previous) and previous != PLACEHOLDER
+                line = f"{name}={previous if keep else new_enroll_token()}"
+                (report.kept if keep else report.generated).append(name)
+            elif previous is not None and not (default == PLACEHOLDER and previous in ("", PLACEHOLDER)):
+                line = f"{name}={previous}"
+                report.kept.append(name)
+            elif default == PLACEHOLDER:
                 line = f"{name}={new_secret()}"
-                generated.append(name)
+                report.generated.append(name)
+            else:
+                report.added.append(name)
         lines.append(line)
-    if overrides:
-        raise SystemExit(f"stack-env: the template lacks {', '.join(sorted(overrides))}")
-    return "\n".join(lines) + "\n", generated
+    missing = sorted((overrides.keys() | ({ENROLL_TOKEN} if dev else set())) - seen)
+    if missing:
+        raise SystemExit(f"stack-env: the template lacks {', '.join(missing)}")
+    report.removed = [name for name in old if name not in seen]
+    return "\n".join(lines) + "\n", report
 
 
-def write_private(path: Path, text: str, force: bool) -> None:
-    """Mode 0600 from the first byte. With force the old file is replaced atomically."""
-    if path.exists() and not force:
-        raise SystemExit(f"stack-env: {path} exists; pass --force to replace it (this rotates every secret)")
+def write_private(path: Path, text: str) -> None:
+    """Mode 0600 from the first byte; an existing file is replaced atomically."""
     fd, tmp = tempfile.mkstemp(dir=path.parent, prefix=".env.")  # mkstemp creates the file with mode 0600
     try:
         with os.fdopen(fd, "w") as handle:
@@ -79,18 +121,36 @@ def write_private(path: Path, text: str, force: bool) -> None:
         raise
 
 
+def names(items: list[str]) -> str:
+    return ", ".join(items) if items else "none"
+
+
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     parser.add_argument("--dev", action="store_true", help="development profile (loopback, fake scorer, dev token)")
-    parser.add_argument("--force", action="store_true", help="overwrite an existing file (rotates every secret)")
+    parser.add_argument("--force", action="store_true", help="regenerate an existing file (rotates every secret)")
     parser.add_argument("--template", type=Path, default=HERE / ".env.example")
     parser.add_argument("--out", type=Path, default=HERE / ".env")
     args = parser.parse_args(argv)
-    text, generated = render(args.template.read_text(), args.dev)
-    write_private(args.out, text, args.force)
     mode = "development" if args.dev else "production"
-    print(f"wrote {args.out} (0600, {mode}); generated: {', '.join(generated)}")
-    if "ROGUE_BOOTSTRAP_ADMIN_PASSWORD" in generated:
+    old = parse(args.out.read_text()) if args.out.exists() and not args.force else None
+    if old is not None and profile(old) != mode:
+        raise SystemExit(
+            f"stack-env: {args.out} is a {profile(old)} file and this is the {mode} profile;"
+            " pass --force to replace it (this rotates every secret)"
+        )
+    text, report = render(args.template.read_text(), args.dev, old)
+    write_private(args.out, text)
+    if old is None:
+        print(f"wrote {args.out} (0600, {mode}); generated: {names(report.generated)}")
+    else:
+        print(f"updated {args.out} (0600, {mode}); secrets kept, nothing rotated")
+        print(f"  kept: {names(report.kept)}")
+        print(f"  generated: {names(report.generated)}")
+        print(f"  added from the template: {names(report.added)}")
+        print(f"  dev values reapplied (changed): {names(report.updated)}")
+        print(f"  removed: {names(report.removed)}")
+    if "ROGUE_BOOTSTRAP_ADMIN_PASSWORD" in report.generated:
         print("the first admin's password is ROGUE_BOOTSTRAP_ADMIN_PASSWORD in that file (changed at first login)")
     return 0
 
