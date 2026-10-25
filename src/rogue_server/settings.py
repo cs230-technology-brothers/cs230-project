@@ -6,7 +6,7 @@ Nothing else in the server reads `os.environ`. A check returns variable names, n
 import ipaddress
 import sys
 from typing import Literal
-from urllib.parse import urlsplit
+from urllib.parse import SplitResult, urlsplit
 
 from pydantic import Field, SecretStr, ValidationError
 from pydantic_settings import BaseSettings, SettingsConfigDict
@@ -213,15 +213,32 @@ def is_loopback_bind(addr: str) -> bool:
         return False
 
 
+def bare_origin(url: str) -> SplitResult | None:
+    """The parsed URL if it is exactly scheme://host[:port] (http or https, a lone "/" allowed), else None."""
+    if "\\" in url or "?" in url or "#" in url or any(c.isspace() or not c.isprintable() for c in url):
+        return None
+    try:
+        parts = urlsplit(url)
+        parts.port  # noqa: B018 - raises ValueError on a bad port
+    except ValueError:
+        return None
+    if parts.scheme not in ("http", "https") or not parts.hostname or "@" in parts.netloc:
+        return None
+    return parts if parts.path in ("", "/") else None
+
+
 def is_loopback_public_url(url: str) -> bool:
-    """A loopback host over http or https (development mode)."""
-    parts = urlsplit(url)
-    return parts.scheme in ("http", "https") and _is_loopback_host(parts.hostname)
+    """A bare loopback origin over http or https (development mode)."""
+    parts = bare_origin(url)
+    return parts is not None and _is_loopback_host(parts.hostname)
 
 
 def public_url_allowed(url: str, bind_addr: str) -> bool:
-    """https, or plain http only when the URL host and the bind address are both loopback (no token on a network)."""
-    if urlsplit(url).scheme == "https":
+    """A bare https origin, or a bare http one only if its host and the bind address are both loopback."""
+    parts = bare_origin(url)
+    if parts is None:
+        return False
+    if parts.scheme == "https":
         return True
     return is_loopback_public_url(url) and is_loopback_bind(bind_addr)
 

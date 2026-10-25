@@ -201,7 +201,15 @@ def test_caddyfile_is_http_only() -> None:
 
 
 def test_caddy_answers_only_for_the_expected_hosts_before_any_route() -> None:
-    for host in ("{$ROGUE_HOSTNAME}:", "'localhost:", "'127.0.0.1:"):
+    for host in (
+        "'{$ROGUE_HOSTNAME}:",
+        "'{$ROGUE_HOSTNAME}'",
+        "'localhost:",
+        "'localhost'",
+        "'127.0.0.1:",
+        "'127.0.0.1'",
+        "'proxy:8080'",
+    ):
         assert host in CADDYFILE
     assert CADDYFILE.count("{$ROGUE_HTTP_PORT:8080}") == 3
     assert "handle @badhost {\n\t\trespond 421" in CADDYFILE
@@ -265,7 +273,7 @@ def test_postgres_containers_keep_only_the_capabilities_they_need() -> None:
 def test_the_proxy_runs_unprivileged_on_high_ports_without_capabilities() -> None:
     dockerfile = (DEPLOY / "proxy/Dockerfile").read_text()
     assert re.search(r"^USER 65532:65532$", dockerfile, re.M)
-    assert "chown -R 65532:65532 /data /config" in dockerfile
+    assert "chown" not in dockerfile  # /data and /config are tmpfs owned by 65532
     assert "EXPOSE 8080" in dockerfile
     assert "http_port 8080" in CADDYFILE
     spec = SERVICES["proxy"]

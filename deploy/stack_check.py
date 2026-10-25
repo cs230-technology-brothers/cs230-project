@@ -1,17 +1,22 @@
-"""Refuse a stack configuration the app would refuse anyway, before compose starts anything.
+"""Refuse a stack configuration the stack or the app would refuse anyway, before compose starts anything.
 
     python deploy/stack_check.py [PATH]
 
-Reads deploy/.env (or PATH), repeats the development-mode and model-source rules of architecture.md section 8 with the
-server's own helpers, and prints variable names only, never values.
+Reads deploy/.env (or PATH), repeats the app's development-mode and model-source rules (architecture.md section 8)
+with the server's own helpers, and adds what only compose can know: it never has TLS, so the published port must be
+on loopback in every profile, and the public URL, hostname and port must agree with the proxy's Host allow-list.
+Prints variable names only, never values.
 """
 
+import re
 import sys
 from pathlib import Path
 
-from rogue_server.settings import is_loopback_bind, is_loopback_public_url, public_url_allowed
+from rogue_server.settings import bare_origin, is_loopback_bind, is_loopback_public_url, public_url_allowed
 
 HERE = Path(__file__).resolve().parent
+HOSTNAME = re.compile(r"[A-Za-z0-9.-]+")  # reaches the Caddyfile's Host expression, so no quotes or brackets
+DEFAULT_PORT = "8080"
 
 
 def read_env(path: Path) -> dict[str, str]:
@@ -25,20 +30,33 @@ def read_env(path: Path) -> dict[str, str]:
 
 
 def problems(env: dict[str, str]) -> list[str]:
-    found = []
+    found: list[str] = []
+    hostname = env.get("ROGUE_HOSTNAME", "")
+    if not HOSTNAME.fullmatch(hostname):
+        found.append("ROGUE_HOSTNAME")
+    port = env.get("ROGUE_HTTP_PORT") or DEFAULT_PORT
+    if not (port.isascii() and port.isdigit() and 0 < int(port) < 65536):
+        found.append("ROGUE_HTTP_PORT")
+    bind = env.get("ROGUE_BIND_ADDR", "")
+    if not is_loopback_bind(bind):  # compose never has TLS; a TLS front on this host proxies to 127.0.0.1
+        found.append("ROGUE_BIND_ADDR")
+    url = env.get("ROGUE_PUBLIC_URL", "")
     if env.get("ROGUE_ENV", "production") == "development":
-        if not is_loopback_bind(env.get("ROGUE_BIND_ADDR", "")):
-            found.append("ROGUE_BIND_ADDR")
-        if not is_loopback_public_url(env.get("ROGUE_PUBLIC_URL", "")):
+        if not is_loopback_public_url(url):
             found.append("ROGUE_PUBLIC_URL")
     else:
-        if env.get("ROGUE_PUBLIC_URL") and not public_url_allowed(
-            env["ROGUE_PUBLIC_URL"], env.get("ROGUE_BIND_ADDR", "")
-        ):
+        if url and not public_url_allowed(url, bind):
             found.append("ROGUE_PUBLIC_URL")
         source = env.get("ROGUE_MODELS_SOURCE", "model-cache")
         if "/" in source or source.startswith("."):
             found.append("ROGUE_MODELS_SOURCE")
+    origin = bare_origin(url)
+    # The proxy answers http origins only for these Host values on the published port.
+    wrong_host = origin and (
+        origin.hostname not in (hostname, "localhost", "127.0.0.1") or str(origin.port or 80) != port
+    )
+    if origin and origin.scheme == "http" and wrong_host and "ROGUE_PUBLIC_URL" not in found:
+        found.append("ROGUE_PUBLIC_URL")
     return found
 
 

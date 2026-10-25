@@ -34,7 +34,7 @@ DEV_VALUES = {
     "ROGUE_BIND_ADDR": "127.0.0.1",
     "ROGUE_SCORER": "fake",
     "ROGUE_MODEL_RELEASE": "",  # the phase 1 `models` stub refuses a pinned release
-    "ROGUE_REPLAY_URL": "http://localhost:8080",
+    "ROGUE_REPLAY_URL": "http://proxy:8080",  # the proxy service on the front network
 }
 
 
@@ -115,6 +115,8 @@ def write_private(path: Path, text: str) -> None:
     try:
         with os.fdopen(fd, "w") as handle:
             handle.write(text)
+            handle.flush()
+            os.fsync(handle.fileno())
         os.replace(tmp, path)
     except BaseException:
         Path(tmp).unlink(missing_ok=True)
@@ -133,6 +135,7 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--out", type=Path, default=HERE / ".env")
     args = parser.parse_args(argv)
     mode = "development" if args.dev else "production"
+    replaced = args.out.exists() and args.force
     old = parse(args.out.read_text()) if args.out.exists() and not args.force else None
     if old is not None and profile(old) != mode:
         raise SystemExit(
@@ -149,7 +152,13 @@ def main(argv: list[str] | None = None) -> int:
         print(f"  generated: {names(report.generated)}")
         print(f"  added from the template: {names(report.added)}")
         print(f"  dev values reapplied (changed): {names(report.updated)}")
-        print(f"  removed: {names(report.removed)}")
+        if report.removed:
+            print(f"  removed (not in template): {names(report.removed)}")
+    if replaced:
+        print(
+            "note: the database passwords changed, but an existing database volume keeps the old ones;"
+            " run `just stack-down -v` (deletes the database) before `just stack-up`"
+        )
     if "ROGUE_BOOTSTRAP_ADMIN_PASSWORD" in report.generated:
         print("the first admin's password is ROGUE_BOOTSTRAP_ADMIN_PASSWORD in that file (changed at first login)")
     return 0

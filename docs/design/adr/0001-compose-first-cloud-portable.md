@@ -24,7 +24,7 @@ Sensors run on separate lab VMs and send redacted sessions over the network, so 
 
 - The sensor is not in the stack. Lab VMs enroll with a token from the UI and post to the proxy.
 - `just stack-gpu` starts the GPU profile with `--scale worker=0`. v1 runs one runtime per deployment (`active_release.runtime`, 0006): the GPU worker replaces the CPU one, and a mixed CPU and GPU fleet is later work.
-- Networks, healthchecks, start order and the variable inventory are in `architecture.md` section 8; the ingest contract is in section 4. Published ports bind to `ROGUE_BIND_ADDR` (default `127.0.0.1`, also the compose file's own default); set it to the lab NIC address to accept sensors.
+- Networks, healthchecks, start order and the variable inventory are in `architecture.md` section 8; the ingest contract is in section 4. Published ports bind to `ROGUE_BIND_ADDR` (default `127.0.0.1`, also the compose file's own default); it must stay loopback, since compose has no TLS (sensors over a network need a TLS front, architecture.md section 14, question 28).
 
 ### Images
 
@@ -35,7 +35,7 @@ Sensors run on separate lab VMs and send redacted sessions over the network, so 
 
 ### TLS
 
-- The compose stack serves plain HTTP only (Caddy on container port 8080, `auto_https off`, no HSTS), published on `ROGUE_BIND_ADDR:ROGUE_HTTP_PORT`, loopback by default. It answers only for the expected `Host` values (`ROGUE_HOSTNAME`, `localhost`, `127.0.0.1`, with the port), against DNS rebinding. `localhost` is a secure context in browsers, so `__Host-` and `Secure` cookies work over HTTP there.
+- The compose stack serves plain HTTP only (Caddy on container port 8080, `auto_https off`, no HSTS), published on `ROGUE_BIND_ADDR:ROGUE_HTTP_PORT`, loopback by default. It answers only for the expected `Host` values (`ROGUE_HOSTNAME`, `localhost`, `127.0.0.1`, each with the port or without one, and `proxy:8080` for containers on the `front` network), against DNS rebinding. `localhost` is a secure context in browsers, so `__Host-` and `Secure` cookies work over HTTP there.
 - `ROGUE_PUBLIC_URL` may be `http` only when its host and `ROGUE_BIND_ADDR` are both loopback, so no token crosses a network in clear text; any other public URL must be `https`, terminated in front of the stack.
 - Cloud: no proxy. The load balancer terminates TLS and re-encrypts to the container (AWS: an ALB HTTPS target group with a self-signed certificate, which the ALB does not validate, so an active attacker inside the VPC is an accepted risk; GCP: the hop from Google's front end to Cloud Run is Google-managed and unverified against this rule). The app honors `X-Forwarded-*` only from `FORWARDED_ALLOW_IPS`.
 - Never run ingest over plain HTTP across a network, and not between a load balancer and the container. Sensors on lab VMs need a TLS front before they ship over a network (architecture.md section 14).

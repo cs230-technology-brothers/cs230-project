@@ -9,9 +9,11 @@ from rogue_server.settings import (
     DB_USER,
     EX_CONFIG,
     Settings,
+    bare_origin,
     is_loopback_bind,
     is_loopback_public_url,
     load_settings,
+    public_url_allowed,
     weak,
 )
 
@@ -353,3 +355,39 @@ def test_is_loopback_bind(addr: str, expected: bool) -> None:
 )
 def test_is_loopback_public_url(origin: str, expected: bool) -> None:
     assert is_loopback_public_url(origin) is expected
+
+
+NOT_BARE_ORIGINS = [
+    "http://user:pw@localhost:8080",
+    "http://localhost@evil.com",
+    "http://evil.com\\@localhost:8080",
+    "http://localhost:8080/app",
+    "http://localhost:8080?x=1",
+    "http://localhost:8080?",
+    "http://localhost:8080#",
+    "http://localhost#@evil.com",
+    "http://localhost:99999",
+    "http://localhost:80 80",
+    "http://",
+    "localhost:8080",
+]
+
+
+@pytest.mark.parametrize("origin", NOT_BARE_ORIGINS)
+def test_only_a_bare_origin_is_a_public_url(origin: str) -> None:
+    assert bare_origin(origin) is None
+    assert not is_loopback_public_url(origin)
+    assert not public_url_allowed(origin, "127.0.0.1")
+    assert not public_url_allowed(origin.replace("http://", "https://", 1), "")
+
+
+@pytest.mark.parametrize(
+    "origin", ["http://localhost:8080", "http://localhost:8080/", "https://rogue.lab", "http://[::1]:8080"]
+)
+def test_a_bare_origin_parses(origin: str) -> None:
+    assert bare_origin(origin) is not None
+
+
+def test_production_refuses_a_public_url_that_is_not_a_bare_origin(monkeypatch: pytest.MonkeyPatch) -> None:
+    env = prod_env("api") | {"ROGUE_PUBLIC_URL": "https://rogue.lab/app"}
+    assert problems(monkeypatch, "api", env) == ["ROGUE_PUBLIC_URL"]

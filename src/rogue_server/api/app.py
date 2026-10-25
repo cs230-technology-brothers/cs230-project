@@ -17,7 +17,7 @@ from rogue_server.settings import Settings
 
 log = logging.getLogger("rogue.api")
 
-# Every API response is data that must not be cached or framed or sniffed. HSTS is the proxy's job.
+# Every API response is data that must not be cached or framed or sniffed. HSTS is the TLS front's job.
 SECURITY_HEADERS: list[tuple[bytes, bytes]] = [
     (b"cache-control", b"no-store"),
     (b"content-security-policy", b"default-src 'none'; frame-ancestors 'none'"),

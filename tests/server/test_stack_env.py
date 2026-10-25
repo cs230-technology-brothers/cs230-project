@@ -73,7 +73,7 @@ def test_dev_profile_is_loopback_with_fake_scorer_and_enroll_token(tmp_path: Pat
     assert env["ROGUE_ENV"] == "development"
     assert env["ROGUE_PUBLIC_URL"] == "http://localhost:8080"
     assert env["ROGUE_HOSTNAME"] == "localhost"
-    assert env["ROGUE_REPLAY_URL"] == "http://localhost:8080"
+    assert env["ROGUE_REPLAY_URL"] == "http://proxy:8080"
     assert env["ROGUE_BIND_ADDR"] == "127.0.0.1"
     assert env["ROGUE_SCORER"] == "fake"
     assert env["ROGUE_MODEL_RELEASE"] == ""
@@ -180,6 +180,43 @@ def test_force_replaces_the_file_atomically_with_mode_0600(tmp_path: Path) -> No
     assert all(before[name] != after[name] for name in SECRET_NAMES)
     assert stat.S_IMODE(out.stat().st_mode) == 0o600
     assert [p.name for p in tmp_path.iterdir()] == [".env"]
+
+
+def test_rerun_lists_the_dropped_variables_by_name_under_a_clear_heading(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    out = run(tmp_path)
+    out.write_text(out.read_text() + "MY_LOCAL_SETTING=hunter2\nROGUE_TLS=internal\n")
+    capsys.readouterr()
+    assert stack_env.main(["--out", str(out)]) == 0
+    shown = capsys.readouterr().out
+    assert "removed (not in template): MY_LOCAL_SETTING, ROGUE_TLS" in shown
+    assert "hunter2" not in shown
+    assert stack_env.main(["--out", str(out)]) == 0
+    assert "removed" not in capsys.readouterr().out
+
+
+def test_force_over_an_existing_file_says_the_old_database_volume_needs_stack_down_v(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    out = run(tmp_path)
+    capsys.readouterr()
+    assert stack_env.main(["--force", "--out", str(out)]) == 0
+    assert "just stack-down -v" in capsys.readouterr().out
+    fresh = run(tmp_path / "fresh")
+    capsys.readouterr()
+    assert stack_env.main(["--force", "--out", str(tmp_path / "fresh" / "new")]) == 0
+    assert "stack-down" not in capsys.readouterr().out
+    assert fresh.exists()
+
+
+def test_the_temp_file_is_synced_before_it_replaces_the_file(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    calls: list[str] = []
+    real_fsync, real_replace = stack_env.os.fsync, stack_env.os.replace
+    monkeypatch.setattr(stack_env.os, "fsync", lambda fd: (calls.append("fsync"), real_fsync(fd))[1])
+    monkeypatch.setattr(stack_env.os, "replace", lambda a, b: (calls.append("replace"), real_replace(a, b))[1])
+    run(tmp_path)
+    assert calls == ["fsync", "replace"]
 
 
 def test_never_prints_a_secret(tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
