@@ -2,6 +2,7 @@ import io
 import json
 import os
 import subprocess
+import sys
 import tarfile
 
 import pandas as pd
@@ -70,6 +71,10 @@ def members(path):
         return tar.getmembers()
 
 
+def pin(digest):
+    return {"sha256": digest, "scrubber_version": "test-scrubber"}
+
+
 def test_pack(run_dir, tmp_path):
     out = release.pack(run_dir, tmp_path / "a")
     assert out == tmp_path / "a" / f"{TAG}.tar.gz"
@@ -106,8 +111,10 @@ def test_verify(run_dir, tmp_path):
 def test_extract(run_dir, tmp_path):
     run = release.extract(release.pack(run_dir, tmp_path), tmp_path / "unpacked")
     assert run == tmp_path / "unpacked" / RUN
-    assert sorted(str(p.relative_to(run)) for p in run.rglob("*") if p.is_file()) == sorted(SHIPPED)
+    files = sorted(str(p.relative_to(run)) for p in run.rglob("*") if p.is_file())
+    assert files == sorted([*SHIPPED, release.MANIFEST])
     assert release.complete(run)
+    release.verify_run(run)
     assert [p.name for p in (tmp_path / "unpacked").iterdir()] == [RUN]  # no temporary dir left
     with pytest.raises(FileExistsError):
         release.extract(tmp_path / f"{TAG}.tar.gz", tmp_path / "unpacked")
@@ -153,7 +160,7 @@ def test_publish(no_gh, run_dir, tmp_path, monkeypatch):
     with pytest.raises(ValueError, match="pin"):
         release.publish(TAG)
     out = release.pack(run_dir, tmp_path)
-    monkeypatch.setitem(release.RELEASES, TAG, release.sha256(out))
+    monkeypatch.setitem(release.RELEASES, TAG, pin(release.sha256(out)))
     no_gh.clear()
     release.publish(TAG)
     assert no_gh[-1] == [
@@ -175,7 +182,7 @@ def test_publish(no_gh, run_dir, tmp_path, monkeypatch):
 
 def test_publish_needs_committed_pin(run_dir, tmp_path, monkeypatch):
     monkeypatch.setattr(release, "CACHE_DIR", tmp_path)
-    monkeypatch.setitem(release.RELEASES, TAG, release.sha256(release.pack(run_dir, tmp_path)))
+    monkeypatch.setitem(release.RELEASES, TAG, pin(release.sha256(release.pack(run_dir, tmp_path))))
     calls = []
 
     def run(cmd, *args, **kwargs):
@@ -193,7 +200,7 @@ def test_ensure_run_existing(run_dir, tmp_path, monkeypatch):
     assert release.ensure_run(run_dir) == run_dir
     assert release.ensure_run(str(run_dir)) == run_dir
     monkeypatch.setattr(release, "RUNS_DIR", run_dir.parent)
-    monkeypatch.setitem(release.RELEASES, TAG, "0" * 64)
+    monkeypatch.setitem(release.RELEASES, TAG, pin("0" * 64))
     assert release.ensure_run(TAG) == run_dir  # already extracted and complete
     with pytest.raises(ValueError, match="pinned release"):
         release.ensure_run("authorship-19700101-000000")
@@ -206,7 +213,7 @@ def test_ensure_run_downloads(run_dir, tmp_path, monkeypatch):
     out = release.pack(run_dir, tmp_path / "published")
     monkeypatch.setattr(release, "RUNS_DIR", tmp_path / "runs" / "authorship")
     monkeypatch.setattr(release, "CACHE_DIR", tmp_path / "runs" / "releases")
-    monkeypatch.setitem(release.RELEASES, TAG, release.sha256(out))
+    monkeypatch.setitem(release.RELEASES, TAG, pin(release.sha256(out)))
     downloads = []
 
     def download(tag):
@@ -215,18 +222,136 @@ def test_ensure_run_downloads(run_dir, tmp_path, monkeypatch):
         return out.rename(release.CACHE_DIR / out.name)
 
     monkeypatch.setattr(release, "download", download)
-    run = release.ensure_run(TAG)
+    run = release.ensure_run(TAG, verify=True)
     assert run == tmp_path / "runs" / "authorship" / RUN and release.complete(run)
     assert downloads == [TAG]
-    assert release.ensure_run(TAG) == run and downloads == [TAG]
+    assert release.ensure_run(TAG, verify=True) == run and downloads == [TAG]
 
 
 def test_ensure_run_bad_download(run_dir, tmp_path, monkeypatch):
     out = release.pack(run_dir, tmp_path / "published")
     monkeypatch.setattr(release, "RUNS_DIR", tmp_path / "runs" / "authorship")
     monkeypatch.setattr(release, "CACHE_DIR", tmp_path / "published")
-    monkeypatch.setitem(release.RELEASES, TAG, "0" * 64)
+    monkeypatch.setitem(release.RELEASES, TAG, pin("0" * 64))
     monkeypatch.setattr(release, "download", lambda tag: out)
     with pytest.raises(ValueError, match="not the pinned 0{64}: the asset was corrupted or tampered with"):
         release.ensure_run(TAG)
     assert not (tmp_path / "runs" / "authorship" / RUN).exists()
+
+
+def test_releases_are_records():
+    for tag, record in release.RELEASES.items():
+        assert tag.startswith("authorship-") and set(record) == {"sha256", "scrubber_version"}
+        assert len(record["sha256"]) == 64 and int(record["sha256"], 16) >= 0
+    assert release.DEFAULT_RELEASE in release.RELEASES
+    with pytest.raises(ValueError, match="not a pinned release"):
+        release.pinned("authorship-19700101-000000")
+
+
+def test_runs_dir_from_env(tmp_path):
+    code = "from rogue_authorship import release; print(release.RUNS_DIR); print(release.CACHE_DIR)"
+    env = {**os.environ, "ROGUE_RUNS_DIR": str(tmp_path / "r")}
+    out = subprocess.run([sys.executable, "-c", code], env=env, capture_output=True, text=True, check=True).stdout
+    assert out.splitlines() == [str(tmp_path / "r" / "authorship"), str(tmp_path / "r" / "releases")]
+    env.pop("ROGUE_RUNS_DIR")
+    out = subprocess.run([sys.executable, "-c", code], env=env, capture_output=True, text=True, check=True).stdout
+    assert out.splitlines()[0] == str(release.ROOT / "runs" / "authorship")
+
+
+@pytest.fixture
+def released(run_dir, tmp_path, monkeypatch):
+    """A release of run_dir, pinned, cached in CACHE_DIR and pulled into RUNS_DIR (with its manifest)."""
+    monkeypatch.setattr(release, "RUNS_DIR", tmp_path / "pulled" / "authorship")
+    monkeypatch.setattr(release, "CACHE_DIR", tmp_path / "pulled" / "releases")
+    monkeypatch.setattr(release, "download", lambda *args: pytest.fail("downloaded"))
+    out = release.pack(run_dir, release.CACHE_DIR)
+    monkeypatch.setitem(release.RELEASES, TAG, pin(release.sha256(out)))
+    return release.ensure_run(TAG, verify=True)
+
+
+def test_manifest_lists_every_file(released):
+    manifest = release.read_manifest(released)
+    assert sorted(manifest) == sorted(SHIPPED)
+    assert all(release.sha256(released / name) == digest for name, digest in manifest.items())
+    lines = (released / release.MANIFEST).read_text().splitlines()
+    names = [line.split("  ", 1)[1] for line in lines]
+    assert names == sorted(names) and f"{manifest['config.json']}  config.json" in lines
+
+
+def _write(path, data=b"x"):
+    path.write_bytes(data)
+
+
+TAMPER = {
+    "changed": (lambda run: _write(run / f"commands__{MODEL}" / "model.safetensors"), "SHA256 mismatch"),
+    "missing": (lambda run: (run / "predictions" / "commands__tfidf.parquet").unlink(), "missing predictions/"),
+    "extra": (lambda run: _write(run / f"commands__{MODEL}" / "pytorch_model.bin"), "extra file"),
+    "symlink": (
+        lambda run: (run / "results.csv").unlink() or (run / "results.csv").symlink_to(run / "config.json"),
+        "symlink results.csv",
+    ),
+    "symlinked dir": (lambda run: (run / "more").symlink_to(run / "predictions"), "symlink more"),
+    "fifo": (lambda run: os.mkfifo(run / "pipe"), "not a regular file: pipe"),
+    "no manifest": (lambda run: (run / release.MANIFEST).unlink(), "no MANIFEST.sha256"),
+    "bad manifest": (
+        lambda run: (run / release.MANIFEST).write_text(f"{'0' * 64}  ../config.json\n"),
+        "not a valid manifest line",
+    ),
+    "manifest without models": (
+        lambda run: (run / release.MANIFEST).write_text(
+            "".join(f"{release.sha256(p)}  {p.name}\n" for p in [run / "config.json", run / "results.csv"])
+        ),
+        "not in the manifest",
+    ),
+}
+
+
+@pytest.mark.parametrize("change", TAMPER, ids=str)
+def test_verify_rejects_tampering(released, change):
+    tamper, message = TAMPER[change]
+    tamper(released)
+    with pytest.raises(release.IntegrityError, match=message):
+        release.ensure_run(TAG, verify=True)
+    with pytest.raises(release.IntegrityError, match=message):
+        release.verify_run(released)
+
+
+def test_ensure_run_without_verify_keeps_old_behavior(released):
+    (released / release.MANIFEST).unlink()
+    _write(released / "notes.txt")
+    assert release.ensure_run(TAG) == released  # CLI and notebooks: no manifest needed
+    with pytest.raises(release.IntegrityError, match="models-manifest"):
+        release.ensure_run(TAG, verify=True)
+
+
+def test_write_manifest_for_an_unpacked_release(released):
+    written = (released / release.MANIFEST).read_text()
+    (released / release.MANIFEST).unlink()
+    assert release.write_manifest(TAG) == released
+    assert (released / release.MANIFEST).read_text() == written
+    release.verify_run(released)
+
+
+@pytest.mark.parametrize("change", ["changed", "missing", "extra", "symlink"])
+def test_write_manifest_refuses_a_different_dir(released, change):
+    (released / release.MANIFEST).unlink()
+    TAMPER[change][0](released)
+    with pytest.raises(release.IntegrityError, match=TAMPER[change][1]):
+        release.write_manifest(TAG)
+    assert not (released / release.MANIFEST).exists()
+
+
+def test_write_manifest_checks_the_pin(released, monkeypatch):
+    monkeypatch.setitem(release.RELEASES, TAG, pin("0" * 64))
+    with pytest.raises(ValueError, match="not the pinned"):
+        release.write_manifest(TAG)
+
+
+def test_tar_digests_rejects_links(tmp_path):
+    path = tmp_path / "links.tar.gz"
+    with tarfile.open(path, "w:gz") as tar:
+        info = tarfile.TarInfo(f"{RUN}/config.json")
+        info.type, info.linkname = tarfile.SYMTYPE, "/etc/passwd"
+        tar.addfile(info)
+    with pytest.raises(release.IntegrityError, match="not a plain file"):
+        release.tar_digests(path)

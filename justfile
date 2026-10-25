@@ -7,14 +7,17 @@ setup-ml:
 
 format:
     uv run ruff format
+    just _web-if-docker web-format
 
 lint:
     uv run ruff format --check
     uv run ruff check
     uv run ty check
+    just _web-if-docker web-lint
 
 test:
     uv run pytest
+    just _web-if-docker web-test
 
 # Download the pinned raw files for the given sources (default: all) into data/raw/
 data-fetch *ids:
@@ -23,6 +26,10 @@ data-fetch *ids:
 # Download, verify and unpack a released model run (default: the pinned default release) into runs/authorship/
 models-pull tag="":
     uv run python -m rogue_authorship pull {{tag}}
+
+# Check an already-unpacked release against its pinned tarball in runs/releases/ and write its MANIFEST.sha256
+models-manifest tag="":
+    uv run python -m rogue_authorship manifest {{tag}}
 
 # Score shell commands from stdin (paste, then Ctrl-D) with the released models; see --help for --run, --mode, --file
 [positional-arguments]
@@ -113,6 +120,71 @@ host-create name:
 user-unlock email:
     docker compose -f deploy/compose.yaml exec -T api python -m rogue_server.admin unlock-user --email "$1"
 
+# --- web/ (React + Vite + TypeScript). The host has no Node: every npm/node command runs in a container through
+# web/scripts/node.sh (see web/README.md). `just lint` and `just test` run web-lint and web-test when a Docker daemon is
+# reachable and say so when they skip (ROGUE_WEB_REQUIRED=1 makes a skip an error).
+
+[private]
+_web-if-docker recipe:
+    #!/usr/bin/env bash
+    set -euo pipefail
+    if docker info >/dev/null 2>&1; then exec just {{recipe}}; fi
+    echo "skipping {{recipe}}: no reachable Docker daemon (web/ runs only in containers)" >&2
+    [[ -z "${ROGUE_WEB_REQUIRED:-}" ]]
+
+# Install web/node_modules from package-lock.json (a no-op while it is current)
+web-install:
+    #!/usr/bin/env bash
+    set -euo pipefail
+    if [[ web/node_modules/.package-lock.json -nt web/package-lock.json ]]; then exit 0; fi
+    web/scripts/node.sh npm ci --no-fund --no-audit
+
+# Regenerate web/src/api/schema.d.ts from web/openapi.json (idempotent). Without an openapi.json it is dumped from the
+# current app first; the api work refreshes the file itself.
+web-gen: web-install
+    #!/usr/bin/env bash
+    set -euo pipefail
+    if [[ ! -f web/openapi.json ]]; then
+        uv run python web/scripts/dump_openapi.py > web/openapi.json.tmp
+        mv web/openapi.json.tmp web/openapi.json
+    fi
+    web/scripts/node.sh npm run gen
+
+# Vite dev server on http://127.0.0.1:5173 (host network, loopback only); /api is proxied to the stack on localhost:8080
+web-dev: web-install
+    ROGUE_NODE_DOCKER_ARGS="--network host" web/scripts/node.sh npm run dev
+
+# Production build into web/dist (gitignored). The rogue-web image (`just stack-up`) runs the same build in its own stage.
+web-build: web-install
+    web/scripts/node.sh npm run build
+
+# tsc --noEmit, ESLint and Prettier --check
+web-lint: web-install
+    web/scripts/node.sh npm run lint
+
+# Vitest (jsdom, msw, jest-axe)
+web-test: web-install
+    web/scripts/node.sh npm test
+
+# Apply Prettier to web/
+web-format: web-install
+    web/scripts/node.sh npm run format
+
+# Playwright smoke test against the running stack (`just stack-up`), in the Playwright image on the host network. The dev
+# bootstrap admin from deploy/.env is passed through the environment (never printed) for the login test.
+web-e2e: web-install
+    #!/usr/bin/env bash
+    set -euo pipefail
+    version=$(sed -n 's/.*"@playwright\/test": "\([^"]*\)".*/\1/p' web/package.json)
+    if [[ -f deploy/.env ]]; then
+        ROGUE_E2E_EMAIL=$(sed -n 's/^ROGUE_BOOTSTRAP_ADMIN_EMAIL=//p' deploy/.env | head -n 1)
+        ROGUE_E2E_PASSWORD=$(sed -n 's/^ROGUE_BOOTSTRAP_ADMIN_PASSWORD=//p' deploy/.env | head -n 1)
+        export ROGUE_E2E_EMAIL ROGUE_E2E_PASSWORD
+    fi
+    ROGUE_NODE_IMAGE="mcr.microsoft.com/playwright:v${version}-noble" \
+    ROGUE_NODE_DOCKER_ARGS="--network host --ipc=host -e ROGUE_E2E_EMAIL -e ROGUE_E2E_PASSWORD" \
+        web/scripts/node.sh npx playwright test
+
 # Run the server tests against the throwaway Postgres of the `test` profile (127.0.0.1:55432); `just test` skips them
 [positional-arguments]
 server-test *args:
@@ -122,3 +194,9 @@ server-test *args:
     # db-test has its own throwaway credentials (compose.yaml); pytest gets only this URL, never deploy/.env.
     export ROGUE_TEST_DATABASE_URL="postgresql://rogue_test:${ROGUE_TEST_DB_PASSWORD:-dev-only-test-password}@127.0.0.1:55432/rogue_test"
     uv run pytest tests/server "$@"
+
+# Calibrate the session alert rule of a release (default: the pinned one) from its local run dir's saved predictions;
+# writes src/rogue_server/calibration/<tag>.json for review. CPU only, seeded (ADR 0006)
+[positional-arguments]
+server-calibrate *args:
+    uv run python -m rogue_server.calibration "$@"

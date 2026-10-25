@@ -1,4 +1,4 @@
-"""Use and share the authorship models: `python -m rogue_authorship {predict,pull,views,pack,publish}`."""
+"""Use and share the authorship models: `python -m rogue_authorship {predict,pull,manifest,views,pack,publish}`."""
 
 import argparse
 import sys
@@ -18,7 +18,7 @@ def predict(run: str | None, mode: str, file: str | None) -> None:
         text = sys.stdin.read()
     from rogue_authorship.predict import Predictor  # needs the ml group
 
-    predictor = Predictor(run_dir)
+    predictor = Predictor(run_dir, tfidf=True)
     table = predictor.predict(text, mode)
     print(f"\nrun {run_dir} | {MODEL} | {predictor.device} | {'bf16 autocast' if predictor.bf16 else 'fp32'}")
     for unit in ["commands", "windows"]:
@@ -41,6 +41,10 @@ def main() -> None:
     p.add_argument("--file", help="read commands from this file instead of stdin")
     p = commands.add_parser("pull", help="download, verify and unpack a release into runs/authorship/")
     p.add_argument("tag", nargs="?", help=f"release tag (default {release.DEFAULT_RELEASE})")
+    p = commands.add_parser(
+        "manifest", help="check an unpacked release against its pinned tarball in runs/releases/ and write its manifest"
+    )
+    p.add_argument("tag", nargs="?", default=release.DEFAULT_RELEASE)
     p = commands.add_parser("views", help="rebuild a run's commands/windows views from the local raw tables")
     p.add_argument("run", nargs="?", help=f"release tag or run dir (default {release.DEFAULT_RELEASE})")
     p = commands.add_parser("pack", help="pack a run dir into a release tarball, with its SHA256 and notes")
@@ -54,15 +58,21 @@ def main() -> None:
         predict(args.run, args.mode, args.file)
     elif args.command == "pull":
         print(release.ensure_run(args.tag))
+    elif args.command == "manifest":
+        run_dir = release.write_manifest(args.tag)
+        release.verify_run(run_dir)
+        print(run_dir / release.MANIFEST)
     elif args.command == "views":
         views.write_views(release.ensure_run(args.run), release.ROOT / "data")
     elif args.command == "pack":
         out = release.pack(args.run_dir, args.out)
         digest = release.sha256(out)
         print(f"{out} ({out.stat().st_size / 1e6:.1f} MB)\nsha256 {digest}")
-        if release.RELEASES.get(release.tag_of(args.run_dir)) != digest:
+        tag = release.tag_of(args.run_dir)
+        if release.RELEASES.get(tag, {}).get("sha256") != digest:
             print(
-                f'pin it in RELEASES in src/rogue_authorship/release.py: "{release.tag_of(args.run_dir)}": "{digest}"'
+                f'pin it in RELEASES in src/rogue_authorship/release.py: "{tag}": '
+                f'{{"sha256": "{digest}", "scrubber_version": <SCRUBBER_VERSION of the training scrubber>}}'
             )
     elif args.command == "publish":
         release.publish(args.tag)

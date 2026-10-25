@@ -12,7 +12,25 @@ from rogue_authorship.predict import COLUMNS, Predictor  # noqa: E402
 
 @pytest.fixture(scope="module")
 def predictor():
-    return Predictor(RUN, device="cpu")
+    return Predictor(RUN, device="cpu", tfidf=True)
+
+
+def test_serving_never_unpickles(monkeypatch):
+    """tfidf=False (the default, as the worker uses it) loads the weights from safetensors without any pickle."""
+    import pickle
+
+    import joblib
+    import torch
+
+    def refuse(*args, **kwargs):
+        raise AssertionError("unpickled while loading the models")
+
+    for module, name in [(torch, "load"), (joblib, "load"), (pickle, "load"), (pickle, "loads")]:
+        monkeypatch.setattr(module, name, refuse)
+    served = Predictor(RUN, device="cpu")
+    assert served.tfidf == {}
+    out = served.predict("ls -la\ngit status")
+    assert "tfidf" not in out.columns and out["P(AI)"].between(0, 1).all()
 
 
 def test_predict(predictor):

@@ -2,27 +2,49 @@
 
 A release `authorship-<run>` has the asset `authorship-<run>.tar.gz`, which unpacks to `runs/authorship/<run>/`
 with only the files needed to use and evaluate the models (see bundle()). Downloads are cached in `runs/releases/`.
+The runs root (`runs/`) can be moved with the environment variable `ROGUE_RUNS_DIR`.
+
+Unpacking writes `MANIFEST.sha256` (the SHA256 of every file, read from the verified tarball) into the run dir, and
+`ensure_run(tag, verify=True)` / verify_run() check the run dir against it before anything is loaded.
 """
 
 import gzip
 import hashlib
 import json
+import os
+import re
 import shutil
+import stat
 import subprocess
 import tarfile
 import tempfile
 from pathlib import Path, PurePosixPath
+from typing import TypedDict
 
 import pandas as pd
 
 from rogue_authorship import MODEL, UNITS, read_thresholds
 
+
+class Release(TypedDict):
+    sha256: str
+    scrubber_version: str | None
+
+
 REPO = "cs230-technology-brothers/cs230-project"
-RELEASES = {"authorship-20261024-131347": "a8f317a01dc2ea0b40603e6b0c72e13063a3caffdc944afcabe0b4280a1df292"}
+RELEASES: dict[str, Release] = {
+    "authorship-20261024-131347": {
+        "sha256": "a8f317a01dc2ea0b40603e6b0c72e13063a3caffdc944afcabe0b4280a1df292",
+        # rogue_data.scrub (and its SCRUBBER_VERSION) is not merged yet: the shared dev stub's version until it is
+        "scrubber_version": "dev-stub-2",
+    }
+}
 DEFAULT_RELEASE = "authorship-20261024-131347"
 ROOT = Path(__file__).resolve().parents[2]
-RUNS_DIR = ROOT / "runs" / "authorship"
-CACHE_DIR = ROOT / "runs" / "releases"
+RUNS_ROOT = Path(os.environ.get("ROGUE_RUNS_DIR") or ROOT / "runs")
+RUNS_DIR = RUNS_ROOT / "authorship"
+CACHE_DIR = RUNS_ROOT / "releases"
+MANIFEST = "MANIFEST.sha256"
 MODEL_FILES = ["config.json", "model.safetensors", "tokenizer.json", "tokenizer_config.json"]
 REQUIRED = ["config.json", "results.csv", *(f"{unit}__{MODEL}/{name}" for unit in UNITS for name in MODEL_FILES)]
 SUBSETS = ["test", "test_matched", "eval_only"]
@@ -68,6 +90,119 @@ def verify(path: Path, expected: str) -> None:
             f"{path} has SHA256 {actual}, not the pinned {expected}: the asset was corrupted or tampered with, "
             "or the pin in RELEASES (rogue_authorship/release.py) is wrong"
         )
+
+
+def pinned(tag: str) -> Release:
+    """The RELEASES record of `tag`; ValueError if it is not pinned."""
+    if tag not in RELEASES:
+        raise ValueError(f"{tag} is not a pinned release ({', '.join(RELEASES)})")
+    return RELEASES[tag]
+
+
+class IntegrityError(ValueError):
+    """A run dir does not match its MANIFEST.sha256 (or has none)."""
+
+
+_MANIFEST_LINE = re.compile(r"([0-9a-f]{64})  (\S.*)")
+
+
+def _safe_name(name: str) -> bool:
+    path = PurePosixPath(name)
+    return not path.is_absolute() and ".." not in path.parts and path.as_posix() == name and name != MANIFEST
+
+
+def tar_digests(path: Path) -> dict[str, str]:
+    """SHA256 of every regular file in a release tarball, keyed by its path below the top-level dir.
+
+    Anything other than regular files and dirs (links, devices) raises IntegrityError.
+    """
+    digests = {}
+    with tarfile.open(path, "r:gz") as tar:
+        for member in tar:
+            if member.isdir():
+                continue
+            name = PurePosixPath(*PurePosixPath(member.name).parts[1:]).as_posix()
+            if not member.isreg() or not _safe_name(name):
+                raise IntegrityError(f"{path} has a member that is not a plain file: {member.name}")
+            f = tar.extractfile(member)
+            assert f is not None  # a regular member always has data
+            h = hashlib.sha256()
+            while chunk := f.read(1 << 20):
+                h.update(chunk)
+            digests[name] = h.hexdigest()
+    return digests
+
+
+def _write_manifest(run_dir: Path, digests: dict[str, str]) -> None:
+    (Path(run_dir) / MANIFEST).write_text("".join(f"{digests[name]}  {name}\n" for name in sorted(digests)))
+
+
+def read_manifest(run_dir: Path) -> dict[str, str]:
+    """The {relative path: SHA256} of run_dir's MANIFEST.sha256; IntegrityError if it is missing or malformed."""
+    path = Path(run_dir) / MANIFEST
+    try:
+        mode = path.lstat().st_mode
+    except FileNotFoundError:
+        raise IntegrityError(
+            f"{run_dir} has no {MANIFEST}: pull the release again, or run `just models-manifest <tag>` to check an "
+            "already-unpacked release against its pinned tarball and write one"
+        ) from None
+    if not stat.S_ISREG(mode):
+        raise IntegrityError(f"{path} is not a regular file")
+    digests: dict[str, str] = {}
+    for number, line in enumerate(path.read_text().splitlines(), 1):
+        match = _MANIFEST_LINE.fullmatch(line)
+        if not match or not _safe_name(match[2]) or match[2] in digests:
+            raise IntegrityError(f"{path}:{number} is not a valid manifest line")
+        digests[match[2]] = match[1]
+    return digests
+
+
+def _check(run_dir: Path, expected: dict[str, str]) -> None:
+    """Raise IntegrityError unless run_dir holds exactly the files of `expected`, as regular files with those SHA256."""
+    run_dir = Path(run_dir)
+    if run_dir.is_symlink() or not run_dir.is_dir():
+        raise IntegrityError(f"{run_dir} is not a directory")
+    problems, found = [], set()
+    for parent, dirs, files in os.walk(run_dir):
+        for entry in [*dirs, *files]:
+            path = Path(parent, entry)
+            name = path.relative_to(run_dir).as_posix()
+            mode = path.lstat().st_mode
+            if stat.S_ISLNK(mode):
+                problems.append(f"symlink {name}")
+            elif stat.S_ISREG(mode):
+                if name != MANIFEST:
+                    found.add(name)
+            elif not stat.S_ISDIR(mode):
+                problems.append(f"not a regular file: {name}")
+    problems += [f"missing {name}" for name in sorted(expected.keys() - found)]
+    problems += [f"not in the manifest: {name}" for name in REQUIRED if name not in expected]
+    problems += [f"SHA256 mismatch {n}" for n in sorted(expected.keys() & found) if sha256(run_dir / n) != expected[n]]
+    problems += [f"extra file {name}" for name in sorted(found - expected.keys())]
+    if problems:
+        shown = "; ".join(problems[:10]) + (f"; and {len(problems) - 10} more" if len(problems) > 10 else "")
+        raise IntegrityError(f"{run_dir} does not match its release: {shown}")
+
+
+def verify_run(run_dir: Path) -> None:
+    """Check every file of run_dir against its MANIFEST.sha256; IntegrityError on a missing manifest, a missing,
+    extra, symlinked or non-regular file, or a SHA256 mismatch. Also requires the files Predictor needs."""
+    _check(run_dir, read_manifest(run_dir))
+
+
+def write_manifest(tag: str) -> Path:
+    """Write MANIFEST.sha256 for an already-unpacked release (RUNS_DIR/<run>/) from its tarball in CACHE_DIR.
+
+    The tarball is verified against its pin first, and the run dir must match it file for file (no extra files), so
+    the manifest is as good as one written by a fresh pull. Returns the run dir.
+    """
+    run_dir, tarball = RUNS_DIR / run_name(tag), CACHE_DIR / f"{tag}.tar.gz"
+    verify(tarball, pinned(tag)["sha256"])
+    digests = tar_digests(tarball)
+    _check(run_dir, digests)
+    _write_manifest(run_dir, digests)
+    return run_dir
 
 
 def _git(*args: str) -> str | None:
@@ -168,9 +303,11 @@ def extract(path: Path, dest_root: Path | None = None) -> Path:
     """Unpack a release tarball into dest_root (default runs/authorship/) and return the run dir.
 
     Members must share one top-level dir, which must not exist yet. Extraction uses tarfile's "data" filter (no
-    absolute paths, `..` or links leaving the destination) into a temporary dir, then renames it into place.
+    absolute paths, `..` or links leaving the destination) into a temporary dir, then writes MANIFEST.sha256 from the
+    tarball and renames the dir into place. Verify the tarball first: the manifest is only as good as the tarball.
     """
     dest_root = Path(dest_root or RUNS_DIR)
+    digests = tar_digests(path)
     with tarfile.open(path, "r:gz") as tar:
         tops = {PurePosixPath(name).parts[0] for name in tar.getnames()}
         if len(tops) != 1 or tops & {"/", ".", ".."}:
@@ -181,6 +318,7 @@ def extract(path: Path, dest_root: Path | None = None) -> Path:
         dest_root.mkdir(parents=True, exist_ok=True)
         with tempfile.TemporaryDirectory(dir=dest_root, prefix=".extract-") as tmp:
             tar.extractall(tmp, filter="data")
+            _write_manifest(Path(tmp) / target.name, digests)
             (Path(tmp) / target.name).rename(target)
     return target
 
@@ -211,31 +349,40 @@ def complete(run_dir: Path) -> bool:
     return all((Path(run_dir) / name).is_file() for name in REQUIRED)
 
 
-def ensure_run(tag_or_path: str | Path | None = None) -> Path:
+_verify_file = verify  # ensure_run's `verify` argument shadows the function
+
+
+def ensure_run(tag_or_path: str | Path | None = None, verify: bool = False) -> Path:
     """A run dir to load: an existing path as is (it must be complete()), or a release tag (default DEFAULT_RELEASE).
 
     For a tag, runs/authorship/<run>/ if it is already there and complete; otherwise the release is downloaded
-    (unless runs/releases/ has it), verified against its pinned SHA256 in RELEASES and unpacked.
+    (unless runs/releases/ has it), verified against its pinned SHA256 in RELEASES and unpacked with a manifest.
+    With verify=True the run dir is also checked against its MANIFEST.sha256 (verify_run()) before it is returned;
+    serving always sets it.
     """
     spec = tag_or_path or DEFAULT_RELEASE
     if Path(spec).exists():
-        missing = [name for name in REQUIRED if not (Path(spec) / name).is_file()]
+        run_dir = Path(spec)
+        missing = [name for name in REQUIRED if not (run_dir / name).is_file()]
         if missing:
             raise FileNotFoundError(f"{spec} is not a complete run dir, missing: {', '.join(missing)}")
-        return Path(spec)
-    tag = str(spec)
-    if not RELEASES.get(tag):
-        raise ValueError(f"{tag} is neither an existing path nor a pinned release ({', '.join(RELEASES)})")
-    run_dir = RUNS_DIR / run_name(tag)
-    if complete(run_dir):
-        return run_dir
-    if run_dir.exists():
-        raise FileExistsError(f"{run_dir} exists but is incomplete; move it away to unpack release {tag}")
-    tarball = CACHE_DIR / f"{tag}.tar.gz"
-    if not tarball.exists() or sha256(tarball) != RELEASES[tag]:
-        tarball = download(tag)
-    verify(tarball, RELEASES[tag])
-    return extract(tarball, RUNS_DIR)
+    else:
+        tag = str(spec)
+        if tag not in RELEASES:
+            raise ValueError(f"{tag} is neither an existing path nor a pinned release ({', '.join(RELEASES)})")
+        digest = RELEASES[tag]["sha256"]
+        run_dir = RUNS_DIR / run_name(tag)
+        if not complete(run_dir):
+            if run_dir.exists():
+                raise FileExistsError(f"{run_dir} exists but is incomplete; move it away to unpack release {tag}")
+            tarball = CACHE_DIR / f"{tag}.tar.gz"
+            if not tarball.exists() or sha256(tarball) != digest:
+                tarball = download(tag)
+            _verify_file(tarball, digest)
+            run_dir = extract(tarball, RUNS_DIR)
+    if verify:
+        verify_run(run_dir)
+    return run_dir
 
 
 def publish(tag: str) -> None:
@@ -244,13 +391,13 @@ def publish(tag: str) -> None:
     Pin the asset's SHA256 in RELEASES and push that commit first: the release points at it, and ensure_run()
     verifies downloads against it.
     """
-    if not RELEASES.get(tag):
+    if tag not in RELEASES:
         raise ValueError(f"pin the SHA256 of {tag} in RELEASES (rogue_authorship/release.py) first")
     pending = _git("status", "--porcelain", "--", "src/rogue_authorship/release.py")
     if pending:
         raise RuntimeError(f"commit and push the pin in src/rogue_authorship/release.py first (git status: {pending})")
     asset, notes = CACHE_DIR / f"{tag}.tar.gz", CACHE_DIR / f"{tag}.notes.md"
-    verify(asset, RELEASES[tag])
+    verify(asset, RELEASES[tag]["sha256"])
     commit = _git("rev-parse", "HEAD")
     if commit is None:
         raise RuntimeError("cannot find the current git commit")

@@ -1,12 +1,20 @@
-# rogue-web: Caddy plus the static site. Build from deploy/: docker build -f proxy/Dockerfile .
-# Phase 1 ships a placeholder page; the SPA build replaces proxy/site in phase 4. Plain HTTP only (no TLS).
+# rogue-web: the SPA build (Node stage) served by Caddy. Build from project/: docker build -f deploy/proxy/Dockerfile .
+# Plain HTTP only (no TLS). The runtime stage has no Node.
+FROM node:22-bookworm-slim AS web
+WORKDIR /web
+COPY web/package.json web/package-lock.json ./
+RUN --mount=type=cache,target=/root/.npm npm ci --no-fund --no-audit
+COPY web/ ./
+# Regenerate the client types from openapi.json so a stale schema.d.ts cannot ship; the vite build does not typecheck.
+RUN npm run gen && npx tsc --noEmit && npm run build
+
 FROM caddy:2.11.7-alpine
 # Run as nobody-like uid 65532: drop the file capability (it would fail under cap_drop ALL). Compose mounts tmpfs
 # (owned by 65532) over /data and /config.
 RUN apk add --no-cache libcap-utils \
     && setcap -r /usr/bin/caddy \
     && apk del libcap-utils
-COPY Caddyfile /etc/caddy/Caddyfile
-COPY proxy/site /srv/site
+COPY deploy/Caddyfile /etc/caddy/Caddyfile
+COPY --from=web /web/dist /srv/site
 USER 65532:65532
 EXPOSE 8080

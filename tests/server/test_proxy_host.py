@@ -58,7 +58,7 @@ def status(port: int, host: str, path: str) -> int:
 def proxy_port() -> Iterator[int]:
     if shutil.which("docker") is None or subprocess.run(["docker", "info"], capture_output=True).returncode != 0:
         pytest.skip("no docker daemon (the proxy image is built and run for this test)")
-    docker("build", "-q", "-t", IMAGE, "-f", str(DEPLOY / "proxy/Dockerfile"), str(DEPLOY))
+    docker("build", "-q", "-t", IMAGE, "-f", str(DEPLOY / "proxy/Dockerfile"), str(DEPLOY.parent))
     name = f"rogue-host-guard-{uuid.uuid4().hex[:8]}"
     docker(
         *("run", "-d", "--rm", "--name", name, "--read-only", "--cap-drop", "ALL"),

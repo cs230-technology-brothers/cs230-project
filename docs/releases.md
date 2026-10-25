@@ -52,10 +52,13 @@ flowchart TD
     F -- no --> G["gh release download"]
     F -- yes --> H
     G --> H["verify SHA256"]
-    H --> I["extract into a temp dir,<br/>rename to runs/authorship/RUN/"]
+    H --> I["extract into a temp dir, write MANIFEST.sha256,<br/>rename to runs/authorship/RUN/"]
+    Z2 --> V{"verify=True?"}
+    I --> V
+    V -- yes --> W["verify_run: every file against MANIFEST.sha256"]
 ```
 
-- The tarball is cached in `runs/releases/` and the run lands in `runs/authorship/<run>/`. Both are under `runs/`, which is gitignored.
+- The tarball is cached in `runs/releases/` and the run lands in `runs/authorship/<run>/`. Both are under `runs/`, which is gitignored. `ROGUE_RUNS_DIR` moves that root (the server's models volume).
 - `just predict`, `just authorship-views` and notebooks 03 and 04 call `ensure_run()` themselves. A plain `just predict` pulls the default release on first use.
 - In Python or a notebook:
 
@@ -67,7 +70,7 @@ flowchart TD
   run = ensure_run("runs/authorship/20261024-131347")  # an existing, complete run dir, used as is
   ```
 
-  `ROOT` (where `runs/` goes) is the project directory that holds the package's `src/`, whatever the current directory. A relative run dir is still resolved from the current directory.
+  `ROOT` (where `runs/` goes, unless `ROGUE_RUNS_DIR` is set) is the project directory that holds the package's `src/`, whatever the current directory. A relative run dir is still resolved from the current directory.
 
 ## Publishing a new run
 
@@ -89,7 +92,7 @@ Train the run (see [training.md](training.md)) with `BASE_MODEL = "distilbert-ba
 
    Then run `notebooks/03_try_authorship.ipynb` with `RUN = ensure_run("/tmp/release-test/<run>")`, or `just predict --run /tmp/release-test/<run>`.
 
-3. **Pin.** In `src/rogue_authorship/release.py`, add `"authorship-<run>": "<sha256>"` to `RELEASES`. Set `DEFAULT_RELEASE` to the new tag if it should become the default.
+3. **Pin.** In `src/rogue_authorship/release.py`, add `"authorship-<run>": {"sha256": "<sha256>", "scrubber_version": "<SCRUBBER_VERSION of the training scrubber>"}` to `RELEASES`. Set `DEFAULT_RELEASE` to the new tag if it should become the default. For the server, also add the release's unwrap table `src/rogue_server/unwrap/<tag>.json` (an empty `rules` list is valid) and run `just server-calibrate <tag>` to write `src/rogue_server/calibration/<tag>.json` (needs the local run dir with `commands.parquet`).
 
 4. **Commit and push** the pin. The release is created at the current commit (`--target`), so that commit must be on GitHub.
 
@@ -107,7 +110,8 @@ Teammates then pull the new commit and run `just models-pull` (or just `just pre
 
 - **Pinned SHA256.** `ensure_run()` only accepts tags listed in `RELEASES`, and verifies the tarball against the pinned digest before extracting. If a cached tarball has the wrong digest, the release is downloaded again. If the fresh download is also wrong, it raises `ValueError`. `publish()` refuses to upload an asset that doesn't match its pin.
 - **Safe extraction.** `extract()` requires exactly one top-level directory that doesn't exist yet, and extracts with tarfile's `"data"` filter (no absolute paths, no `..`, no links that leave the destination) into a temporary directory, then renames it into place. An interrupted extraction never leaves a half-filled run dir.
-- **joblib is pickle.** `tfidf_*.joblib` files are loaded with `joblib.load`, which can run arbitrary code. Load them only from pinned releases or runs you trained yourself. `Predictor` loads them from any run dir you point it at, so don't point `--run` at a directory from an untrusted source. The DistilBERT weights are `safetensors` and the tokenizers are JSON, neither of which runs code.
+- **Manifest.** Extraction writes `MANIFEST.sha256` (the SHA256 of every file, read from the verified tarball) into the run dir. `verify_run(run_dir)`, or `ensure_run(tag, verify=True)`, checks the run dir against it and raises `IntegrityError` on a missing manifest, a missing, extra, symlinked or non-regular file, or a SHA256 mismatch. The server always verifies. For a release unpacked before manifests existed, `just models-manifest <tag>` checks the run dir file for file against the pinned tarball in `runs/releases/` and writes the manifest; a training run dir (with views, checkpoints and logs) is refused, so pull the release into a clean `ROGUE_RUNS_DIR` instead.
+- **joblib is pickle.** `tfidf_*.joblib` files are loaded with `joblib.load`, which can run arbitrary code, so `Predictor` loads them only with `tfidf=True` (the CLI and notebooks; never the server). Load them only from pinned releases or runs you trained yourself, so don't point `--run` at a directory from an untrusted source. The DistilBERT weights load from `safetensors` only (`use_safetensors=True`) and the tokenizers are JSON, neither of which runs code.
 
 ## Troubleshooting
 
@@ -119,6 +123,7 @@ Teammates then pull the new commit and run `just models-pull` (or just `just pre
 | `... has SHA256 ..., not the pinned ...: the asset was corrupted or tampered with, or the pin ... is wrong` | A fresh download doesn't match the pin in `RELEASES`. Don't use it: ask whoever published the release whether the asset or the pin is wrong. |
 | `... is not a complete run dir, missing: ...` | `--run` (or `ensure_run()`) points at a dir without the model files, `config.json` or `results.csv`. Point it at the run dir itself, or pull the release again. |
 | `commit and push the pin in src/rogue_authorship/release.py first` | `publish` refuses while `release.py` has uncommitted changes. Do step 3 first. |
+| `... has no MANIFEST.sha256` / `... does not match its release: ...` | `verify_run()` found a run dir without a manifest, or with files that differ from it. Pull the release into a fresh `ROGUE_RUNS_DIR`, or run `just models-manifest <tag>` for an untouched unpacked release. |
 | `runs/authorship/<run> exists but is incomplete; move it away` | A run dir is missing model files (for example, it was copied partially). Move or delete it and pull again. |
 | `<target> exists; move it away to unpack ...` | `extract()` never overwrites. Extract into another directory (as in step 2 of publishing) or move the existing one. |
 | `... is not a complete run, missing: ...` when packing | The run has no `<unit>__distilbert_distilbert-base-cased/` model files. It was probably trained with another `BASE_MODEL`. See [training.md](training.md#config-0). |

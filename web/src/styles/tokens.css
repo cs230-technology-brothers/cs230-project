@@ -1,0 +1,64 @@
+/* Design tokens of docs/design/DESIGN.md (Colors, Typography). Dark is the no-JS default; the inline script in
+   index.html sets data-theme. Change a token in DESIGN.md in the same PR. */
+:root,
+:root[data-theme="dark"] {
+  color-scheme: dark;
+  --bg: #1d1c19;
+  --surface: #242320;
+  --elevated: #2e2d29;
+  --hover-bg: #2e2d29;
+  --sel-bg: #373632;
+  --text: #dad7cb;
+  --text-2: #b6b1a9;
+  --divider: #43423e;
+  --control: #979694;
+  --cardinal: #8c1515;
+  --brand: #e78d98;
+  --ai: #f9a44a;
+  --human: #67afd2;
+  --unc: #ababa9;
+  --sev-info: #b6b1a9;
+  --sev-low: #a6b168;
+  --sev-medium: #fec51d;
+  --sev-high: #f48d2f;
+  --redact-bg: #43423e;
+  --redact-hatch: #4d4c48;
+  --redact-border: #979694;
+  --track: #43423e;
+}
+
+:root[data-theme="light"] {
+  color-scheme: light;
+  --bg: #f6f5f2;
+  --surface: #ffffff;
+  --elevated: #ffffff;
+  --hover-bg: #f4f4f4;
+  --sel-bg: #eeede8;
+  --text: #2e2d29;
+  --text-2: #53565a;
+  --divider: #dad7cb;
+  --control: #767674;
+  --cardinal: #8c1515;
+  --brand: #8c1515;
+  --ai: #964d09;
+  --human: #016895;
+  --unc: #544948;
+  --sev-info: #53565a;
+  --sev-low: #666f36;
+  --sev-medium: #7d6724;
+  --sev-high: #8f4300;
+  --redact-bg: #eaeaea;
+  --redact-hatch: #d5d5d4;
+  --redact-border: #6d6c69;
+  --track: #d5d5d4;
+}
+
+:root {
+  --font-ui: "Rogue Sans UI", "Source Sans 3", system-ui, sans-serif;
+  --font-mono: "Atkinson Hyperlegible Mono", ui-monospace, monospace;
+  --font-wordmark: "Source Serif 4 Wordmark", "Source Serif 4", Georgia, serif;
+  --focus: var(--brand);
+  --selection: color-mix(in srgb, var(--text) 26%, var(--surface));
+  --fresh: color-mix(in srgb, var(--text) 16%, var(--surface));
+  --wrap-mark: var(--text-2);
+}

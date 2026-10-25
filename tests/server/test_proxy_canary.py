@@ -65,7 +65,7 @@ def stack() -> Iterator[tuple[int, str]]:
     """(published port, proxy container name); the proxy forwards `api:8000` to the stand-in upstream."""
     if shutil.which("docker") is None or subprocess.run(["docker", "info"], capture_output=True).returncode != 0:
         pytest.skip("no docker daemon (the proxy image is built and run for this test)")
-    docker("build", "-q", "-t", IMAGE, "-f", str(DEPLOY / "proxy/Dockerfile"), str(DEPLOY))
+    docker("build", "-q", "-t", IMAGE, "-f", str(DEPLOY / "proxy/Dockerfile"), str(DEPLOY.parent))
     suffix = uuid.uuid4().hex[:8]
     network, proxy = f"rogue-canary-{suffix}", f"rogue-canary-proxy-{suffix}"
     docker("network", "create", network)

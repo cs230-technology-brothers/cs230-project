@@ -60,7 +60,7 @@ Digits are mapped to `0` in `seen`. The text columns are clipped to 40 character
 | `P(AI)` | DistilBERT's probability that the text is AI-written: the commands model for command rows, the windows model for window rows. For the session, the sigmoid of the mean command log-odds. |
 | `alert` | `AI` if `P(AI)` ≥ the alert threshold, at which 1% of dev's human rows are flagged. Use this when false alarms are costly. |
 | `balanced` | `AI` if `P(AI)` ≥ the threshold that maximizes dev macro F1. It catches more AI and flags more humans. |
-| `tfidf` | The TF-IDF baseline's `P(AI)`, for comparison. For the session, the sigmoid of its mean log-odds. The column is missing if the run has no `tfidf_*.joblib` files. |
+| `tfidf` | The TF-IDF baseline's `P(AI)`, for comparison. For the session, the sigmoid of its mean log-odds. The column is missing if the run has no `tfidf_*.joblib` files, or with `Predictor(run)` (the default `tfidf=False`; the CLI and notebooks pass `tfidf=True`). |
 
 Session rows use the **command** thresholds, and window rows use the window thresholds.
 
@@ -133,8 +133,8 @@ from rogue_authorship.predict import Predictor
 from rogue_authorship.release import ensure_run
 from rogue_authorship.text import clean, split_commands, windows_of
 
-run = ensure_run()  # default release; or a tag or a run dir
-p = Predictor(run)  # cuda if available; device="cpu" to force CPU
+run = ensure_run()  # default release; or a tag or a run dir; verify=True checks it against MANIFEST.sha256
+p = Predictor(run)  # cuda if available; device="cpu" to force CPU; tfidf=True adds the TF-IDF column (unpickles)
 table = p.predict("$ ls -la\n$ git status\n")  # the CLI table, unclipped
 one = p.predict("cat <<EOF > a.txt\nhi\nEOF", mode="one")
 

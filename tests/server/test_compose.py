@@ -184,7 +184,12 @@ def test_images_are_pinned() -> None:
     assert images == ["postgres:17.11-bookworm", "postgres:17.11-bookworm"]
     text = (DEPLOY / "Dockerfile").read_text() + (DEPLOY / "proxy/Dockerfile").read_text()
     froms = set(re.findall(r"^FROM (\S+)", text, re.M))
-    assert froms == {"ghcr.io/astral-sh/uv:0.13.0", "python:3.13.17-slim-bookworm", "caddy:2.11.7-alpine"}
+    assert froms == {
+        "ghcr.io/astral-sh/uv:0.13.0",
+        "python:3.13.17-slim-bookworm",
+        "node:22-bookworm-slim",
+        "caddy:2.11.7-alpine",
+    }
 
 
 def test_python_image_has_no_ml_group_runs_unprivileged_and_takes_no_secret_args() -> None:
@@ -252,8 +257,8 @@ def test_ingest_routes_are_matched_before_the_general_api_route() -> None:
     assert CADDYFILE.index("handle /api/v1/ingest/*") < CADDYFILE.index("handle /api/*")
 
 
-def test_csp_matches_the_placeholder_page() -> None:
-    html = (DEPLOY / "proxy/site/index.html").read_text()
+def test_csp_matches_the_spa_inline_theme_script() -> None:
+    html = (ROOT / "web/index.html").read_text()
     inline = re.findall(r"<script>(.*?)</script>", html, re.S)
     assert len(inline) == 1
     digest = base64.b64encode(hashlib.sha256(inline[0].encode()).digest()).decode()
@@ -317,3 +322,22 @@ def test_the_api_trusts_forwarded_headers_from_the_edge_subnet_only() -> None:
     subnet = COMPOSE["networks"]["edge"]["ipam"]["config"][0]["subnet"]
     assert subnet == "${ROGUE_EDGE_SUBNET:-172.29.77.0/24}"
     assert "${ROGUE_EDGE_SUBNET:-172.29.77.0/24}" in env_of("api")["FORWARDED_ALLOW_IPS"]
+
+
+def test_the_proxy_image_builds_the_spa_from_the_project_root_with_a_minimal_context() -> None:
+    assert SERVICES["proxy"]["build"] == {"context": "..", "dockerfile": "deploy/proxy/Dockerfile"}
+    ignore = (DEPLOY / "proxy/Dockerfile.dockerignore").read_text().split()
+    assert "*" in ignore
+    assert {"!web", "!deploy/Caddyfile", "web/node_modules", "web/dist"} <= set(ignore)
+    dockerfile = (DEPLOY / "proxy/Dockerfile").read_text()
+    assert "COPY --from=web /web/dist /srv/site" in dockerfile
+    assert "try_files @routes {path} /index.html" in CADDYFILE
+    assert "immutable" in CADDYFILE
+
+
+@pytest.mark.skipif(not (ROOT / "web/dist/index.html").exists(), reason="no web build (just web-build)")
+def test_the_built_page_keeps_the_hashed_inline_script_byte_for_byte() -> None:
+    source = re.findall(r"<script>(.*?)</script>", (ROOT / "web/index.html").read_text(), re.S)
+    built_html = (ROOT / "web/dist/index.html").read_text()
+    assert re.findall(r"<script>(.*?)</script>", built_html, re.S) == source
+    assert len(re.findall(r"<script(?![^>]*\bsrc=)[^>]*>", built_html)) == 1

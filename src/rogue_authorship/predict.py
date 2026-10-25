@@ -3,7 +3,6 @@
 import json
 from pathlib import Path
 
-import joblib
 import numpy as np
 import pandas as pd
 import torch
@@ -19,11 +18,15 @@ COLUMNS = ["unit", "pasted", "seen", "P(AI)", "alert", "balanced", "tfidf"]
 class Predictor:
     """Both fine-tuned models of a run dir (commands and windows), its config, thresholds and TF-IDF baselines.
 
-    The TF-IDF column is left out if the run has no `tfidf_<unit>.joblib` files. Scoring runs under bf16 autocast
-    as 02 did on a GPU with native bf16 support; fp32 on CPU and other GPUs.
+    The fine-tuned weights load from safetensors only (no pickle). The TF-IDF baselines are pickles (joblib) and are
+    loaded only with tfidf=True; the TF-IDF column is left out without them or if the run has no
+    `tfidf_<unit>.joblib` files. Serving never sets tfidf. Scoring runs under bf16 autocast as 02 did on a GPU with
+    native bf16 support; fp32 on CPU and other GPUs.
     """
 
-    def __init__(self, run_dir: Path | str, device: str | None = None, model: str = MODEL):
+    def __init__(
+        self, run_dir: Path | str, device: str | None = None, *, tfidf: bool = False, model: str = MODEL
+    ) -> None:
         self.run_dir = Path(run_dir)
         self.model = model
         self.config = json.loads((self.run_dir / "config.json").read_text())
@@ -38,11 +41,11 @@ class Predictor:
                 AutoModelForSequenceClassification.from_pretrained(path, use_safetensors=True).to(self.device).eval()
             )
         paths = {unit: self.run_dir / f"tfidf_{unit}.joblib" for unit in UNITS}
-        self.tfidf = (
-            {unit: joblib.load(path) for unit, path in paths.items()}
-            if all(path.exists() for path in paths.values())
-            else {}
-        )
+        self.tfidf = {}
+        if tfidf and all(path.exists() for path in paths.values()):
+            import joblib  # unpickles: never on the serving path
+
+            self.tfidf = {unit: joblib.load(path) for unit, path in paths.items()}
 
     @torch.inference_mode()
     def logodds(self, unit: str, texts: list[str], batch_size: int = 256) -> np.ndarray:

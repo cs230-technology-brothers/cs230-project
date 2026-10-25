@@ -1,0 +1,18 @@
+<!doctype html>
+<html lang="en" data-theme="dark" data-theme-pref="system">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <meta name="color-scheme" content="dark light" />
+    <title>ROGUE</title>
+    <script>(function(){var r=document.documentElement,q=matchMedia("(prefers-color-scheme: light)");function p(){try{var v=localStorage.getItem("rogue-theme");return v==="light"||v==="dark"?v:"system"}catch(e){return"system"}}function a(){var v=p();r.setAttribute("data-theme",v==="system"?(q.matches?"light":"dark"):v);r.setAttribute("data-theme-pref",v)}a();q.addEventListener("change",a)})();</script>
+    <link rel="preload" href="/src/assets/fonts/rogue-sans-ui/rogue-sans-ui-wght.woff2" as="font" type="font/woff2" crossorigin />
+    <link rel="preload" href="/src/assets/fonts/source-serif-4/source-serif-4-600-wordmark.woff2" as="font" type="font/woff2" crossorigin />
+    <link rel="preload" href="/src/assets/fonts/atkinson-hyperlegible-mono/atkinson-hyperlegible-mono-wght.woff2" as="font" type="font/woff2" crossorigin />
+  </head>
+  <body>
+    <div id="root"></div>
+    <noscript>ROGUE needs JavaScript.</noscript>
+    <script type="module" src="/src/main.tsx"></script>
+  </body>
+</html>

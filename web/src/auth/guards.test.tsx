@@ -1,0 +1,106 @@
+import { screen, waitFor } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
+import { axe } from "jest-axe";
+import { HttpResponse, http } from "msw";
+import { describe, expect, it } from "vitest";
+import { server } from "../test/server";
+import { SESSION, renderApp } from "../test/render";
+
+const signedOut = http.get("/api/v1/auth/session", () =>
+  HttpResponse.json({ error: "unauthenticated" }, { status: 401 }),
+);
+
+describe("route guard", () => {
+  it("redirects to the login page when the session is a 401", async () => {
+    server.use(signedOut);
+    renderApp("/alerts");
+    expect(await screen.findByRole("heading", { name: "Sign in" })).toBeInTheDocument();
+    expect(screen.queryByRole("navigation", { name: "Primary" })).not.toBeInTheDocument();
+  });
+
+  it("shows the shell with the four nav entries when signed in", async () => {
+    server.use(http.get("/api/v1/auth/session", () => HttpResponse.json(SESSION)));
+    renderApp("/alerts");
+    const nav = await screen.findByRole("navigation", { name: "Primary" });
+    expect(nav).toHaveTextContent(/Alerts\s*Sessions\s*Hosts\s*Model/);
+    expect(screen.getByRole("link", { name: "Alerts" })).toHaveAttribute("aria-current", "page");
+    expect(screen.getByRole("heading", { name: "Alerts" })).toBeInTheDocument();
+  });
+
+  it("sends a user who must change the password to /password and hides the nav", async () => {
+    server.use(
+      http.get("/api/v1/auth/session", () =>
+        HttpResponse.json({ ...SESSION, must_change_password: true }),
+      ),
+    );
+    renderApp("/sessions");
+    expect(
+      await screen.findByRole("heading", { name: "Choose a new password" }),
+    ).toBeInTheDocument();
+    expect(screen.queryByRole("navigation", { name: "Primary" })).not.toBeInTheDocument();
+  });
+
+  it("returns to the page that was asked for after login", async () => {
+    let signedIn = false;
+    server.use(
+      http.get("/api/v1/auth/session", () =>
+        signedIn
+          ? HttpResponse.json(SESSION)
+          : HttpResponse.json({ error: "unauthenticated" }, { status: 401 }),
+      ),
+      http.post("/api/v1/auth/login", () => {
+        signedIn = true;
+        return HttpResponse.json(SESSION);
+      }),
+    );
+    renderApp("/hosts");
+    await userEvent.type(await screen.findByLabelText("Email"), "ana@lab.example");
+    await userEvent.type(screen.getByLabelText("Password"), "correct horse battery");
+    await userEvent.click(screen.getByRole("button", { name: "Sign in" }));
+    expect(await screen.findByRole("heading", { name: "Hosts" })).toBeInTheDocument();
+  });
+
+  it("signs out in the UI when a later call is answered 401", async () => {
+    server.use(
+      http.get("/api/v1/auth/session", () => HttpResponse.json(SESSION)),
+      http.post("/api/v1/auth/password", () =>
+        HttpResponse.json({ error: "unauthenticated" }, { status: 401 }),
+      ),
+    );
+    renderApp("/password");
+    await userEvent.type(await screen.findByLabelText("Current password"), "old-password-1234");
+    await userEvent.type(screen.getByLabelText("New password"), "new-password-5678");
+    await userEvent.type(screen.getByLabelText("Confirm new password"), "new-password-5678");
+    await userEvent.click(screen.getByRole("button", { name: "Change password" }));
+    expect(await screen.findByRole("heading", { name: "Sign in" })).toBeInTheDocument();
+  });
+
+  it("has no accessibility violations on the signed-in shell", async () => {
+    server.use(http.get("/api/v1/auth/session", () => HttpResponse.json(SESSION)));
+    const { container } = renderApp("/alerts");
+    await screen.findByRole("heading", { name: "Alerts" });
+    expect(await axe(container)).toHaveNoViolations();
+  });
+
+  it("signs out through the user menu and clears the session", async () => {
+    let signedIn = true;
+    server.use(
+      http.get("/api/v1/auth/session", () =>
+        signedIn
+          ? HttpResponse.json(SESSION)
+          : HttpResponse.json({ error: "unauthenticated" }, { status: 401 }),
+      ),
+      http.post("/api/v1/auth/logout", ({ request }) => {
+        expect(request.headers.get("x-csrf-token")).toBe("csrf-1");
+        signedIn = false;
+        return new HttpResponse(null, { status: 204 });
+      }),
+    );
+    renderApp("/alerts");
+    await userEvent.click(await screen.findByText(SESSION.user.email, { selector: "summary" }));
+    await userEvent.click(screen.getByRole("button", { name: "Sign out" }));
+    await waitFor(() => {
+      expect(screen.getByRole("heading", { name: "Sign in" })).toBeInTheDocument();
+    });
+  });
+});

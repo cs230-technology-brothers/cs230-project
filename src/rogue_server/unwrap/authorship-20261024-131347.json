@@ -1,0 +1,19 @@
+{
+  "tag": "authorship-20261024-131347",
+  "rules": [
+    {
+      "id": "claude-code-eval-v1",
+      "harness": "claude-code",
+      "pattern": "(?:source [A-Za-z0-9_@%+=:,./-]{1,512} && )?eval (.*) \\\\?< /dev/null && pwd -P >\\| /tmp/claude-[0-9a-f]{1,64}-cwd",
+      "decode": "sh_single_quoted",
+      "note": "Claude Code's Bash tool: optional shell-snapshot source, eval of the quoted command with stdin from /dev/null, then the cwd written to a temp file (architecture.md section 5). Not in the training data (it records tool inputs); check against captured shell_c text."
+    },
+    {
+      "id": "gemini-cli-pgrep-v1",
+      "harness": "gemini-cli",
+      "pattern": "\\{ (.*?);? \\}; __code=\\$\\?; pgrep -g 0 >/tmp/shell_pgrep_[0-9a-f]{1,64}\\.tmp 2>&1; exit \\$__code;",
+      "decode": "verbatim",
+      "note": "Gemini CLI's shell tool: the command in a brace group, then its exit code and the process group written to a temp file. From the harness source; not yet seen in captured shell_c text."
+    }
+  ]
+}
