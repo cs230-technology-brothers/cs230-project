@@ -1,0 +1,129 @@
+"""The ASGI app of the `api` service. Phase 1 serves only the unauthenticated ops routes (architecture.md section 5)."""
+
+import logging
+import time
+import uuid
+from collections.abc import AsyncGenerator
+from contextlib import asynccontextmanager
+
+from fastapi import FastAPI, Request
+from fastapi.responses import JSONResponse
+from sqlalchemy import Engine, text
+from starlette.types import ASGIApp, Message, Receive, Scope, Send
+
+from rogue_server.db import make_engine
+from rogue_server.migrate.schema import head_revision
+from rogue_server.settings import Settings
+
+log = logging.getLogger("rogue.api")
+
+# Every API response is data that must not be cached or framed or sniffed. HSTS is the proxy's job.
+SECURITY_HEADERS: list[tuple[bytes, bytes]] = [
+    (b"cache-control", b"no-store"),
+    (b"content-security-policy", b"default-src 'none'; frame-ancestors 'none'"),
+    (b"cross-origin-opener-policy", b"same-origin"),
+    (b"cross-origin-resource-policy", b"same-origin"),
+    (b"permissions-policy", b"camera=(), microphone=(), geolocation=(), usb=(), payment=()"),
+    (b"referrer-policy", b"no-referrer"),
+    (b"x-content-type-options", b"nosniff"),
+]
+OWNED_HEADERS = {name for name, _ in SECURITY_HEADERS} | {b"x-request-id"}
+
+
+class RequestMiddleware:
+    """Request id, security headers and one credential-free access log line (route template, never the raw URL)."""
+
+    def __init__(self, app: ASGIApp) -> None:
+        self.app = app
+
+    async def __call__(self, scope: Scope, receive: Receive, send: Send) -> None:
+        if scope["type"] != "http":
+            await self.app(scope, receive, send)
+            return
+        request_id = uuid.uuid4().hex  # never taken from the client
+        started = time.perf_counter()
+        status = 500
+        responding = False
+
+        async def send_wrapper(message: Message) -> None:
+            nonlocal status, responding
+            if message["type"] == "http.response.start":
+                responding = True
+                status = message["status"]
+                headers = [(k, v) for k, v in message.get("headers", []) if k.lower() not in OWNED_HEADERS]
+                headers += SECURITY_HEADERS
+                headers.append((b"x-request-id", request_id.encode()))
+                message["headers"] = headers
+            await send(message)
+
+        try:
+            await self.app(scope, receive, send_wrapper)
+        except Exception as exc:
+            # Starlette's own 500 handler sits outside this middleware, so answer here to keep the headers.
+            log.error("unhandled error (%s)", type(exc).__name__, extra={"request_id": request_id})
+            if responding:
+                raise
+            await JSONResponse({"detail": "internal error"}, status_code=500)(scope, receive, send_wrapper)
+        finally:
+            route = scope.get("route")
+            log.info(
+                "request",
+                extra={
+                    "request_id": request_id,
+                    "route": getattr(route, "path", "unmatched"),
+                    "status": status,
+                    "duration_ms": round((time.perf_counter() - started) * 1000, 1),
+                },
+            )
+
+
+def check_ready(engine: Engine) -> str | None:
+    """None when ready, else the failing part. No detail leaves the process."""
+    try:
+        with engine.connect() as conn:
+            version = conn.execute(text("SELECT version_num FROM alembic_version")).scalar()
+    except Exception as exc:
+        log.warning("readiness: database unavailable (%s)", type(exc).__name__)
+        return "database"
+    return None if version == head_revision() else "schema"
+
+
+def create_app(settings: Settings, engine: Engine | None = None) -> FastAPI:
+    @asynccontextmanager
+    async def lifespan(app: FastAPI) -> AsyncGenerator[None]:
+        owned = engine is None
+        app.state.engine = engine if engine is not None else make_engine(_database_url(settings), "rogue-api")
+        try:
+            yield
+        finally:
+            if owned:
+                app.state.engine.dispose()
+
+    docs = settings.development
+    app = FastAPI(
+        title="ROGUE",
+        lifespan=lifespan,
+        docs_url="/api/v1/docs" if docs else None,
+        redoc_url=None,
+        openapi_url="/api/v1/openapi.json" if docs else None,
+    )
+    app.add_middleware(RequestMiddleware)
+
+    @app.get("/healthz", include_in_schema=False)
+    def healthz() -> dict[str, str]:
+        return {"status": "ok"}
+
+    @app.get("/readyz", include_in_schema=False)
+    def readyz(request: Request) -> JSONResponse:
+        failing = check_ready(request.app.state.engine)
+        if failing is None:
+            return JSONResponse({"status": "ok"})
+        log.warning("not ready: %s", failing)
+        return JSONResponse({"status": "not ready"}, status_code=503)
+
+    return app
+
+
+def _database_url(settings: Settings) -> str:
+    assert settings.database_url is not None
+    return settings.database_url.get_secret_value()

@@ -151,6 +151,8 @@ activemq-data/
 
 # Environments
 .env
+.env.*
+!.env.example
 .envrc
 .venv
 env/
@@ -226,3 +228,6 @@ data/local/
 
 # Training run outputs and checkpoints
 runs/
+
+# Caddy root certificate exported by `just lab-ca`
+deploy/ca/

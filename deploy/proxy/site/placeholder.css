@@ -1,0 +1,25 @@
+:root {
+  color-scheme: dark light;
+  font-family: system-ui, sans-serif;
+}
+:root[data-theme="light"] {
+  --bg: #fff;
+  --text: #1a1a1a;
+}
+:root[data-theme="dark"] {
+  --bg: #111;
+  --text: #e6e6e6;
+}
+body {
+  margin: 0;
+  background: var(--bg);
+  color: var(--text);
+}
+main {
+  max-width: 40rem;
+  margin: 4rem auto;
+  padding: 0 1rem;
+}
+a {
+  color: inherit;
+}

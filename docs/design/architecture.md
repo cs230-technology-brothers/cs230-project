@@ -288,7 +288,7 @@ Under `/api/v1`, JSON, cursor pagination. FastAPI generates OpenAPI; `just api-s
 | Read | `GET /hosts`, `/hosts/{id}`; `GET /sessions`, `/sessions/{id}`, `/sessions/{id}/events?after_seq=&kind=`; `GET /alerts`, `/alerts/{id}`; `GET /model`, `/model/releases` | analyst |
 | Triage | `PATCH /alerts/{id}` (status), `POST /alerts/{id}/verdict`, `POST /alerts/{id}/notes` | analyst + CSRF |
 | Admin | `POST /hosts` (returns an enrollment token once), `PATCH /hosts/{id}`, `POST /hosts/{id}/enrollment-tokens`, `POST /hosts/{id}/revoke`; `/users`; `/exports`; `GET /audit`; `GET /system/status` | admin + CSRF |
-| Ops | `GET /healthz`, `GET /readyz` (no data) | none; metrics are on internal ports only |
+| Ops | `GET /healthz`, `GET /readyz` (no data) | none; served at the root (outside `/api/v1`) so the proxy and the container healthchecks reach them; no metrics endpoint in phase 1 |
 
 `GET /sessions/{id}/events` returns text, capture kind, score, per-score verdict, and the trace point. `GET /model` returns the active release, its thresholds, calibration and unwrap-table version, queue depth and worker heartbeat.
 
@@ -327,7 +327,7 @@ One role per process. A single shared role would let the table owner drop the au
 - **Bootstrap (`migrate`).** `migrate` runs first and connects with `ROGUE_DB_ADMIN_URL`, which no other service receives: the Postgres superuser in compose, the RDS or Cloud SQL admin user in the cloud. Step 1 creates or updates `rogue_owner`, `rogue_api` and `rogue_worker` idempotently (`CREATE ROLE`, or `ALTER ROLE … PASSWORD` if it exists) with the passwords from `ROGUE_DB_OWNER_PASSWORD`, `ROGUE_DB_API_PASSWORD` and `ROGUE_DB_WORKER_PASSWORD`, so a rotated password applies on the next run, and lets the owner create objects in the database. Step 2 reconnects as `rogue_owner` (`DATABASE_URL`) and runs the Alembic migrations under the advisory lock. Step 3 applies the grants above. The same path runs in compose and in the cloud; no `docker-entrypoint-initdb.d` script is involved.
 
 - This enforces in the database that context never reaches the model (ADR 0006).
-- Retention and the audit purge run as `SECURITY DEFINER` functions owned by `rogue_owner` (`purge_expired_events`, `purge_audit`, `purge_auth_housekeeping`), with a pinned `search_path` and `EXECUTE` granted to `rogue_worker` only. The `audit_log` trigger rejects `UPDATE`, `DELETE` and `TRUNCATE` except while `purge_audit` has set a transaction-local flag. The runtime roles lack those privileges anyway, so dropping the trigger needs the owner's credentials, which only `migrate` has.
+- Retention and the audit purge run as `SECURITY DEFINER` functions owned by `rogue_owner` (`purge_expired_events`, `purge_audit`, `purge_auth_housekeeping`), with a pinned `search_path` and `EXECUTE` granted to `rogue_worker` only. The `audit_log` trigger rejects `UPDATE`, `DELETE` and `TRUNCATE` except while `purge_audit` has set a transaction-local flag. The runtime roles lack those privileges anyway, so dropping the trigger needs the owner's credentials, which only `migrate` has. The purge functions enforce a retention floor in SQL (7 days for events, 90 for the audit log; `ROGUE_RETENTION_DAYS` and `ROGUE_AUDIT_RETENTION_DAYS` may not go below it), so a compromised worker cannot wipe recent data by passing a small value. The audit trigger also requires the caller to be the table owner.
 - A DB test connects as each role and asserts the grant matrix (the worker gets `permission denied` on `event_context` and `ingest_batches`; `rogue_api` cannot `DELETE` from `audit_log`, run DDL or write a `scores` row other than `unscored`).
 
 ### Job queue
@@ -410,18 +410,18 @@ Compose project in `deploy/compose.yaml` with `deploy/.env.example`; Terraform l
 | `db` | `postgres:17` | none | volume `pgdata` | default |
 | `migrate` | `rogue-server` | none | none | default |
 | `models` | `rogue-server` | none | `${ROGUE_MODELS_SOURCE}:/app/runs` | default |
-| `api` | `rogue-server` | `8000`, `9100` internal | none (read-only fs, tmpfs `/tmp`) | default |
-| `worker` | `rogue-server` | `9101` internal | `${ROGUE_MODELS_SOURCE}:/app/runs:ro`, `${ROGUE_EXPORT_SOURCE}:/exports` | default |
-| `proxy` | `rogue-web` (Caddy plus the SPA build; phase 1 ships a placeholder page) | `${ROGUE_BIND_ADDR:-127.0.0.1}:${ROGUE_HTTPS_PORT:-8443}→443`, `…HTTP_PORT→80` | `caddy-data`, `caddy-config` | default |
+| `api` | `rogue-server` | `8000` internal (`9100` metrics: phase 3) | none (read-only fs, tmpfs `/tmp`) | default |
+| `worker` | `rogue-server` | `9101` internal | `${ROGUE_MODELS_SOURCE}:/app/runs:ro`; the `${ROGUE_EXPORT_SOURCE}:/exports` mount arrives with the export job (phase 3) | default |
+| `proxy` | `rogue-web` (Caddy plus the SPA build; phase 1 ships a placeholder page) | `${ROGUE_BIND_ADDR:-127.0.0.1}:${ROGUE_HTTPS_PORT:-8443}→8443`, `…HTTP_PORT→8080` (Caddy runs as uid 65532 on unprivileged ports, no capabilities, and owns the two volumes) | `caddy-data`, `caddy-config` | default |
 | `replay` | `rogue-server` | none | `../data:/data:ro`, CA root, `replay-state` (its host token) | `dev` |
 | `worker-gpu` | `rogue-server:*-cu130` | `9101` internal | as `worker` | `gpu` |
-| `db-test` | `postgres:17` | `127.0.0.1:55432` | tmpfs | `test` |
+| `db-test` | `postgres:17` | `127.0.0.1:55432` | tmpfs; its own dev-only credentials (`ROGUE_TEST_DB_PASSWORD`), never the stack's | `test` |
 
 - **Networks.** `front` (proxy and replay; the proxy has the alias `${ROGUE_HOSTNAME}` so the certificate matches; the only published ports are the proxy's), `edge` (`internal: true`: proxy and api), `backend` (`internal: true`: api, worker, db, migrate; the worker has no egress), `egress` (`models` only, to reach GitHub). The replay client sits on `front` only, so it goes through the proxy and its limits and cannot reach `api:8000` directly.
 - **Start order.** `db` healthy → `migrate` completed (it bootstraps the DB roles, then migrates, section 5) → `api` healthy; `models` completed (no DB needed) → `worker` healthy; `proxy` after `api`; `replay` after `proxy`. A failing `models` stops only the worker; the UI shows "no scoring worker".
 - **Healthchecks.** `db` `pg_isready`; `api` `GET /readyz` (Python one-liner, no curl in the image); `worker` `GET :9101/healthz` (loop beat under 60 s and model loaded); `proxy` Caddy admin endpoint.
 - **Profiles.** Default: the stack above. `dev`: adds the replay client, which enrolls the `replay` host once from `ROGUE_DEV_ENROLL_TOKEN` and posts recorded sessions through the real ingest API; development mode only. `gpu`: `just stack-gpu` starts `worker-gpu` and scales `worker` to 0. `test`: throwaway Postgres.
-- **Recipes.** `stack-env` (copy `.env.example`, write `ROGUE_ENV=production` and random secrets, including the three DB passwords), `stack-env-dev` (the same with `ROGUE_ENV=development`, a loopback public URL and a random dev enroll token), `stack-up` (repeats the app's development-mode refusals: a bind-mounted `ROGUE_MODELS_SOURCE` and a non-loopback `ROGUE_BIND_ADDR`), `stack-down`, `stack-logs`, `stack-demo` (`dev` profile), `stack-gpu`, `stack-e2e`, `lab-ca`, `lab-ca-backup`, `server-test`, `server-migrate`, `server-calibrate`, `export-sweep`, `api-schema`.
+- **Recipes.** `stack-env` (copy `.env.example`, write `ROGUE_ENV=production` and random secrets, including the three DB passwords), `stack-env-dev` (the same with `ROGUE_ENV=development`, a loopback public URL and a random dev enroll token), `stack-up` (repeats the app's development-mode refusals: a bind-mounted `ROGUE_MODELS_SOURCE` and a non-loopback `ROGUE_BIND_ADDR`), `stack-down`, `stack-logs`, `stack-demo` (`dev` profile), `stack-gpu`, `stack-e2e`, `lab-ca`, `lab-ca-backup`, `server-test`, `stack-migrate`, `server-calibrate`, `export-sweep`, `api-schema`.
 - **TLS for lab VMs.** `ROGUE_HOSTNAME` must be a name or address that the lab VMs reach and that the certificate covers (for example `rogue.lab` or the libvirt host address), and `ROGUE_BIND_ADDR` must be the lab NIC address. The lab stack runs with `ROGUE_ENV=production`; there is no separate lab mode.
 - **Caddy CA backup.** With `ROGUE_TLS=internal` the root CA lives in the `caddy-data` volume. Recreating that volume changes the root and breaks every sensor's `ca.pem`. `just lab-ca-backup` copies `pki/authorities/local` (root cert and key) to an encrypted file kept off the stack host; restoring it keeps the sensors working. Alternatively supply an own CA through `ROGUE_TLS=<cert> <key>`.
 
@@ -432,11 +432,11 @@ No service uses `env_file:`; each lists its variables under `environment:`, so a
 | Service | Receives (secrets in bold) |
 |---|---|
 | `db` | `POSTGRES_USER`, `POSTGRES_DB`, **`POSTGRES_PASSWORD`** |
-| `migrate` | `ROGUE_ENV`, `ROGUE_PUBLIC_URL`, `ROGUE_BIND_ADDR`, **`ROGUE_DB_ADMIN_URL`**, **`DATABASE_URL`** = owner role, **`ROGUE_DB_OWNER_PASSWORD`**, **`ROGUE_DB_API_PASSWORD`**, **`ROGUE_DB_WORKER_PASSWORD`**, `ROGUE_BOOTSTRAP_ADMIN_EMAIL`, **`ROGUE_BOOTSTRAP_ADMIN_PASSWORD`**, **`ROGUE_DEV_ENROLL_TOKEN`** (dev only), `ROGUE_MODEL_RELEASE` |
+| `migrate` | `ROGUE_ENV`, `ROGUE_PUBLIC_URL`, `ROGUE_BIND_ADDR`, `ROGUE_LOG_LEVEL`, **`ROGUE_DB_ADMIN_URL`**, **`DATABASE_URL`** = owner role, **`ROGUE_DB_OWNER_PASSWORD`**, **`ROGUE_DB_API_PASSWORD`**, **`ROGUE_DB_WORKER_PASSWORD`**, `ROGUE_BOOTSTRAP_ADMIN_EMAIL`, **`ROGUE_BOOTSTRAP_ADMIN_PASSWORD`**, **`ROGUE_DEV_ENROLL_TOKEN`** (dev only), `ROGUE_MODEL_RELEASE` |
 | `models` | `ROGUE_MODEL_RELEASE`, **`GH_TOKEN`**, `HF_*`, `DO_NOT_TRACK` |
 | `api` | `ROGUE_ENV`, `ROGUE_PUBLIC_URL`, `ROGUE_BIND_ADDR`, `FORWARDED_ALLOW_IPS`, `ROGUE_LOG_LEVEL`, **`DATABASE_URL`** = api role, **`ROGUE_SECRET_KEY`**, **`ROGUE_NAME_HMAC_KEY`**, `ROGUE_MODEL_RELEASE`, session, token and ingest-limit settings |
 | `worker` | `ROGUE_ENV`, `ROGUE_PUBLIC_URL`, `ROGUE_BIND_ADDR`, `ROGUE_LOG_LEVEL`, **`DATABASE_URL`** = worker role, `ROGUE_MODEL_RELEASE`, `ROGUE_MODELS_SOURCE` (checked), `ROGUE_DEVICE`, `ROGUE_SCORER`, scoring, retention and export settings, `OMP_NUM_THREADS`, `HF_*`, `DO_NOT_TRACK` |
-| `proxy` | `ROGUE_HOSTNAME`, `ROGUE_TLS`, `ROGUE_HSTS_MAX_AGE`, `ROGUE_INGEST_MAX_BODY_KB` |
+| `proxy` | `ROGUE_HOSTNAME`, `ROGUE_PUBLIC_URL` (the HTTP redirect target), `ROGUE_TLS`, `ROGUE_HSTS_MAX_AGE`, `ROGUE_INGEST_MAX_BODY_KB` |
 | `replay` | `ROGUE_REPLAY_URL`, `ROGUE_REPLAY_CA_FILE`, **`ROGUE_DEV_ENROLL_TOKEN`** |
 
 Each `DATABASE_URL` is built in compose from its role's password: `postgresql+psycopg://rogue_api:${ROGUE_DB_API_PASSWORD}@db:5432/${POSTGRES_DB}`, and likewise for `rogue_worker` and `rogue_owner`. `stack-env` generates URL-safe passwords, so no quoting is needed. `api` and `worker` never read `POSTGRES_PASSWORD` or the `ROGUE_DB_*_PASSWORD` variables, which is why their production check parses the password out of the URL. Only `migrate` reads the three role passwords and `ROGUE_DB_ADMIN_URL`, which compose derives from `POSTGRES_USER` and `POSTGRES_PASSWORD` (cloud: the secret manager injects the admin URL). In the cloud the secret manager injects each full URL.
@@ -456,7 +456,7 @@ It does not relax TLS, host-token and analyst authentication, CSRF, request limi
 
 ### Caddy and Postgres settings
 
-- **Caddy.** `/api/*` to `api:8000`, everything else from the SPA build; `request_body max_size` = the compressed limit; headers and CSP from section 9; the access log to stdout with `log_credentials` left off, and a test checks that a canary token never appears in proxy logs. The healthcheck uses the admin endpoint.
+- **Caddy.** `/api/*` to `api:8000`, everything else from the SPA build; `request_body max_size` = the compressed limit; headers and CSP from section 9; the access log to stdout with `log_credentials` left off, and a test checks that a canary token never appears in proxy logs (phase 2, with the first authenticated routes). The healthcheck uses the admin endpoint.
 - **Postgres.** `log_statement=none`, `log_parameter_max_length=0`, `log_parameter_max_length_on_error=0`, so no command text reaches the database log; `log_min_duration_statement=-1`.
 - **Phase 1 build.** The `rogue-server` image is built without the `ml` dependency group (no torch) and runs `ROGUE_SCORER=fake`, in development mode. Open questions 6 and 7 (the torch index, the `ensure_run` root) therefore block phase 3, not phase 1.
 
@@ -473,7 +473,8 @@ Secret values in `.env.example` are `CHANGE_ME`, which the production check refu
 | `ROGUE_HTTPS_PORT`, `ROGUE_HTTP_PORT` (c) | `8443`, `8080` | no | no | published ports |
 | `ROGUE_TLS` (c) | `internal` | no | no | `internal`, an ACME email, or `<cert> <key>` paths |
 | `ROGUE_HSTS_MAX_AGE` (c) | `0` dev, `31536000` | no | no | HSTS at the proxy |
-| `FORWARDED_ALLOW_IPS` | `172.16.0.0/12` | no | no | proxies whose `X-Forwarded-*` are trusted; set in the cloud |
+| `ROGUE_EDGE_SUBNET` (c) | `172.29.77.0/24` | no | no | fixed subnet of the `edge` network |
+| `FORWARDED_ALLOW_IPS` | the `edge` subnet | no | no | proxies whose `X-Forwarded-*` are trusted; set in the cloud |
 | `ROGUE_LOG_LEVEL` | `info` | no | no | `debug` refused in production |
 | `POSTGRES_USER`, `POSTGRES_DB` (c) | `rogue`, `rogue` | yes | no | database init |
 | `POSTGRES_PASSWORD` (c) | `CHANGE_ME` | yes | yes | superuser password; read by `db` and by compose, which builds `ROGUE_DB_ADMIN_URL` from it for `migrate` only; never by `api` or `worker` |
@@ -494,7 +495,7 @@ Secret values in `.env.example` are `CHANGE_ME`, which the production check refu
 | `ROGUE_SCORER` | `real` | no | no | `fake` (hash-based) for tests; refused in production |
 | `ROGUE_RETENTION_DAYS`, `ROGUE_AUDIT_RETENTION_DAYS` | `30`, `365` | no | no | event sweep; audit sweep |
 | `ROGUE_EXPORT_DIR` | `/exports` | no | no | export target; later a bucket URL |
-| `ROGUE_EXPORT_SOURCE` (c) | `../data/local` | no | no | bind mount for exports |
+| `ROGUE_EXPORT_SOURCE` (c) | `../data/local` | no | no | bind mount for exports; added to `.env.example` with the export job (phase 3) |
 | `ROGUE_INGEST_MAX_BODY_KB`, `ROGUE_INGEST_MAX_INFLATED_KB`, `ROGUE_INGEST_MAX_EVENTS` | `1024`, `4096`, `1000` | no | no | ingest limits (compressed body, decompressed body, events per batch) |
 | `DO_NOT_TRACK`, `HF_HUB_DISABLE_TELEMETRY` | `1`, `1` | no | no | no library telemetry |
 | `HF_HUB_OFFLINE`, `TRANSFORMERS_OFFLINE` | `1`, `1` | no | no | load from the local run dir only |
@@ -581,7 +582,7 @@ frame-ancestors 'none'; object-src 'none'
 
 The hash is of the inline theme script from DESIGN.md. React sets styles through the DOM API, which `style-src 'self'` allows; the Playwright test asserts zero CSP violations.
 
-Other headers: `Strict-Transport-Security` (`ROGUE_HSTS_MAX_AGE`), `X-Content-Type-Options: nosniff`, `Referrer-Policy: no-referrer`, empty `Permissions-Policy`, `Cross-Origin-Opener-Policy: same-origin`, `Cross-Origin-Resource-Policy: same-origin`, `Cache-Control: no-store` on `/api`, immutable on hashed assets, `no-cache` on `index.html`. No CORS: same origin only. In the cloud these become a response-headers policy on the CDN or LB.
+Other headers: `Strict-Transport-Security` (`ROGUE_HSTS_MAX_AGE`), `X-Content-Type-Options: nosniff`, `Referrer-Policy: no-referrer`, `Permissions-Policy: camera=(), microphone=(), geolocation=(), usb=(), payment=()`, `Cross-Origin-Opener-Policy: same-origin`, `Cross-Origin-Resource-Policy: same-origin`, `Cache-Control: no-store` on `/api`, immutable on hashed assets, `no-cache` on `index.html`. No CORS: same origin only. In the cloud these become a response-headers policy on the CDN or LB.
 
 ### Logging rules
 
@@ -614,7 +615,7 @@ The data is the activity of lab users and agents: commands may reveal names, pat
 ## 11. Observability
 
 - **Logs.** JSON to stdout: `ts, level, logger, msg, request_id, route, status, duration_ms, host_id, user_id, job_id`. Content rules in section 9. The sensor logs to the journal with counts and ids only.
-- **Health.** `/healthz` (process up), `/readyz` (DB reachable and schema at head; false on a non-active release worker). Workers write heartbeat rows; `GET /model` shows queue depth and oldest unscored age.
+- **Health.** `/healthz` (process up), `/readyz` (DB reachable and schema at head; false on a non-active release worker). `/readyz` answers only `ok` or `not ready`; the reason goes to the log. Workers write heartbeat rows; `GET /model` shows queue depth and oldest unscored age.
 - **Host health** on the Hosts view, derived from `hosts` and the latest `capture_stats`:
 
 | Condition | Rule |
@@ -626,7 +627,7 @@ The data is the activity of lab users and agents: commands may reveal names, pat
 | Late redaction | the server re-scrub changed any event, or timed out |
 | Clock skew | `abs(received_at − sent_at)` above 120 s |
 
-- **Metrics** (Prometheus on `:9100` api and `:9101` worker, internal only): `rogue_ingest_batches_total{result}`, `rogue_ingest_events_total{kind}`, `rogue_late_redactions_total`, `rogue_unresolved_causes_total`, `rogue_hosts_silent`, `rogue_jobs_queued`, `rogue_oldest_unscored_seconds`, `rogue_score_batch_seconds`, `rogue_alerts_opened_total{severity}`, `rogue_http_request_seconds{route,status}`, `rogue_auth_failures_total{kind}`. An optional `obs` profile (Prometheus) is later. The sensor opens no listening port; its counters travel in `capture_stats`.
+- **Metrics** (none in phase 1; Prometheus on `:9100` api and `:9101` worker, internal only, from phase 3): `rogue_ingest_batches_total{result}`, `rogue_ingest_events_total{kind}`, `rogue_late_redactions_total`, `rogue_unresolved_causes_total`, `rogue_hosts_silent`, `rogue_jobs_queued`, `rogue_oldest_unscored_seconds`, `rogue_score_batch_seconds`, `rogue_alerts_opened_total{severity}`, `rogue_http_request_seconds{route,status}`, `rogue_auth_failures_total{kind}`. An optional `obs` profile (Prometheus) is later. The sensor opens no listening port; its counters travel in `capture_stats`.
 - **Per-session capture gaps** are not shipped in v1 (`capture_stats` is per batch); the UI states gaps at host level.
 
 ## 12. Testing and evaluation
@@ -661,7 +662,7 @@ Lab humans differ from the training humans (cyber-exercise sessions), so the 1% 
 
 ## 13. Build phases
 
-1. **Compose skeleton.** `api`, `worker`, `db`, `proxy` (the `rogue-web` image with a placeholder page) stubs, `.env.example` with the production check and development mode, the `migrate` role bootstrap and the three DB roles, per-service environment, Alembic migrations, `just stack-*` recipes. The image has no `ml` group and uses the fake scorer. The first migration creates the users, auth, audit, hosts, tokens and jobs tables and `migrate` applies the grants; the rest follow in phase 2.
+1. **Compose skeleton.** `api`, `worker`, `db`, `proxy` (the `rogue-web` image with a placeholder page) stubs, `.env.example` with the production check and development mode, the `migrate` role bootstrap and the three DB roles, per-service environment, Alembic migrations, `just stack-*` recipes. The image has no `ml` group and uses the fake scorer. The first migration creates the users, auth, audit, hosts, tokens and jobs tables and `migrate` applies the grants; the rest follow in phase 2. Phase 1 puts every table of section 5 into the single migration `0001` (nothing is deployed yet, so it is edited in place until the first release); `migrate` also gets `ROGUE_LOG_LEVEL`.
 2. **Ingest and replay client.** Contract, enrollment, tokens, re-scrub, idempotency; `rogue_sensor.replay` against recorded sessions.
 3. **Scoring worker and alerts.** Queue, scoring with the pinned release, the unwrap rule table, aggregation, calibration recipe, alert lifecycle.
 4. **UI screens.** Alerts, session detail with the trace, Hosts, Model; generated API client; CSP and accessibility tests.

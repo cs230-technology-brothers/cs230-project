@@ -1,0 +1,84 @@
+"""Step 3: the grant matrix of architecture.md section 5, applied as `rogue_owner` after every upgrade.
+
+Default deny: all privileges of the runtime roles are revoked first, so a new table is closed to them until it is
+listed here (and apply() refuses to run while a table is unlisted).
+"""
+
+from sqlalchemy import Connection, text
+
+from rogue_server.migrate.roles import API, WORKER
+
+# rogue_api: DML on what ingest, auth and triage write. `scores` takes only `unscored` rows (a trigger), and
+# `audit_log` only INSERT and SELECT. Deletes go through the purge functions.
+API_TABLES: dict[str, str] = {
+    "hosts": "SELECT, INSERT, UPDATE",
+    "enrollment_tokens": "SELECT, INSERT, UPDATE",
+    "host_tokens": "SELECT, INSERT, UPDATE",
+    "ingest_batches": "SELECT, INSERT, UPDATE",
+    "sessions": "SELECT, INSERT, UPDATE",
+    "session_context": "SELECT, INSERT, UPDATE",
+    "events": "SELECT, INSERT",
+    "event_context": "SELECT, INSERT",
+    "scores": "SELECT, INSERT",
+    "window_scores": "SELECT",
+    "session_scores": "SELECT",
+    "model_releases": "SELECT",
+    "calibrations": "SELECT",
+    "active_release": "SELECT",
+    "alerts": "SELECT, INSERT, UPDATE",
+    "alert_events": "SELECT, INSERT",
+    "users": "SELECT, INSERT, UPDATE",
+    "auth_sessions": "SELECT, INSERT, UPDATE",
+    "rate_limits": "SELECT, INSERT, UPDATE",
+    "audit_log": "SELECT, INSERT",
+    "jobs": "SELECT, INSERT, UPDATE",
+    "exports": "SELECT, INSERT, UPDATE",
+    "worker_heartbeats": "SELECT",
+    "alembic_version": "SELECT",
+}
+
+# rogue_worker: no privilege on event_context, session_context, ingest_batches, users, host_tokens,
+# enrollment_tokens, auth_sessions and rate_limits, so capture context never reaches the model.
+WORKER_TABLES: dict[str, str] = {
+    "sessions": "SELECT",
+    "hosts": "SELECT",
+    "jobs": "SELECT, INSERT, UPDATE, DELETE",
+    "scores": "SELECT, INSERT, UPDATE, DELETE",
+    "window_scores": "SELECT, INSERT, UPDATE, DELETE",
+    "session_scores": "SELECT, INSERT, UPDATE, DELETE",
+    "alerts": "SELECT, INSERT, UPDATE",
+    "alert_events": "SELECT, INSERT",
+    "exports": "SELECT, INSERT, UPDATE, DELETE",
+    "worker_heartbeats": "SELECT, INSERT, UPDATE, DELETE",
+    "model_releases": "SELECT, INSERT",
+    "calibrations": "SELECT, INSERT",
+    "active_release": "SELECT, INSERT, UPDATE",
+    "audit_log": "INSERT",
+    "alembic_version": "SELECT",
+}
+WORKER_EVENT_COLUMNS = ("id", "session_pk", "seq", "ts", "kind", "text", "status", "nested_in")
+PURGE_FUNCTIONS = ("purge_expired_events(integer)", "purge_audit(integer)", "purge_auth_housekeeping()")
+# Tables nobody but the owner may read at all (none yet); listed so apply() knows they are deliberate.
+NO_RUNTIME_ACCESS: set[str] = set()
+
+
+def close_new_functions(conn: Connection) -> None:
+    """Functions the owner creates from now on start without EXECUTE for PUBLIC."""
+    conn.execute(text("ALTER DEFAULT PRIVILEGES REVOKE EXECUTE ON FUNCTIONS FROM PUBLIC"))
+
+
+def apply(conn: Connection) -> None:
+    existing = set(conn.execute(text("SELECT tablename FROM pg_tables WHERE schemaname = 'public'")).scalars())
+    unlisted = existing - API_TABLES.keys() - NO_RUNTIME_ACCESS
+    if unlisted:
+        raise RuntimeError(f"tables without a grant decision: {', '.join(sorted(unlisted))}")
+    conn.execute(text(f"REVOKE ALL ON ALL TABLES IN SCHEMA public FROM {API}, {WORKER}"))
+    conn.execute(text("REVOKE ALL ON ALL FUNCTIONS IN SCHEMA public FROM PUBLIC"))
+    for table, privileges in API_TABLES.items():
+        conn.execute(text(f"GRANT {privileges} ON {table} TO {API}"))
+    for table, privileges in WORKER_TABLES.items():
+        conn.execute(text(f"GRANT {privileges} ON {table} TO {WORKER}"))
+    columns = ", ".join(WORKER_EVENT_COLUMNS)
+    conn.execute(text(f"GRANT SELECT ({columns}) ON events TO {WORKER}"))
+    for function in PURGE_FUNCTIONS:
+        conn.execute(text(f"GRANT EXECUTE ON FUNCTION {function} TO {WORKER}"))

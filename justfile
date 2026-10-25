@@ -40,3 +40,44 @@ models-pack run:
 # Create the GitHub release of a packed run (pin its sha256 in src/rogue_authorship/release.py and push first)
 models-publish tag:
     uv run python -m rogue_authorship publish {{tag}}
+
+# Write deploy/.env with random secrets (production mode; refuses to overwrite without --force)
+stack-env *args:
+    uv run python deploy/stack_env.py {{args}}
+
+# The same for local development: loopback origin, fake scorer, random dev enroll token
+stack-env-dev *args:
+    uv run python deploy/stack_env.py --dev {{args}}
+
+# Build and start the lab stack (published on ROGUE_BIND_ADDR, 127.0.0.1 by default) and wait until it is healthy
+stack-up *args:
+    uv run python deploy/stack_check.py
+    docker compose -f deploy/compose.yaml up -d --build --wait {{args}}
+
+# Stop the stack; keeps the volumes (add -v to delete the database and the Caddy CA)
+stack-down *args:
+    docker compose -f deploy/compose.yaml --profile test down {{args}}
+
+# Follow the logs of the stack (or of the named services)
+stack-logs *services:
+    docker compose -f deploy/compose.yaml logs -f --tail=100 {{services}}
+
+# Re-run the one-shot migrate service (roles, Alembic, grants, first admin; idempotent)
+stack-migrate:
+    docker compose -f deploy/compose.yaml run --rm migrate
+
+# Export Caddy's local root certificate for the sensor VMs (ca_file) to deploy/ca/root.crt
+lab-ca:
+    mkdir -p deploy/ca
+    docker compose -f deploy/compose.yaml cp proxy:/data/caddy/pki/authorities/local/root.crt deploy/ca/root.crt
+    @echo "wrote deploy/ca/root.crt"
+
+# Run the server tests against the throwaway Postgres of the `test` profile (127.0.0.1:55432); `just test` skips them
+[positional-arguments]
+server-test *args:
+    #!/usr/bin/env bash
+    set -euo pipefail
+    docker compose -f deploy/compose.yaml --profile test up -d --wait db-test
+    # db-test has its own throwaway credentials (compose.yaml); pytest gets only this URL, never deploy/.env.
+    export ROGUE_TEST_DATABASE_URL="postgresql://rogue_test:${ROGUE_TEST_DB_PASSWORD:-dev-only-test-password}@127.0.0.1:55432/rogue_test"
+    uv run pytest tests/server "$@"
