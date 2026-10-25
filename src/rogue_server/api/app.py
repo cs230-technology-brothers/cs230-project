@@ -5,13 +5,18 @@ import time
 import uuid
 from collections.abc import AsyncGenerator
 from contextlib import asynccontextmanager
+from typing import Any
 
-from fastapi import FastAPI, Request
+from fastapi import Depends, FastAPI, Request
+from fastapi.exceptions import RequestValidationError
 from fastapi.responses import JSONResponse
 from sqlalchemy import Engine, text
 from starlette.types import ASGIApp, Message, Receive, Scope, Send
 
-from rogue_server.api import ingest
+from rogue_server.api import auth, hosts, ingest
+from rogue_server.api.auth import guard
+from rogue_server.api.bodylimit import BodyLimit
+from rogue_server.api.deps import handle_validation_error
 from rogue_server.db import make_engine
 from rogue_server.migrate.schema import head_revision
 from rogue_server.scrubpool import ScrubPool
@@ -104,6 +109,8 @@ def create_app(settings: Settings, engine: Engine | None = None, pool: ScrubPool
             if owned:
                 app.state.engine.dispose()
 
+    # The interactive docs (and the unauthenticated schema) exist only in development. Elsewhere an admin can fetch
+    # the schema; the docs UI is not served because the CSP forbids its scripts.
     docs = settings.development
     app = FastAPI(
         title="ROGUE",
@@ -112,9 +119,19 @@ def create_app(settings: Settings, engine: Engine | None = None, pool: ScrubPool
         redoc_url=None,
         openapi_url="/api/v1/openapi.json" if docs else None,
     )
+    app.add_middleware(BodyLimit)  # inside RequestMiddleware, so its 413 still gets the security headers
     app.add_middleware(RequestMiddleware)
     app.add_exception_handler(ingest.IngestError, ingest.handle_ingest_error)
+    app.add_exception_handler(RequestValidationError, handle_validation_error)
     app.include_router(ingest.router)
+    app.include_router(auth.router)
+    app.include_router(hosts.router)
+
+    if not docs:
+
+        @app.get("/api/v1/openapi.json", include_in_schema=False, dependencies=[Depends(guard.admin)])
+        def openapi_schema(request: Request) -> dict[str, Any]:
+            return request.app.openapi()
 
     @app.get("/healthz", include_in_schema=False)
     def healthz() -> dict[str, str]:

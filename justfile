@@ -83,6 +83,11 @@ replay *args:
 stack-replay:
     docker compose -f deploy/compose.yaml --profile dev run --rm --build replay
 
+# Create a sensor host in the running stack and print its one-time enrollment token (stdout) and nothing else
+[positional-arguments]
+host-create name:
+    docker compose -f deploy/compose.yaml exec -T api python -m rogue_server.admin create-host --name "$1"
+
 # Run the server tests against the throwaway Postgres of the `test` profile (127.0.0.1:55432); `just test` skips them
 [positional-arguments]
 server-test *args:

@@ -20,6 +20,7 @@ from rogue_server.migrate import run
 from rogue_server.migrate.roles import API, OWNER
 from rogue_server.scrubpool import ScrubPool
 
+from .auth_util import AuthApp
 from .cluster import Cluster, new_passwords
 from .ingest_util import Ingest
 
@@ -49,10 +50,14 @@ def migrated(cluster: Cluster) -> Cluster:
     return cluster
 
 
-def _ingest(cluster: Cluster, pool: ScrubPool) -> Iterator[Ingest]:
-    settings = cluster.settings(rogue_name_hmac_key=SecretStr("n" * 40), rogue_model_release="test-release")
+def _ingest(cluster: Cluster, pool: ScrubPool, base_url: str = "http://testserver") -> Iterator[Ingest]:
+    settings = cluster.settings(
+        rogue_name_hmac_key=SecretStr("n" * 40),
+        rogue_secret_key=SecretStr("k" * 40),
+        rogue_model_release="test-release",
+    )
     api, owner = cluster.engine(API), cluster.engine(OWNER)
-    with TestClient(create_app(settings, api, pool)) as client:
+    with TestClient(create_app(settings, api, pool), base_url=base_url) as client:
         yield Ingest(client, api, owner, settings)
     api.dispose()
     owner.dispose()
@@ -63,6 +68,18 @@ def ingest(migrated: Cluster) -> Iterator[Ingest]:
     yield from _ingest(migrated, ScrubPool(2))
 
 
+@pytest.fixture(scope="module")
+def auth(migrated: Cluster) -> Iterator[Ingest]:
+    """The app over https, so the Secure session cookie travels in the test client."""
+    yield from _ingest(migrated, ScrubPool(1), "https://testserver")
+
+
+@pytest.fixture
+def authapp(auth: Ingest) -> Iterator[AuthApp]:
+    yield AuthApp(auth)
+    auth.q("DELETE FROM users WHERE email LIKE '%@lab.test'")  # the migrate tests count users
+
+
 @pytest.fixture
 def ingest_tiny_budget(migrated: Cluster) -> Iterator[Ingest]:
     """A pool whose per-event budget no scrub can meet, to exercise the timeout path."""
@@ -71,6 +88,6 @@ def ingest_tiny_budget(migrated: Cluster) -> Iterator[Ingest]:
 
 @pytest.fixture(autouse=True)
 def _fresh_rate_limits(request: pytest.FixtureRequest) -> None:
-    for name in ("ingest", "ingest_tiny_budget"):
+    for name in ("ingest", "ingest_tiny_budget", "auth"):
         if name in request.fixturenames:
             request.getfixturevalue(name).q("DELETE FROM rate_limits")

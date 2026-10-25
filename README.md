@@ -37,3 +37,6 @@ just predict        # paste shell commands, then Ctrl-D
 
 See [docs/](docs/README.md) for the model, training, releases and usage. The ROGUE prototype (sensor, server, web app) is
 designed in [docs/design/architecture.md](docs/design/architecture.md).
+
+On the lab stack, `just host-create NAME` creates a sensor host and prints its enrollment token once (stdout only). The
+first analyst is the bootstrap admin from `deploy/.env`, who must change the password on first login.

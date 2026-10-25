@@ -8,7 +8,7 @@ digest; ids appear only in the audit log.
 import json
 from dataclasses import dataclass
 from datetime import datetime
-from typing import Any
+from typing import Any, Literal
 
 from sqlalchemy import Connection, Engine, text
 
@@ -55,32 +55,35 @@ def audit(
     )
 
 
-def hit_rate_limit(engine: Engine, key: str, limit: int, hits: int = 1) -> None:
-    """Count `hits` in the current hour window (committed on its own) and raise 429 above `limit`."""
+def hit_rate_limit(
+    engine: Engine, key: str, limit: int, hits: int = 1, *, window: Literal["hour", "minute"] = "hour"
+) -> None:
+    """Count `hits` in the current fixed window (committed on its own) and raise 429 above `limit`."""
     with engine.begin() as conn:
         row = conn.execute(
             text(
-                "INSERT INTO rate_limits (key, window_start, hits) VALUES (:key, date_trunc('hour', now()), :hits)"
+                "INSERT INTO rate_limits (key, window_start, hits) VALUES (:key, date_trunc(:unit, now()), :hits)"
                 " ON CONFLICT (key, window_start) DO UPDATE SET hits = rate_limits.hits + :hits"
                 " RETURNING hits,"
-                " CAST(EXTRACT(EPOCH FROM date_trunc('hour', now()) + interval '1 hour' - now()) AS int)"
+                " CAST(EXTRACT(EPOCH FROM date_trunc(:unit, now()) + make_interval(secs => :secs) - now()) AS int)"
             ),
-            {"key": key, "hits": hits},
+            {"key": key, "hits": hits, "unit": window, "secs": 3600 if window == "hour" else 60},
         ).one()
     if row[0] > limit:
         raise retry_later(429, "rate_limited", row[1])
 
 
-def _revoke_host_tokens(conn: Connection, host_id: str) -> None:
-    conn.execute(
+def revoke_host_tokens(conn: Connection, host_id: str) -> int:
+    """Revoke every live token of the host; returns how many were."""
+    return conn.execute(
         text("UPDATE host_tokens SET status = 'revoked' WHERE host_id = :host AND status <> 'revoked'"),
         {"host": host_id},
-    )
+    ).rowcount
 
 
 def _theft(conn: Connection, host_id: str, token_id: str, ip: str | None, reason: str) -> None:
     """A token that was already replaced is back: revoke the whole chain and make the host re-enroll."""
-    _revoke_host_tokens(conn, host_id)
+    revoke_host_tokens(conn, host_id)
     conn.execute(text("UPDATE hosts SET status = 'pending' WHERE id = :host AND status = 'active'"), {"host": host_id})
     audit(
         conn,
@@ -208,7 +211,7 @@ def enroll(
                 text("UPDATE enrollment_tokens SET status = 'used', used_at = now() WHERE id = :id"),
                 {"id": parsed.id},
             )
-            _revoke_host_tokens(conn, host_id)
+            revoke_host_tokens(conn, host_id)
             conn.execute(
                 text(
                     "UPDATE hosts SET status = 'active', sensor_version = :version, last_ip = :ip,"
