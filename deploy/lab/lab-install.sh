@@ -2,8 +2,8 @@
 # The user's install flow, reproduced in a fresh lab host (development machine only; `just lab-install <distro>`).
 # Needs the dev stack (`just stack-up`). Builds the package if missing, recreates rogue-lab-<distro>, fetches the
 # tarball and SHA256SUMS from the server's /downloads/sensor/ (or docker cp when that route is not there), then as root
-# in the lab host: sha256sum -c, tar xzf, install.sh, enroll with a new host's one-time token on stdin (never printed),
-# status. The host name goes to /tmp/lab-install-<distro>.host for `just lab-install-check`.
+# in the lab host: sha256sum -c, tar xzf, install.sh --allow-insecure-http (the server is plain http://proxy:8080 on the
+# compose network), enroll with a new host's one-time token on stdin (never printed), status. The host name goes to /tmp/lab-install-<distro>.host for `just lab-install-check`.
 set -euo pipefail
 distro=${1:-ubuntu}
 lab=rogue-lab-$distro
@@ -34,7 +34,7 @@ else
 fi
 
 # --- The user flow, as root on the lab host.
-in_lab sh -euxc "cd /root/dl && sha256sum -c --ignore-missing SHA256SUMS && tar xzf '$file' && ./rogue-sensor-*/install.sh"
+in_lab sh -euxc "cd /root/dl && sha256sum -c --ignore-missing SHA256SUMS && tar xzf '$file' && ./rogue-sensor-*/install.sh --allow-insecure-http"
 "${compose[@]}" exec -T api python -m rogue_server.admin create-host --name "$host" 2>/dev/null |
     docker exec -i "$lab" rogue-sensor enroll --server "$server" --token-stdin
 echo "$host" >"/tmp/lab-install-$distro.host"

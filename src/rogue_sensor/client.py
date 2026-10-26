@@ -111,9 +111,9 @@ def is_loopback_host(host: str | None) -> bool:
         return False
 
 
-def check_url(url: str, *, allow_insecure_http: bool = False, http_hosts: frozenset[str] = frozenset()) -> str:
-    """A bare `scheme://host[:port]` origin. Plain http only for loopback (as the server's development mode) and the
-    host names in `http_hosts`."""
+def check_url(url: str, *, allow_insecure_http: bool = False) -> str:
+    """A bare `scheme://host[:port]` origin. Plain http only for loopback (as the server's development mode) or with
+    the explicit lab opt-in."""
     parts = urlsplit(url)
     try:
         parts.port  # noqa: B018 - raises on a bad port
@@ -123,15 +123,11 @@ def check_url(url: str, *, allow_insecure_http: bool = False, http_hosts: frozen
         raise ClientError("the URL must be http(s)://host[:port]")
     if parts.username or parts.password or parts.path not in ("", "/") or parts.query or parts.fragment:
         raise ClientError("the URL must be a bare origin: no credentials, path, query or fragment")
-    if (
-        parts.scheme == "http"
-        and not is_loopback_host(parts.hostname)
-        and parts.hostname not in http_hosts
-        and not allow_insecure_http
-    ):
+    if parts.scheme == "http" and not is_loopback_host(parts.hostname) and not allow_insecure_http:
         raise ClientError(
             "refusing plain http to a non-loopback host: tokens and text would cross the network unencrypted"
-            " (use https, or --allow-insecure-http inside the lab compose network)"
+            " (use https, or opt in with allow_insecure_http = true / --allow-insecure-http inside the lab"
+            " compose network)"
         )
     return f"{parts.scheme}://{parts.netloc}"
 

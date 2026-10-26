@@ -100,6 +100,13 @@ expect "spool dropped" "$(status_field 's["spool"].get("spool_dropped", 0)')" = 
 expect "capture lost/dropped" "$(status_field 's["capture_stats"]["lost"] + s["capture_stats"]["dropped"]')" = 0
 expect "errors in journal" "$(grep -c '"level":"error"' "$out.journal" || true)" = 0
 
+# --- A re-install without the flags turns both opt-ins off, and the agent then refuses plain http to proxy.
+in_lab sh -c 'cd /root/dl && ./rogue-sensor-*/install.sh' >"$out.reinstall" 2>&1
+expect "opt-ins after a plain re-install" \
+    "$(in_lab grep -cE '^(lab_host|allow_insecure_http) = false$' /etc/rogue/sensor.toml)" = 2
+expect "plain http refused without the opt-in" \
+    "$(in_lab rogue-sensor selftest 2>&1 | grep -c 'refusing plain http' || true)" -ge 1
+
 # --- Uninstall: nothing left.
 in_lab rogue-sensor uninstall --yes >"$out.uninstall" 2>&1
 left=$(in_lab sh -c 'for p in /opt/rogue /etc/rogue /var/lib/rogue /run/rogue /usr/local/bin/rogue-sensor \

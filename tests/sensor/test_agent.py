@@ -20,7 +20,7 @@ from rogue_data.scrub_load import load
 from rogue_sensor import agent as agent_mod
 from rogue_sensor import capture_proto as cp
 from rogue_sensor import cli
-from rogue_sensor.agent import AGENT_HTTP_HOSTS, Agent, AgentState
+from rogue_sensor.agent import Agent, AgentState
 from rogue_sensor.build import envelope
 from rogue_sensor.client import ClientError, Ingest, Response, check_url
 from rogue_sensor.spool import Spool
@@ -202,21 +202,24 @@ def test_batches_of_a_previous_enrollment_are_dropped(tmp_path: Path) -> None:
 # -- transport -----------------------------------------------------------------------------------------------------
 
 
-@pytest.mark.parametrize("url", ["http://10.0.0.5:8080", "http://rogue.lab", "http://proxy.evil:8080"])
-def test_plain_http_is_refused_off_loopback_and_proxy(url: str) -> None:
+@pytest.mark.parametrize(
+    "url", ["http://10.0.0.5:8080", "http://rogue.lab", "http://proxy:8080", "http://proxy.evil:8080"]
+)
+def test_plain_http_is_refused_off_loopback_without_opt_in(url: str) -> None:
     with pytest.raises(ClientError, match="plain http"):
-        check_url(url, http_hosts=AGENT_HTTP_HOSTS)
+        check_url(url)
+    assert check_url(url, allow_insecure_http=True) == url
 
 
 @pytest.mark.parametrize(
-    "url", ["http://localhost:8080", "http://127.0.0.1:8080", "http://[::1]:8080", "http://proxy:8080", "https://x.lab"]
+    "url", ["http://localhost:8080", "http://127.0.0.1:8080", "http://[::1]:8080", "https://x.lab"]
 )
 def test_allowed_origins(url: str) -> None:
-    assert check_url(url, http_hosts=AGENT_HTTP_HOSTS) == url
+    assert check_url(url) == url
 
 
 def test_agent_refuses_a_plain_http_server_from_config(tmp_path: Path) -> None:
-    enrolled(tmp_path, url="http://10.0.0.5:8080")
+    enrolled(tmp_path, url="http://proxy:8080")
     with pytest.raises(ClientError, match="plain http"):
         Agent(
             state_dir=tmp_path, socket_path=tmp_path / "s", server=None, ca_file=None, scrub=scrub, scrubber_version="x"
@@ -271,6 +274,9 @@ def test_enroll_from_stdin_stores_the_token_privately(
     state_dir = tmp_path / "state"
     args = ["enroll", "--no-service", "--server", "http://proxy:8080", "--token-stdin", "--state-dir", str(state_dir)]
     assert cli.main([*args, "--config", str(tmp_path / "none.toml")]) == cli.EXIT_ERROR  # an explicit missing config
+    assert cli.main(args) == cli.EXIT_ERROR  # plain http to `proxy` without the opt-in
+    assert not state_dir.exists()
+    args.append("--allow-insecure-http")
     assert cli.main(args) == cli.EXIT_OK
     assert server.calls[0][2]["Authorization"] == f"Bearer {ENROLL_TOKEN}"
     assert stat.S_IMODE(state_dir.stat().st_mode) == 0o700
@@ -294,7 +300,7 @@ def test_enroll_fails_on_a_scrubber_mismatch(tmp_path: Path, monkeypatch: pytest
     server = Server({"/api/v1/ingest/enroll": reply(200, issued), "/api/v1/ingest/config": reply(200, other)})
     monkeypatch.setattr(cli, "UrllibTransport", lambda **_kwargs: server)
     monkeypatch.setattr("sys.stdin", io.StringIO(ENROLL_TOKEN + "\n"))
-    args = ["enroll", "--no-service", "--server", "http://proxy:8080", "--token-stdin"]
+    args = ["enroll", "--no-service", "--server", "http://proxy:8080", "--token-stdin", "--allow-insecure-http"]
     assert cli.main([*args, "--state-dir", str(tmp_path / "s")]) == cli.EXIT_ERROR
 
 
@@ -314,10 +320,16 @@ def test_enroll_rejects_a_host_token(tmp_path: Path, monkeypatch: pytest.MonkeyP
 
 def test_config_file_keys_are_checked(tmp_path: Path) -> None:
     path = tmp_path / "sensor.toml"
-    path.write_text('server = "https://x.lab"\nsocket = "/run/x.sock"\nscope = "cgroup:/"\nlab_host = false\n')
-    assert cli.load_config(path) == {"server": "https://x.lab", "socket": "/run/x.sock"}
+    path.write_text(
+        'server = "https://x.lab"\nsocket = "/run/x.sock"\nscope = "cgroup:/"\nlab_host = false\n'
+        "allow_insecure_http = true\n"
+    )
+    assert cli.load_config(path) == {"server": "https://x.lab", "socket": "/run/x.sock", "allow_insecure_http": True}
     path.write_text('lab_host = "yes"\n')
     with pytest.raises(ClientError, match="lab_host"):
+        cli.load_config(path)
+    path.write_text('allow_insecure_http = "true"\n')
+    with pytest.raises(ClientError, match="allow_insecure_http"):
         cli.load_config(path)
     path.write_text('token = "rge_x"\n')
     with pytest.raises(ClientError, match="unknown keys"):

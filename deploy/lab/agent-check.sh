@@ -47,6 +47,7 @@ docker exec -i "$lab" sh -euc '
     install -d -m 0755 /etc/rogue
     cat >/etc/rogue/sensor.toml' <<'EOF'
 server = "http://proxy:8080"
+allow_insecure_http = true
 socket = "/run/rogue/capture.sock"
 state_dir = "/var/lib/rogue"
 EOF

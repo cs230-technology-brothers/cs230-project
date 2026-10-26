@@ -9,10 +9,10 @@
     rogue-sensor agent run                             run the agent (reads rogue-capture's socket; the unit runs it)
     rogue-sensor replay ...                            the replay client (python -m rogue_sensor.replay)
 
-Settings come from `/etc/rogue/sensor.toml` (`--config`; keys `server`, `ca_file`, `socket`, `state_dir`, and
-`scope`, `lab_host` for rogue-capture), overridden by flags. The enrollment token is never taken from argv or the
-environment. Run as root, `enroll`, `status` and `selftest` do their state work as the service user `rogue`, so the
-state keeps its owner and that work is not captured (capture excludes the agent's uid).
+Settings come from `/etc/rogue/sensor.toml` (`--config`; keys `server`, `ca_file`, `socket`, `state_dir`,
+`allow_insecure_http`, and `scope`, `lab_host` for rogue-capture), overridden by flags. The enrollment token is never
+taken from argv or the environment. Run as root, `enroll`, `status` and `selftest` do their state work as the service
+user `rogue`, so the state keeps its owner and that work is not captured (capture excludes the agent's uid).
 """
 
 import argparse
@@ -36,7 +36,6 @@ from urllib.parse import urlsplit
 
 from rogue_data.scrub_load import Scrubber, ScrubberUnavailableError, load
 from rogue_sensor.agent import (
-    AGENT_HTTP_HOSTS,
     DEFAULT_SOCKET,
     DEFAULT_STATE_DIR,
     SENSOR_VERSION,
@@ -50,7 +49,7 @@ from rogue_sensor.pipeline import capture_stats
 from rogue_sensor.state import StateError, check_dir
 
 DEFAULT_CONFIG = Path("/etc/rogue/sensor.toml")
-CONFIG_KEYS = ("server", "ca_file", "socket", "state_dir")
+CONFIG_KEYS = {"server": str, "ca_file": str, "socket": str, "state_dir": str, "allow_insecure_http": bool}
 CAPTURE_KEYS = {"scope": str, "lab_host": bool}  # read by rogue-capture; the agent only checks their type
 EXIT_OK, EXIT_ERROR, EXIT_USAGE = 0, 1, 2
 CANARY = "AKIA" + "IOSFODNN7EXAMPLE"  # the AWS documentation example key: fake, matches the scrubber
@@ -61,7 +60,7 @@ UNINSTALL = Path("/opt/rogue/uninstall.sh")
 SAFE_ENV = {"PATH": "/usr/sbin:/usr/bin:/sbin:/bin", "LANG": "C.UTF-8"}
 
 
-def load_config(path: Path | None) -> dict[str, str]:
+def load_config(path: Path | None) -> dict[str, Any]:
     """The agent's TOML settings; a missing default file is an empty config, a missing explicit one an error."""
     target = path or DEFAULT_CONFIG
     try:
@@ -75,12 +74,10 @@ def load_config(path: Path | None) -> dict[str, str]:
     unknown = sorted(set(raw) - set(CONFIG_KEYS) - set(CAPTURE_KEYS))
     if unknown:
         raise ClientError(f"unknown keys in {target}: {', '.join(unknown)}")
-    for key, kind in CAPTURE_KEYS.items():
-        if key in raw and not isinstance(raw.pop(key), kind):
-            raise ClientError(f"{key} in {target} must be a {kind.__name__}")
-    if not all(isinstance(value, str) for value in raw.values()):
-        raise ClientError(f"every value in {target} must be a string")
-    return raw
+    for key, kind in {**CONFIG_KEYS, **CAPTURE_KEYS}.items():
+        if key in raw and not isinstance(raw[key], kind):
+            raise ClientError(f"{key} in {target} must be a {'string' if kind is str else 'boolean'}")
+    return {key: value for key, value in raw.items() if key in CONFIG_KEYS}
 
 
 @dataclass(frozen=True)
@@ -89,6 +86,7 @@ class Settings:
     ca_file: str | None
     socket: Path
     state_dir: Path
+    allow_insecure_http: bool = False  # plain http to a non-loopback server (the lab compose network only)
 
 
 def settings(args: argparse.Namespace) -> Settings:
@@ -98,6 +96,7 @@ def settings(args: argparse.Namespace) -> Settings:
         ca_file=getattr(args, "ca_file", None) or config.get("ca_file"),
         socket=Path(getattr(args, "socket", None) or config.get("socket") or DEFAULT_SOCKET),
         state_dir=Path(args.state_dir or config.get("state_dir") or DEFAULT_STATE_DIR),
+        allow_insecure_http=getattr(args, "allow_insecure_http", False) or config.get("allow_insecure_http", False),
     )
 
 
@@ -231,7 +230,7 @@ def cmd_service(args: argparse.Namespace) -> int:
         url = (service_status(args).get("host") or {}).get("url")
         if not url:
             raise ClientError("not enrolled: sudo rogue-sensor enroll --server URL")
-        write_agent_network(url)
+        write_agent_network(check_url(url, allow_insecure_http=settings(args).allow_insecure_http))
         systemctl("daemon-reload")
     systemctl(args.command, *UNITS)
     print("  ".join(f"{unit} {state}" for unit, state in unit_states().items()))
@@ -273,7 +272,12 @@ def cmd_enroll(args: argparse.Namespace) -> int:
     conf = settings(args)
     if not conf.server:
         raise ClientError("give --server URL (or `server` in the config file)")
-    url = check_url(conf.server, http_hosts=AGENT_HTTP_HOSTS)
+    url = check_url(conf.server, allow_insecure_http=conf.allow_insecure_http)
+    if args.allow_insecure_http and not load_config(args.config).get("allow_insecure_http"):
+        raise ClientError(
+            "the agent service reads allow_insecure_http from the config file only:"
+            " re-run install.sh --allow-insecure-http (lab compose network only)"
+        )
     token = read_token(args.token_stdin)
     # Reachable before the one-time token is spent.
     try:
@@ -317,7 +321,7 @@ def enroll_state(args: argparse.Namespace) -> int:
     conf = settings(args)
     if not conf.server:
         raise ClientError("give --server URL (or `server` in the config file)")
-    url = check_url(conf.server, http_hosts=AGENT_HTTP_HOSTS)
+    url = check_url(conf.server, allow_insecure_http=conf.allow_insecure_http)
     os.umask(0o077)
     state = AgentState(conf.state_dir)
     state.open()
@@ -357,6 +361,7 @@ def cmd_agent_run(args: argparse.Namespace) -> int:
         ca_file=conf.ca_file,
         scrub=scrubber.scrub,
         scrubber_version=scrubber.version,
+        allow_insecure_http=conf.allow_insecure_http,
     )
     for signum in (signal.SIGTERM, signal.SIGINT):
         signal.signal(signum, lambda *_: agent.stop.set())
@@ -497,7 +502,7 @@ def cmd_selftest(args: argparse.Namespace) -> int:
     server = conf.server or (host or {}).get("url")
     if server:
         try:
-            url = check_url(server, http_hosts=AGENT_HTTP_HOSTS)
+            url = check_url(server, allow_insecure_http=conf.allow_insecure_http)
             transport = UrllibTransport(ca_file=conf.ca_file, timeout=10.0)
             reply = transport("GET", url + "/healthz", {"User-Agent": USER_AGENT}, None)
             check("server", reply.status == 200, f"{url}/healthz {reply.status}")
@@ -530,9 +535,17 @@ def parser() -> argparse.ArgumentParser:
         sub.add_argument("--config", type=Path, help=f"settings file (default {DEFAULT_CONFIG}, optional)")
         sub.add_argument("--state-dir", type=Path, help=f"state directory (default {DEFAULT_STATE_DIR})")
 
+    def insecure(sub: argparse.ArgumentParser) -> None:
+        sub.add_argument(
+            "--allow-insecure-http",
+            action="store_true",
+            help="lab compose network only: plain http to a non-loopback server (or allow_insecure_http = true)",
+        )
+
     enroll = commands.add_parser("enroll", help="enroll this host with a one-time rge_ token and start the services")
     common(enroll)
-    enroll.add_argument("--server", help="server origin, https://host[:port] (http only for loopback or `proxy`)")
+    insecure(enroll)
+    enroll.add_argument("--server", help="server origin, https://host[:port] (http only for loopback, or opted in)")
     enroll.add_argument("--ca-file", help="CA bundle for https")
     enroll.add_argument("--token-stdin", action="store_true", help="read the token from stdin instead of a prompt")
     enroll.add_argument("--force", action="store_true", help="replace an existing enrollment")
@@ -558,6 +571,7 @@ def parser() -> argparse.ArgumentParser:
     run.add_argument("--ca-file", help="CA bundle for https")
     run.add_argument("--socket", type=Path, help=f"capture socket (default {DEFAULT_SOCKET})")
     run.add_argument("--allow-stub", action="store_true", help="dev only: run with the stub scrubber")
+    insecure(run)
     run.set_defaults(func=cmd_agent_run)
 
     status = commands.add_parser("status", help="units, connection, last batch and counters")
@@ -572,6 +586,7 @@ def parser() -> argparse.ArgumentParser:
     selftest.add_argument("--ca-file", help="CA bundle for https")
     selftest.add_argument("--socket", type=Path, help=f"capture socket (default {DEFAULT_SOCKET})")
     selftest.add_argument("--allow-stub", action="store_true", help="accept the stub scrubber")
+    insecure(selftest)
     selftest.add_argument("--here", action="store_true", help=argparse.SUPPRESS)  # as this user
     selftest.set_defaults(func=cmd_selftest)
 

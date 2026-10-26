@@ -35,7 +35,6 @@ from rogue_sensor.state import State, StateError, ensure_dir
 
 SENSOR_VERSION = "0.1.0"
 USER_AGENT = f"rogue-sensor/{SENSOR_VERSION}"
-AGENT_HTTP_HOSTS = frozenset({"proxy"})  # the compose-internal proxy (lab only); loopback is always allowed
 DEFAULT_STATE_DIR = Path("/var/lib/rogue")
 DEFAULT_SOCKET = Path("/run/rogue/capture.sock")
 SPOOL_NAME = "spool.db"
@@ -261,6 +260,7 @@ class Agent:
         scrub: Callable[[str], Any],
         scrubber_version: str,
         transport: Transport | None = None,
+        allow_insecure_http: bool = False,
     ) -> None:
         self.state_dir = state_dir
         self.socket_path = socket_path
@@ -275,7 +275,7 @@ class Agent:
         if host is None:
             raise ClientError(f"not enrolled: run `rogue-sensor enroll --server URL --state-dir {state_dir}` first")
         self.host_id: str = host["host_id"]
-        self.url = check_url(server or host["url"], http_hosts=AGENT_HTTP_HOSTS)
+        self.url = check_url(server or host["url"], allow_insecure_http=allow_insecure_http)
         if self.url != host["url"]:
             raise ClientError("the configured server differs from the one this host enrolled with; enroll again")
         self.transport = transport or UrllibTransport(ca_file=ca_file)

@@ -16,6 +16,10 @@ Install and enroll (as root; the server's "Add host" dialog gives the one-time e
     sudo rogue-sensor enroll --server https://SERVER   # asks for the token without echo (or --token-stdin)
     sudo rogue-sensor status
 
+The server must be https, or http on loopback. Plain http to another host (the dev stack's http://proxy:8080 from
+a lab container on its compose network) needs `install.sh --allow-insecure-http`. install.sh sets lab_host and
+allow_insecure_http from its flags on every run: re-running it without a flag turns that setting off.
+
 Day to day: `sudo rogue-sensor start|stop|restart|status|selftest`. Remove everything (units, /opt/rogue,
 /etc/rogue, /var/lib/rogue with the spool and token, the users): `sudo rogue-sensor uninstall`, or
 `sudo /opt/rogue/uninstall.sh`.
@@ -25,7 +29,8 @@ Layout:
                                      CAP_PERFMON only, no network)
   /opt/rogue/bin/rogue-sensor        the agent and CLI, on the bundled Python in /opt/rogue/python
                                      (systemd: rogue-agent.service, user rogue, no capabilities)
-  /etc/rogue/sensor.toml             settings: scope, lab_host, socket, state_dir (and server, ca_file)
+  /etc/rogue/sensor.toml             settings: scope, lab_host, socket, state_dir, allow_insecure_http (and server,
+                                     ca_file)
   /var/lib/rogue/                    host token, cached server config and the spool (redacted text only), 0700
   /run/rogue/capture.sock            capture to agent socket
 

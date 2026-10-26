@@ -1,8 +1,9 @@
 #!/bin/sh
 # Install or upgrade the ROGUE sensor from this unpacked package. Run as root on a lab host:
-#   sudo ./install.sh [--lab-host]
+#   sudo ./install.sh [--lab-host] [--allow-insecure-http]
 # Installs to /opt/rogue (root-owned), links /usr/local/bin/rogue-sensor, creates the users rogue-capture and rogue,
-# writes /etc/rogue/sensor.toml (kept on upgrade) and the systemd units. It does not enable or start them:
+# writes /etc/rogue/sensor.toml (kept on upgrade; lab_host and allow_insecure_http are set from the flags on every run)
+# and the systemd units. It does not enable or start them:
 # `sudo rogue-sensor enroll --server URL` does. Idempotent; on an upgrade, running units are restarted.
 set -eu
 
@@ -17,11 +18,13 @@ LINK=/usr/local/bin/rogue-sensor
 die() { echo "install.sh: $*" >&2; exit 1; }
 
 lab_host=false
+insecure_http=false
 for arg in "$@"; do
     case $arg in
         --lab-host) lab_host=true ;;
-        -h|--help) sed -n '2,6p' "$0" | sed 's/^# \{0,1\}//'; exit 0 ;;
-        *) die "unknown argument $arg (usage: install.sh [--lab-host])" ;;
+        --allow-insecure-http) insecure_http=true ;;
+        -h|--help) sed -n '2,7p' "$0" | sed 's/^# \{0,1\}//'; exit 0 ;;
+        *) die "unknown argument $arg (usage: install.sh [--lab-host] [--allow-insecure-http])" ;;
     esac
 done
 
@@ -88,6 +91,7 @@ ln -sfn "$PREFIX/bin/rogue-sensor" "$LINK"
 
 # --- Config (kept on upgrade). scope = the root of the visible cgroup tree: the container in a container with a
 # private cgroup namespace; on a real host the true root, which rogue-capture refuses unless lab_host = true.
+# allow_insecure_http lets the agent use plain http to a non-loopback server (the lab compose network only).
 install -d -m 0750 -o root -g rogue "$CONF_DIR"
 if [ ! -f "$CONF" ]; then
     tmp=$(mktemp "$CONF_DIR/.sensor.toml.XXXXXX")
@@ -95,16 +99,24 @@ if [ ! -f "$CONF" ]; then
 # ROGUE sensor settings (rogue-capture reads scope and lab_host; the agent the rest).
 scope = "cgroup:/"
 lab_host = $lab_host
+allow_insecure_http = $insecure_http
 socket = "/run/rogue/capture.sock"
 state_dir = "$STATE_DIR"
 EOF
     chown root:rogue "$tmp"
     chmod 0640 "$tmp"
     mv "$tmp" "$CONF"
-elif [ "$lab_host" = true ] && ! grep -q '^lab_host = true' "$CONF"; then
-    sed -i 's/^lab_host = .*/lab_host = true/' "$CONF"
-    grep -q '^lab_host = true' "$CONF" || echo 'lab_host = true' >>"$CONF"
 fi
+# The two opt-ins follow this run's flags, so a re-install without them narrows an existing config.
+for setting in "lab_host $lab_host" "allow_insecure_http $insecure_http"; do
+    key=${setting% *}
+    value=${setting#* }
+    if grep -q "^$key *=" "$CONF"; then
+        sed -i "s/^$key *=.*/$key = $value/" "$CONF"
+    else
+        echo "$key = $value" >>"$CONF"
+    fi
+done
 chown root:rogue "$CONF"
 chmod 0640 "$CONF"
 install -d -m 0700 -o rogue -g rogue "$STATE_DIR"
@@ -118,7 +130,7 @@ for unit in $UNITS; do
     systemctl try-restart "$unit"
 done
 
-echo "installed rogue-sensor $version in $PREFIX (lab_host = $(sed -n 's/^lab_host = //p' "$CONF"))"
+echo "installed rogue-sensor $version in $PREFIX (lab_host = $lab_host, allow_insecure_http = $insecure_http)"
 if [ -s "$STATE_DIR/host.json" ]; then
     echo "already enrolled: sudo rogue-sensor status"
 else
