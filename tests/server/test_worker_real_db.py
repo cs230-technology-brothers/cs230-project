@@ -1,0 +1,305 @@
+"""A full worker pass with the real scorer (stub predictor) against Postgres: score rows, session statistic, alerts."""
+
+from collections.abc import Iterator
+
+import numpy as np
+import pytest
+from sqlalchemy import Engine, text
+
+from rogue_authorship.release import DEFAULT_RELEASE, pinned
+from rogue_server import jobs, unwrap
+from rogue_server.calibration import load_calibration
+from rogue_server.migrate.roles import API, OWNER, WORKER
+from rogue_server.worker.health import WorkerHealth
+from rogue_server.worker.runner import Worker
+from rogue_server.worker.scorer import RealScorer, RealScorerUnavailableError, ReleaseRecord
+
+from .cluster import Cluster, seed_session
+
+CWD = "< /dev/null && pwd -P >| /tmp/claude-1a2b-cwd"
+
+
+class Stub:
+    """Every text gets `value`, so a test sets the log-odds of the next pass."""
+
+    config = {"masks": [[r"password=\S+", None]], "MAX_CMD_CHARS": 200}
+    value = 0.0
+
+    def logodds(self, unit: str, texts: list[str], batch_size: int = 256) -> np.ndarray:
+        return np.full(len(texts), self.value)
+
+
+def scorer_for(predictor: Stub, tag: str = DEFAULT_RELEASE, calibrated: bool = True, sha: str | None = None):
+    pin = pinned(DEFAULT_RELEASE)
+    return RealScorer(
+        tag=tag,
+        runtime="cpu-fp32",
+        predictor=predictor,
+        table=unwrap.load_table(DEFAULT_RELEASE),
+        calibration=load_calibration(DEFAULT_RELEASE) if calibrated else None,
+        record=ReleaseRecord(sha or pin["sha256"], pin["scrubber_version"] or "", {"commands": {"alert": 0.9}}),
+        batch_size=4,
+    )
+
+
+@pytest.fixture(scope="module")
+def engines(migrated: Cluster) -> Iterator[tuple[Engine, Engine, Engine]]:
+    api, worker, owner = migrated.engine(API), migrated.engine(WORKER), migrated.engine(OWNER)
+    yield api, worker, owner
+    for engine in (api, worker, owner):
+        engine.dispose()
+
+
+@pytest.fixture(scope="module")
+def stub() -> Stub:
+    return Stub()
+
+
+@pytest.fixture(scope="module")
+def calibrated(engines: tuple[Engine, Engine, Engine], stub: Stub) -> RealScorer:
+    scorer = scorer_for(stub)
+    scorer.register(engines[1])
+    return scorer
+
+
+@pytest.fixture
+def worker(migrated: Cluster, engines: tuple[Engine, Engine, Engine], calibrated: RealScorer) -> Iterator[Worker]:
+    with engines[1].begin() as conn:
+        conn.execute(text("DELETE FROM jobs"))
+    found = Worker(migrated.settings(), engines[1], calibrated, WorkerHealth(), worker_id="test-real")
+    yield found
+    found.deregister()
+
+
+def add_events(api: Engine, session_pk: int, kinds_texts: list[tuple[str, str]], status: str = "ok") -> None:
+    with api.begin() as conn:
+        seq = conn.execute(
+            text("SELECT coalesce(max(seq) + 1, 0) FROM events WHERE session_pk = :pk"), {"pk": session_pk}
+        )
+        start = seq.scalar_one()
+        for offset, (kind, body) in enumerate(kinds_texts):
+            conn.execute(
+                text(
+                    "INSERT INTO events (session_pk, seq, ts, kind, text, status)"
+                    " VALUES (:pk, :seq, now(), :kind, :body, :status)"
+                ),
+                {"pk": session_pk, "seq": start + offset, "kind": kind, "body": body, "status": status},
+            )
+
+
+def run_pass(api: Engine, worker: Worker, stub: Stub, session_pk: int, value: float) -> None:
+    stub.value = value
+    with api.begin() as conn:
+        jobs.enqueue_score_session(conn, session_pk)
+    assert worker.tick() == 1
+
+
+def typed(n: int) -> list[tuple[str, str]]:
+    return [("typed_line", f"echo hello {chr(97 + i)}") for i in range(n)]
+
+
+def alert(engine: Engine, session_pk: int):
+    with engine.connect() as conn:
+        row = conn.execute(
+            text(
+                "SELECT id, status, severity, closed_severity, trigger, trigger_seq, snapshot"
+                " FROM alerts WHERE session_pk = :pk"
+            ),
+            {"pk": session_pk},
+        ).one_or_none()
+        kinds = (
+            []
+            if row is None
+            else list(
+                conn.execute(
+                    text("SELECT kind FROM alert_events WHERE alert_id = :id ORDER BY id"), {"id": row.id}
+                ).scalars()
+            )
+        )
+    return row, kinds
+
+
+def test_a_full_pass_writes_rows_for_every_unit_and_the_session_statistic(
+    engines: tuple[Engine, Engine, Engine], worker: Worker, stub: Stub, calibrated: RealScorer
+) -> None:
+    api, wk, _ = engines
+    pk, ids = seed_session(
+        api,
+        [
+            ("typed_line", "ls -la"),
+            ("exec", "/usr/bin/ls -la"),
+            ("shell_c", "inner of another unit"),
+            ("typed_line", "login password=hunter2"),
+            ("shell_c", f"eval 'git status' {CWD}"),
+            ("shell_c", f"eval 'ls {CWD}"),
+            ("typed_line", "pwd\nwhoami"),
+        ],
+        nested={2: 1},
+    )
+    run_pass(api, worker, stub, pk, 10.0)
+    with wk.connect() as conn:
+        rows = conn.execute(
+            text(
+                "SELECT s.event_id, s.part, s.status, s.reason, s.unwrap_rule, s.unwrap_version, s.logodds,"
+                " s.model_tag, s.runtime"
+                " FROM scores s WHERE s.event_id = ANY(:ids) ORDER BY s.event_id, s.part"
+            ),
+            {"ids": ids},
+        ).all()
+        stat = conn.execute(
+            text(
+                "SELECT n_kept, rolling_max, trigger_seq, calibration_hash, mean_logodds"
+                " FROM session_scores WHERE session_pk = :pk"
+            ),
+            {"pk": pk},
+        ).one()
+    got = [(ids.index(r.event_id), r.part, r.status, r.reason, r.unwrap_rule) for r in rows]
+    assert got == [
+        (0, 0, "scored", None, None),
+        (2, 0, "skipped", "nested_unit", None),
+        (3, 0, "masked", "mask", None),
+        (4, 0, "scored", None, "claude-code-eval-v1"),
+        (5, 0, "skipped", "unwrap_failed", "claude-code-eval-v1"),
+        (6, 0, "scored", None, None),
+        (6, 1, "scored", None, None),
+    ]
+    assert {(r.model_tag, r.runtime) for r in rows} == {(DEFAULT_RELEASE, "cpu-fp32")}
+    assert all(r.logodds == 10.0 for r in rows if r.status == "scored") and all(r.unwrap_version for r in rows)
+    assert (stat.n_kept, stat.rolling_max, stat.trigger_seq) == (4, None, None)  # below n_min
+    assert stat.calibration_hash == (calibrated.calibration or {})["calibration_hash"]
+    row, kinds = alert(wk, pk)
+    assert row is None and kinds == []  # four kept pieces are below n_min
+
+
+def test_an_ai_session_alerts_with_the_release_and_calibration_on_the_alert(
+    engines: tuple[Engine, Engine, Engine], worker: Worker, stub: Stub
+) -> None:
+    api, wk, _ = engines
+    pk, _ = seed_session(api, typed(6))
+    run_pass(api, worker, stub, pk, 10.0)
+    row, kinds = alert(wk, pk)
+    assert row is not None
+    assert (row.status, row.severity, row.trigger, row.trigger_seq) == ("new", "high", "rolling", 4)
+    assert kinds == ["opened"]
+    assert row.snapshot["release_tag"] == DEFAULT_RELEASE and row.snapshot["runtime"] == "cpu-fp32"
+    assert row.snapshot["calibration_hash"]
+    assert row.snapshot["rolling_threshold"] == (load_calibration(DEFAULT_RELEASE) or {})["T_R"]
+
+
+def test_a_human_session_does_not_alert(engines: tuple[Engine, Engine, Engine], worker: Worker, stub: Stub) -> None:
+    api, wk, _ = engines
+    pk, _ = seed_session(api, typed(12))
+    run_pass(api, worker, stub, pk, -8.0)
+    assert alert(wk, pk) == (None, [])
+
+
+def test_severity_rises_while_open_and_never_falls(
+    engines: tuple[Engine, Engine, Engine], worker: Worker, stub: Stub
+) -> None:
+    api, wk, _ = engines
+    pk, _ = seed_session(api, typed(5))
+    run_pass(api, worker, stub, pk, 3.0)
+    row, kinds = alert(wk, pk)
+    assert row is not None and row.severity == "low" and kinds == ["opened"]
+    add_events(api, pk, typed(5))
+    run_pass(api, worker, stub, pk, 10.0)
+    row, kinds = alert(wk, pk)
+    assert row is not None and row.severity == "medium" and kinds == ["opened", "severity"]
+    add_events(api, pk, typed(10))
+    run_pass(api, worker, stub, pk, -10.0)
+    row, kinds = alert(wk, pk)
+    assert row is not None and row.severity == "medium" and kinds == ["opened", "severity"]
+
+
+def test_a_closed_alert_reopens_only_above_the_level_it_was_closed_at(
+    engines: tuple[Engine, Engine, Engine], worker: Worker, stub: Stub
+) -> None:
+    api, wk, owner = engines
+    pk, _ = seed_session(api, typed(5))
+    run_pass(api, worker, stub, pk, 3.0)
+    with owner.begin() as conn:
+        conn.execute(
+            text(
+                "UPDATE alerts SET status = 'closed', closed_severity = severity, closed_at = now()"
+                " WHERE session_pk = :pk"
+            ),
+            {"pk": pk},
+        )
+    add_events(api, pk, typed(2))
+    run_pass(api, worker, stub, pk, 3.0)
+    row, kinds = alert(wk, pk)
+    assert row is not None and (row.status, row.severity) == ("closed", "low") and kinds == ["opened"]
+    add_events(api, pk, typed(10))
+    run_pass(api, worker, stub, pk, 10.0)
+    row, kinds = alert(wk, pk)
+    assert row is not None and (row.status, row.severity, row.closed_severity) == ("new", "high", "low")
+    assert kinds == ["opened", "reopened"]
+
+
+def test_scrub_evasion_alerts_at_least_medium_and_hands_over_to_the_model(
+    engines: tuple[Engine, Engine, Engine], worker: Worker, stub: Stub
+) -> None:
+    api, wk, owner = engines
+    pk, _ = seed_session(api, typed(5))
+    add_events(api, pk, [("typed_line", "[withheld]")], status="quarantined")
+    with owner.begin() as conn:
+        conn.execute(text("UPDATE sessions SET scrub_quarantined = 1 WHERE id = :pk"), {"pk": pk})
+    run_pass(api, worker, stub, pk, -8.0)
+    row, kinds = alert(wk, pk)
+    assert row is not None and (row.severity, row.trigger, row.trigger_seq) == ("medium", "scrub_evasion", 5)
+    add_events(api, pk, typed(10))
+    run_pass(api, worker, stub, pk, 10.0)
+    row, kinds = alert(wk, pk)
+    assert row is not None and (row.severity, row.trigger) == ("high", "cusum")  # the model's trigger replaces it
+    assert kinds == ["opened", "severity"]
+
+
+def test_a_fully_quarantined_session_still_raises_a_scrub_evasion_alert(
+    engines: tuple[Engine, Engine, Engine], worker: Worker, stub: Stub
+) -> None:
+    api, wk, owner = engines
+    pk, _ = seed_session(api, [("typed_line", "[withheld]")], status="quarantined")
+    with owner.begin() as conn:
+        conn.execute(text("UPDATE sessions SET scrub_quarantined = 1 WHERE id = :pk"), {"pk": pk})
+    run_pass(api, worker, stub, pk, 0.0)
+    row, _ = alert(wk, pk)
+    assert row is not None and (row.severity, row.trigger) == ("medium", "scrub_evasion")
+
+
+def test_without_a_calibration_nothing_alerts_and_only_the_mean_is_stored(
+    migrated: Cluster, engines: tuple[Engine, Engine, Engine], stub: Stub
+) -> None:
+    api, wk, _ = engines
+    with wk.begin() as conn:
+        conn.execute(text("DELETE FROM jobs"))
+    worker = Worker(
+        migrated.settings(), wk, scorer_for(stub, tag="uncalibrated-test", calibrated=False), WorkerHealth(), "nocal"
+    )
+    pk, _ = seed_session(api, typed(8))
+    run_pass(api, worker, stub, pk, 10.0)
+    worker.deregister()
+    with wk.connect() as conn:
+        stat = conn.execute(
+            text(
+                "SELECT n_kept, rolling, cusum, calibration_hash, mean_logodds"
+                " FROM session_scores WHERE session_pk = :pk"
+            ),
+            {"pk": pk},
+        ).one()
+    assert tuple(stat) == (8, None, None, None, 10.0)
+    assert alert(wk, pk) == (None, [])
+
+
+def test_registering_records_the_release_and_activation_and_refuses_a_different_hash(
+    engines: tuple[Engine, Engine, Engine], calibrated: RealScorer
+) -> None:
+    _, wk, owner = engines
+    calibrated.register(wk)  # idempotent
+    with owner.connect() as conn:
+        active = conn.execute(text("SELECT tag, runtime, calibration_hash FROM active_release")).one()
+        activations = conn.execute(text("SELECT count(*) FROM audit_log WHERE action = 'release.activated'")).scalar()
+    expected = (DEFAULT_RELEASE, "cpu-fp32", (calibrated.calibration or {})["calibration_hash"])
+    assert tuple(active) == expected
+    assert activations == 1
+    with pytest.raises(RealScorerUnavailableError, match="differs from the pinned"):
+        scorer_for(Stub(), sha="0" * 64).register(wk)

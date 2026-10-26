@@ -4,8 +4,9 @@
 
 Safe to re-run. If the output file exists it is rebuilt from the template: every variable already in it keeps its
 value (secrets are never rotated), CHANGE_ME variables it lacks get a new random value, and variables the template
-no longer has are dropped. --dev writes the development profile (a loopback http origin, the fake scorer and a random
-dev enroll token) and reapplies its non-secret values over the old ones; an existing dev enroll token is kept.
+no longer has are dropped. --dev writes the development profile (a loopback http origin, the real scorer on the local
+release cache and a random dev enroll token) and reapplies its non-secret values over the old ones; an existing dev
+enroll token is kept.ting dev enroll token is kept.
 Switching between the development and production profile is refused without --force, which regenerates everything
 (rotates every secret). The file is written atomically with mode 0600 and only variable names are printed, never
 values.
@@ -32,8 +33,10 @@ DEV_VALUES = {
     "ROGUE_PUBLIC_URL": "http://localhost:8080",
     "ROGUE_HOSTNAME": "localhost",
     "ROGUE_BIND_ADDR": "127.0.0.1",
-    "ROGUE_SCORER": "fake",
-    "ROGUE_MODEL_RELEASE": "",  # the phase 1 `models` stub refuses a pinned release
+    "ROGUE_SCORER": "real",
+    "ROGUE_MODEL_RELEASE": "authorship-20261024-131347",
+    "ROGUE_MODELS_SOURCE": "../runs",  # reuses the cached tarball; `models` writes runs/serving/
+    "ROGUE_MODELS_USER": f"{os.getuid()}:{os.getgid()}",  # so `models` may write to the bind mount
     "ROGUE_REPLAY_URL": "http://proxy:8080",  # the proxy service on the front network
 }
 

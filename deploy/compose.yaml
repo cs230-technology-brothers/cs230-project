@@ -8,6 +8,8 @@ x-server: &server
   build:
     context: ..
     dockerfile: deploy/Dockerfile
+    args:
+      TORCH_FLAVOR: ${TORCH_FLAVOR:-cpu}
   read_only: true
   tmpfs: [/tmp]
   cap_drop: [ALL]
@@ -70,6 +72,7 @@ services:
   models:
     <<: *server
     command: ["python", "-m", "rogue_server.models"]
+    user: ${ROGUE_MODELS_USER:-10001:10001}
     environment:
       ROGUE_ENV: ${ROGUE_ENV:-production}
       ROGUE_MODEL_RELEASE: ${ROGUE_MODEL_RELEASE:-}

@@ -1,18 +1,21 @@
-"""The worker loop: claim session jobs, score pieces that lack a score, finish. Aggregation and alerts: phase 3."""
+"""The worker loop: claim session jobs, score the events that lack a score, update the session statistic and alert."""
 
 import logging
+import math
 import os
 import socket
 import threading
 import time
 import uuid
+from typing import Any
 
 from sqlalchemy import Engine, text
 
 from rogue_server import jobs
 from rogue_server.settings import Settings
+from rogue_server.worker import alerts
 from rogue_server.worker.health import WorkerHealth
-from rogue_server.worker.scorer import Scorer
+from rogue_server.worker.scorer import Prepared, Scorer
 
 log = logging.getLogger("rogue.worker")
 
@@ -20,11 +23,12 @@ HOUSEKEEPING_EVERY = 60.0
 RETENTION_EVERY = 24 * 3600.0
 HOUSEKEEPING_LOCK = 5_207_002
 
-# Only typed lines and `sh -c` strings that no other captured unit contains are scored (copilot-instructions.md).
-UNSCORED_PIECES = text(
+# Only typed lines and `sh -c` strings that no other captured unit contains are scored (copilot-instructions.md); a
+# nested unit gets a `skipped` row. An event is done once its part 0 has a row (all its rows are written together).
+UNSCORED_EVENTS = text(
     """
-    SELECT e.id, e.kind, e.text FROM events e
-    WHERE e.session_pk = :session_pk AND e.kind IN ('typed_line', 'shell_c') AND e.nested_in IS NULL
+    SELECT e.id, e.kind, e.text, e.nested_in FROM events e
+    WHERE e.session_pk = :session_pk AND e.kind IN ('typed_line', 'shell_c')
       AND e.status = 'ok'
       AND NOT EXISTS (SELECT 1 FROM scores s WHERE s.event_id = e.id AND s.part = 0
                       AND s.model_tag = :tag AND s.runtime = :runtime)
@@ -33,11 +37,12 @@ UNSCORED_PIECES = text(
 )
 INSERT_SCORE = text(
     """
-    INSERT INTO scores (event_id, part, kind, model_tag, runtime, status, logodds)
-    VALUES (:event_id, 0, :kind, :tag, :runtime, 'scored', :logodds)
+    INSERT INTO scores (event_id, part, kind, model_tag, runtime, status, reason, unwrap_version, unwrap_rule, logodds)
+    VALUES (:event_id, :part, :kind, :tag, :runtime, :status, :reason, :unwrap_version, :unwrap_rule, :logodds)
     ON CONFLICT DO NOTHING
     """
 )
+NESTED = Prepared(0, "skipped", None, "nested_unit")
 
 
 class LeaseLostError(Exception):
@@ -101,31 +106,54 @@ class Worker:
 
     def score_session(self, job: jobs.Job) -> None:
         session_pk = int(job.key)
-        params = {"session_pk": session_pk, "tag": self.scorer.tag, "runtime": self.scorer.runtime}
+        scorer = self.scorer
+        key = {"session_pk": session_pk, "tag": scorer.tag, "runtime": scorer.runtime}
         with self.engine.connect() as conn:
-            pieces = conn.execute(UNSCORED_PIECES, params).all()
+            events = conn.execute(UNSCORED_EVENTS, key).all()
         batch_size = self.settings.rogue_score_batch
-        for start in range(0, len(pieces), batch_size):
-            batch = pieces[start : start + batch_size]
-            values = self.scorer.logodds([p.text for p in batch])
+        position = 0
+        while position < len(events):
+            chunk: list[tuple[Any, list[Prepared]]] = []
+            n_texts = 0
+            while position < len(events) and n_texts < batch_size:
+                event = events[position]
+                position += 1
+                parts = [NESTED] if event.nested_in is not None else scorer.prepare(event.kind, event.text)
+                n_texts += sum(p.status == "scored" for p in parts)
+                chunk.append((event, parts))
+            texts = [p.text for _, parts in chunk for p in parts if p.status == "scored" and p.text is not None]
+            values = iter(scorer.logodds(texts) if texts else [])
+            rows = []
+            for event, parts in chunk:
+                for p in parts:
+                    status, reason, value = p.status, p.reason, None
+                    if status == "scored":
+                        value = next(values)
+                        if not math.isfinite(value):
+                            status, reason, value = "failed", "nonfinite", None
+                    rows.append(
+                        {
+                            "event_id": event.id,
+                            "part": p.part,
+                            "kind": event.kind,
+                            "tag": scorer.tag,
+                            "runtime": scorer.runtime,
+                            "status": status,
+                            "reason": reason,
+                            "unwrap_version": scorer.unwrap_version,
+                            "unwrap_rule": p.unwrap_rule,
+                            "logodds": value,
+                        }
+                    )
             with self.engine.begin() as conn:
                 if not jobs.lock_own(conn, job.id, self.worker_id):
                     raise LeaseLostError
-                conn.execute(
-                    INSERT_SCORE,
-                    [
-                        {
-                            "event_id": p.id,
-                            "kind": p.kind,
-                            "tag": self.scorer.tag,
-                            "runtime": self.scorer.runtime,
-                            "logodds": value,
-                        }
-                        for p, value in zip(batch, values, strict=True)
-                    ],
-                )
+                conn.execute(INSERT_SCORE, rows)
                 jobs.extend_lease(conn, job.id, self.worker_id)
         with self.engine.begin() as conn:
+            if not jobs.lock_own(conn, job.id, self.worker_id):
+                raise LeaseLostError
+            alerts.update_session(conn, session_pk, scorer)
             if not jobs.finish(conn, job.id, self.worker_id):
                 raise LeaseLostError
 
@@ -134,14 +162,16 @@ class Worker:
             conn.execute(
                 text(
                     "INSERT INTO worker_heartbeats (worker_id, started_at, beat_at, release_tag, runtime, model_loaded)"
-                    " VALUES (:id, to_timestamp(:started), now(), :tag, :runtime, true)"
-                    " ON CONFLICT (worker_id) DO UPDATE SET beat_at = now(), release_tag = :tag, runtime = :runtime"
+                    " VALUES (:id, to_timestamp(:started), now(), :tag, :runtime, :loaded)"
+                    " ON CONFLICT (worker_id) DO UPDATE SET beat_at = now(), release_tag = :tag, runtime = :runtime,"
+                    " model_loaded = :loaded"
                 ),
                 {
                     "id": self.worker_id,
                     "started": self.started_at,
                     "tag": self.scorer.tag,
                     "runtime": self.scorer.runtime,
+                    "loaded": self.health.model_loaded(),
                 },
             )
 

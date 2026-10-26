@@ -60,7 +60,9 @@ def test_only_typed_lines_and_shell_c_strings_are_scored(engines: tuple[Engine, 
     )
     enqueue(api, pk)
     assert worker.tick() == 1
-    assert set(scored(worker_engine, pk)) == {ids[0], ids[2], ids[4]}
+    found = scored(worker_engine, pk)
+    assert {i for i, v in found.items() if v is not None} == {ids[0], ids[2], ids[4]}
+    assert found[ids[3]] is None  # the nested one has a `skipped` row, never a score
     with worker_engine.connect() as conn:
         state = conn.execute(text("SELECT state, attempts FROM jobs WHERE key = :k"), {"k": str(pk)}).one()
     assert tuple(state) == ("done", 0)
@@ -112,6 +114,7 @@ def test_a_session_is_not_scored_twice_and_new_events_are_scored_alone(
 
 def test_the_worker_heartbeats_and_a_stopped_worker_deregisters(engines: tuple[Engine, Engine], worker: Worker) -> None:
     _, worker_engine = engines
+    worker.health.set_model_loaded(True)
     worker.tick()
     with worker_engine.connect() as conn:
         found = conn.execute(text("SELECT release_tag, runtime, model_loaded FROM worker_heartbeats")).all()

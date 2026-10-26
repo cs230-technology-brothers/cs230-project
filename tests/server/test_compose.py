@@ -192,9 +192,12 @@ def test_images_are_pinned() -> None:
     }
 
 
-def test_python_image_has_no_ml_group_runs_unprivileged_and_takes_no_secret_args() -> None:
+def test_python_image_has_the_serving_ml_subset_runs_unprivileged_and_takes_no_secret_args() -> None:
     dockerfile = (DEPLOY / "Dockerfile").read_text()
-    assert dockerfile.count("--no-group ml") == 2
+    assert "--no-group ml" not in dockerfile
+    assert dockerfile.count("--group ml") == 2
+    assert "ARG TORCH_FLAVOR=cpu" in dockerfile
+    assert all(pkg in dockerfile for pkg in ("setfit", "scikit-learn", "datasets", "matplotlib"))
     assert "--no-dev" in dockerfile
     assert re.search(r"^USER 10001:10001$", dockerfile, re.M)
     assert not re.search(r"^ARG .*(TOKEN|SECRET|PASSWORD)", dockerfile, re.M | re.I)

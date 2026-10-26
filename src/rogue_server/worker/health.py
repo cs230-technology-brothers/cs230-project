@@ -22,6 +22,10 @@ class WorkerHealth:
         with self._lock:
             self._model_loaded = loaded
 
+    def model_loaded(self) -> bool:
+        with self._lock:
+            return self._model_loaded
+
     def healthy(self) -> bool:
         with self._lock:
             return self._model_loaded and time.monotonic() - self._beat < MAX_BEAT_AGE_SECONDS

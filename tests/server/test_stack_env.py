@@ -1,12 +1,15 @@
 """`just stack-env`: generated secrets, idempotent re-runs that keep secrets, mode 0600, no secret on stdout."""
 
 import importlib.util
+import os
 import re
 import stat
 import sys
 from pathlib import Path
 
 import pytest
+
+from rogue_authorship.release import RELEASES
 
 DEPLOY = Path(__file__).resolve().parents[2] / "deploy"
 TEMPLATE = DEPLOY / ".env.example"
@@ -68,15 +71,17 @@ def test_production_profile_keeps_the_template_and_has_no_dev_token(tmp_path: Pa
     }
 
 
-def test_dev_profile_is_loopback_with_fake_scorer_and_enroll_token(tmp_path: Path) -> None:
+def test_dev_profile_is_loopback_with_the_real_scorer_and_enroll_token(tmp_path: Path) -> None:
     env = parse(run(tmp_path, "--dev").read_text())
     assert env["ROGUE_ENV"] == "development"
     assert env["ROGUE_PUBLIC_URL"] == "http://localhost:8080"
     assert env["ROGUE_HOSTNAME"] == "localhost"
     assert env["ROGUE_REPLAY_URL"] == "http://proxy:8080"
     assert env["ROGUE_BIND_ADDR"] == "127.0.0.1"
-    assert env["ROGUE_SCORER"] == "fake"
-    assert env["ROGUE_MODEL_RELEASE"] == ""
+    assert env["ROGUE_SCORER"] == "real"
+    assert env["ROGUE_MODEL_RELEASE"] in RELEASES
+    assert env["ROGUE_MODELS_SOURCE"] == "../runs"
+    assert env["ROGUE_MODELS_USER"] == f"{os.getuid()}:{os.getgid()}"
     assert not {"ROGUE_HSTS_MAX_AGE", "ROGUE_TLS", "ROGUE_HTTPS_PORT"} & env.keys()
     assert re.fullmatch(r"rge_[A-Za-z0-9]{12}\.[A-Za-z0-9_-]{43}", env["ROGUE_DEV_ENROLL_TOKEN"])
 

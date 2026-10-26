@@ -25,6 +25,11 @@ def main() -> None:
         sys.exit(EX_CONFIG)
     assert settings.database_url is not None
     engine = make_engine(settings.database_url, "rogue-worker")
+    try:
+        scorer.register(engine)
+    except RealScorerUnavailableError as exc:
+        print(f"refusing to start: {exc}", file=sys.stderr)
+        sys.exit(EX_CONFIG)
     health = health_server.WorkerHealth()
     server = health_server.serve(health)
     stop = threading.Event()
