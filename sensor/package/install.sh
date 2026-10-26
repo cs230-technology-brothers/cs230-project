@@ -57,17 +57,37 @@ done
 nologin=$(command -v nologin || echo /usr/sbin/nologin)
 
 # --- Users: rogue (the agent; group rogue) and rogue-capture (also in group rogue, for the socket directory).
-getent group rogue >/dev/null || groupadd --system rogue
-if ! getent passwd rogue >/dev/null; then
-    useradd --system --gid rogue --no-create-home --home-dir /nonexistent --shell "$nologin" \
-        --comment "ROGUE sensor agent" rogue
-fi
-if ! getent passwd rogue-capture >/dev/null; then
-    useradd --system --user-group --groups rogue --no-create-home --home-dir /nonexistent --shell "$nologin" \
-        --comment "ROGUE sensor capture" rogue-capture
-else
-    usermod --append --groups rogue rogue-capture
-fi
+# Capture excludes the agent's uid in-kernel and uninstall.sh kills and deletes these accounts, so an account that
+# install.sh did not create (and record in $ACCOUNTS with its id) is refused rather than reused.
+ACCOUNTS=$CONF_DIR/accounts
+ACCOUNT_LIST="group:rogue group:rogue-capture passwd:rogue passwd:rogue-capture"
+id_of() { getent "$1" "$2" | cut -d: -f3; }
+recorded() { [ -f "$ACCOUNTS" ] && grep -qx "$1 $2 $(id_of "$1" "$2")" "$ACCOUNTS"; }
+for account in $ACCOUNT_LIST; do
+    kind=${account%:*}
+    name=${account#*:}
+    if getent "$kind" "$name" >/dev/null && ! recorded "$kind" "$name"; then
+        die "the $([ "$kind" = passwd ] && echo user || echo group) $name exists but was not created by install.sh; use a host without it"
+    fi
+done
+[ -d "$CONF_DIR" ] || install -d -m 0750 -o root -g root "$CONF_DIR"
+for account in $ACCOUNT_LIST; do
+    kind=${account%:*}
+    name=${account#*:}
+    getent "$kind" "$name" >/dev/null && continue
+    case $account in
+        group:*) groupadd --system "$name" ;;
+        passwd:rogue)
+            useradd --system --gid rogue --no-create-home --home-dir /nonexistent --shell "$nologin" \
+                --comment "ROGUE sensor agent" rogue ;;
+        passwd:rogue-capture)
+            useradd --system --gid rogue-capture --groups rogue --no-create-home --home-dir /nonexistent \
+                --shell "$nologin" --comment "ROGUE sensor capture" rogue-capture ;;
+    esac
+    echo "$kind $name $(id_of "$kind" "$name")" >>"$ACCOUNTS"
+    chmod 0644 "$ACCOUNTS"
+done
+usermod --append --groups rogue rogue-capture
 
 # --- Files: a fresh tree next to the old one, then swapped in.
 new=$(mktemp -d /opt/.rogue.new.XXXXXX)

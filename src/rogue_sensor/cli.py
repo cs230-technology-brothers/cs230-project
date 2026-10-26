@@ -32,7 +32,7 @@ from collections.abc import Sequence
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
-from urllib.parse import urlsplit
+from urllib.parse import quote, urlsplit
 
 from rogue_data.scrub_load import Scrubber, ScrubberUnavailableError, load
 from rogue_sensor.agent import (
@@ -125,9 +125,9 @@ def require_root(command: str) -> None:
 def common_args(args: argparse.Namespace) -> list[str]:
     out = []
     if args.config is not None:
-        out += ["--config", str(args.config)]
+        out += ["--config", str(args.config.absolute())]
     if args.state_dir is not None:
-        out += ["--state-dir", str(args.state_dir)]
+        out += ["--state-dir", str(args.state_dir.absolute())]
     return out
 
 
@@ -288,11 +288,20 @@ def cmd_enroll(args: argparse.Namespace) -> int:
         raise ClientError(f"server {url} not reachable: {str(error)[:200]}") from None
     if reply.status != 200:
         raise ClientError(f"server {url}/healthz answered {reply.status}")
-    state_dir = conf.state_dir
-    if not state_dir.exists():
+    state_dir = conf.state_dir.absolute()
+    try:
         user = pwd.getpwnam(SERVICE_USER)
-        state_dir.mkdir(mode=0o700)
-        os.chown(state_dir, user.pw_uid, user.pw_gid)
+    except KeyError:
+        raise ClientError(f"no user {SERVICE_USER}: run install.sh first") from None
+    try:
+        state_dir.parent.mkdir(mode=0o755, parents=True, exist_ok=True)
+        os.mkdir(state_dir, 0o700)
+    except FileExistsError:
+        pass  # the child checks it as the service user: a real 0700 directory it owns, never a symlink
+    except OSError as error:
+        raise ClientError(f"cannot create the state directory {state_dir}: {error.strerror}") from None
+    else:
+        os.chown(state_dir, user.pw_uid, user.pw_gid, follow_symlinks=False)
     child = ["enroll", "--no-service", "--token-stdin", "--server", url, *common_args(args)]
     if conf.ca_file:
         child += ["--ca-file", conf.ca_file]
@@ -384,7 +393,7 @@ def read_status(state_dir: Path) -> dict[str, Any]:
         out["server_scrubber_version"] = config.get("scrubber_version")
     spool = state_dir / SPOOL_NAME
     if spool.exists():
-        db = sqlite3.connect(f"file:{spool}?mode=ro", uri=True)
+        db = sqlite3.connect(f"file:{quote(str(spool.absolute()))}?mode=ro", uri=True)
         try:
             meta = {key: json.loads(value) for key, value in db.execute("SELECT key, value FROM meta")}
             events, size = db.execute("SELECT COUNT(*), COALESCE(SUM(size), 0) FROM events").fetchone()

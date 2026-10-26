@@ -336,6 +336,24 @@ def test_config_file_keys_are_checked(tmp_path: Path) -> None:
         cli.load_config(path)
 
 
+def test_paths_handed_to_the_service_user_child_are_absolute(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
+    monkeypatch.chdir(tmp_path)
+    args = cli.parser().parse_args(["status", "--config", "conf/sensor.toml", "--state-dir", "state"])
+    assert cli.common_args(args) == [
+        "--config",
+        str(tmp_path / "conf/sensor.toml"),
+        "--state-dir",
+        str(tmp_path / "state"),
+    ]
+
+
+def test_status_reads_a_spool_whose_path_has_uri_characters(tmp_path: Path) -> None:
+    state_dir = tmp_path / "odd?mode=rw#x%20"
+    state_dir.mkdir(mode=0o700)
+    Spool(state_dir / agent_mod.SPOOL_NAME).close()
+    assert cli.read_status(state_dir)["spool"]["events"] == 0
+
+
 # -- a whole agent run ---------------------------------------------------------------------------------------------
 
 

@@ -107,9 +107,11 @@ expect "opt-ins after a plain re-install" \
 expect "plain http refused without the opt-in" \
     "$(in_lab rogue-sensor selftest 2>&1 | grep -c 'refusing plain http' || true)" -ge 1
 
-# --- Uninstall: nothing left.
+# --- Uninstall: nothing left, including a state_dir configured in sensor.toml.
+in_lab sh -c 'install -d -m 0700 -o rogue -g rogue /srv/rogue-state && touch /srv/rogue-state/marker &&
+    sed -i "s|^state_dir *=.*|state_dir = \"/srv/rogue-state\"|" /etc/rogue/sensor.toml'
 in_lab rogue-sensor uninstall --yes >"$out.uninstall" 2>&1
-left=$(in_lab sh -c 'for p in /opt/rogue /etc/rogue /var/lib/rogue /run/rogue /usr/local/bin/rogue-sensor \
+left=$(in_lab sh -c 'for p in /opt/rogue /etc/rogue /var/lib/rogue /srv/rogue-state /run/rogue /usr/local/bin/rogue-sensor \
     /etc/systemd/system/rogue-capture.service /etc/systemd/system/rogue-agent.service \
     /etc/systemd/system/rogue-capture.service.d /etc/systemd/system/rogue-agent.service.d \
     /etc/systemd/system/multi-user.target.wants/rogue-capture.service \
@@ -120,6 +122,14 @@ left=$(in_lab sh -c 'for p in /opt/rogue /etc/rogue /var/lib/rogue /run/rogue /u
     pgrep -x rogue-capture >/dev/null && echo "rogue-capture running"
     systemctl list-units --all --no-legend "rogue-*" | grep . ; true' | tr '\n' ' ')
 expect "left after uninstall" "${left:-none}" = none
+
+# --- install.sh refuses an account it did not create (capture would exclude it and uninstall would delete it).
+in_lab useradd --system --no-create-home --shell /usr/sbin/nologin rogue
+refused=$(in_lab sh -c 'cd /root/dl && ./rogue-sensor-*/install.sh 2>&1; echo "exit=$?"' | tr '\n' ' ')
+expect "pre-existing account refused" "$(grep -c 'not created by install.sh.*exit=1' <<<"$refused" || true)" = 1
+expect "nothing installed after the refusal" "$(in_lab sh -c 'ls -d /etc/rogue /opt/rogue 2>/dev/null | wc -l')" = 0
+in_lab userdel rogue
+in_lab sh -c 'getent group rogue >/dev/null && groupdel rogue; true'
 
 # --- Revoke the host (the API has no delete).
 "${compose[@]}" exec -T api python -c "

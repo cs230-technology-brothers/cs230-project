@@ -21,8 +21,10 @@ a lab container on its compose network) needs `install.sh --allow-insecure-http`
 allow_insecure_http from its flags on every run: re-running it without a flag turns that setting off.
 
 Day to day: `sudo rogue-sensor start|stop|restart|status|selftest`. Remove everything (units, /opt/rogue,
-/etc/rogue, /var/lib/rogue with the spool and token, the users): `sudo rogue-sensor uninstall`, or
-`sudo /opt/rogue/uninstall.sh`.
+/etc/rogue, the state directory with the spool and token, the users): `sudo rogue-sensor uninstall`, or
+`sudo /opt/rogue/uninstall.sh`. install.sh creates the users and groups rogue and rogue-capture and records
+them in /etc/rogue/accounts; it refuses to run if one of them already exists without that record, and
+uninstall.sh deletes only recorded accounts.
 
 Layout:
   /opt/rogue/bin/rogue-capture       eBPF capture (systemd: rogue-capture.service, user rogue-capture, CAP_BPF and
