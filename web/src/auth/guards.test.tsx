@@ -5,6 +5,14 @@ import { HttpResponse, http } from "msw";
 import { describe, expect, it } from "vitest";
 import { server } from "../test/server";
 import { SESSION, renderApp } from "../test/render";
+import { MODEL, alertPage } from "../test/fixtures";
+
+// What the signed-in shell fetches besides the session: the header's model chip and the landing screens.
+const shell = [
+  http.get("/api/v1/model", () => HttpResponse.json(MODEL)),
+  http.get("/api/v1/alerts", () => HttpResponse.json(alertPage([]))),
+  http.get("/api/v1/hosts", () => HttpResponse.json({ items: [], next_cursor: null })),
+];
 
 const signedOut = http.get("/api/v1/auth/session", () =>
   HttpResponse.json({ error: "unauthenticated" }, { status: 401 }),
@@ -19,7 +27,10 @@ describe("route guard", () => {
   });
 
   it("shows the shell with the four nav entries when signed in", async () => {
-    server.use(http.get("/api/v1/auth/session", () => HttpResponse.json(SESSION)));
+    server.use(
+      http.get("/api/v1/auth/session", () => HttpResponse.json(SESSION)),
+      ...shell,
+    );
     renderApp("/alerts");
     const nav = await screen.findByRole("navigation", { name: "Primary" });
     expect(nav).toHaveTextContent(/Alerts\s*Sessions\s*Hosts\s*Model/);
@@ -52,6 +63,7 @@ describe("route guard", () => {
         signedIn = true;
         return HttpResponse.json(SESSION);
       }),
+      ...shell,
     );
     renderApp("/hosts");
     await userEvent.type(await screen.findByLabelText("Email"), "ana@lab.example");
@@ -66,6 +78,7 @@ describe("route guard", () => {
       http.post("/api/v1/auth/password", () =>
         HttpResponse.json({ error: "unauthenticated" }, { status: 401 }),
       ),
+      ...shell,
     );
     renderApp("/password");
     await userEvent.type(await screen.findByLabelText("Current password"), "old-password-1234");
@@ -76,7 +89,10 @@ describe("route guard", () => {
   });
 
   it("has no accessibility violations on the signed-in shell", async () => {
-    server.use(http.get("/api/v1/auth/session", () => HttpResponse.json(SESSION)));
+    server.use(
+      http.get("/api/v1/auth/session", () => HttpResponse.json(SESSION)),
+      ...shell,
+    );
     const { container } = renderApp("/alerts");
     await screen.findByRole("heading", { name: "Alerts" });
     expect(await axe(container)).toHaveNoViolations();
@@ -95,6 +111,7 @@ describe("route guard", () => {
         signedIn = false;
         return new HttpResponse(null, { status: 204 });
       }),
+      ...shell,
     );
     renderApp("/alerts");
     await userEvent.click(await screen.findByText(SESSION.user.email, { selector: "summary" }));

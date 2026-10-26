@@ -5,6 +5,7 @@ import { HttpResponse, http } from "msw";
 import { describe, expect, it } from "vitest";
 import { server } from "../test/server";
 import { SESSION, renderApp } from "../test/render";
+import { MODEL, alertPage } from "../test/fixtures";
 
 const forced = { ...SESSION, must_change_password: true };
 
@@ -24,7 +25,10 @@ describe("password change page", () => {
   });
 
   it("does not post when the confirmation differs", async () => {
-    server.use(http.get("/api/v1/auth/session", () => HttpResponse.json(SESSION)));
+    server.use(
+      http.get("/api/v1/auth/session", () => HttpResponse.json(SESSION)),
+      http.get("/api/v1/model", () => HttpResponse.json(MODEL)),
+    );
     renderApp("/password");
     await fill("old-password-1234", "new-password-5678", "new-password-9999");
     expect(await screen.findByRole("alert")).toHaveTextContent("differ");
@@ -68,6 +72,8 @@ describe("password change page", () => {
         token = request.headers.get("x-csrf-token");
         return new HttpResponse(null, { status: 204 });
       }),
+      http.get("/api/v1/model", () => HttpResponse.json(MODEL)),
+      http.get("/api/v1/alerts", () => HttpResponse.json(alertPage([]))),
     );
     renderApp("/password");
     await fill("old-password-1234", "new-password-5678", "new-password-5678");

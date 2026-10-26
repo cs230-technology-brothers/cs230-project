@@ -19,8 +19,22 @@ if (typeof window !== "undefined") {
     }) as unknown as MediaQueryList;
 }
 
+// The app swallows a failed fetch, so "error" alone only logs; collect the requests and fail the test in afterEach.
+const unhandled: string[] = [];
+
 beforeAll(() => {
-  server.listen({ onUnhandledFrame: "error" });
+  server.listen({
+    onUnhandledFrame({ frame, defaults }) {
+      const data = frame.data as { request?: Request } | undefined;
+      const request = data?.request;
+      unhandled.push(
+        request
+          ? `${request.method} ${new URL(request.url).pathname}${new URL(request.url).search}`
+          : frame.protocol,
+      );
+      defaults.error();
+    },
+  });
 });
 afterEach(() => {
   cleanup();
@@ -28,6 +42,8 @@ afterEach(() => {
   setCsrfToken(null);
   setUnauthenticatedHandler(null);
   if (typeof localStorage !== "undefined") localStorage.removeItem(THEME_KEY);
+  const missed = unhandled.splice(0);
+  if (missed.length > 0) throw new Error(`Requests without a mock handler:\n${missed.join("\n")}`);
 });
 afterAll(() => {
   server.close();
