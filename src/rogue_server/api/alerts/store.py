@@ -198,7 +198,7 @@ def set_verdict(engine: Engine, alert_id: UUID, verdict: str, actor: Actor) -> A
     with engine.begin() as conn:
         row = _lock(conn, alert_id)
         previous = conn.execute(
-            text("SELECT verdict FROM sessions WHERE id = :pk FOR UPDATE"), {"pk": row.session_pk}
+            text("SELECT verdict FROM sessions WHERE id = :pk FOR NO KEY UPDATE"), {"pk": row.session_pk}
         ).scalar_one()
         if previous != verdict:
             conn.execute(

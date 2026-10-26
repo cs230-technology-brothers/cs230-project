@@ -171,9 +171,29 @@ def _event(conn: Connection, alert_id: Any, kind: str, data: dict[str, Any]) -> 
     )
 
 
+CURRENT_KEYS = ("rolling", "rolling_max", "cusum", "cusum_max", "margin", "calibration_hash")
+
+
+def held_snapshot(held: Any, found: Evidence) -> dict[str, Any]:
+    """The snapshot of an alert whose severity stays above what the evidence now calls for.
+
+    The evidence that set the severity (margin, peaks, thresholds, calibration) stays, so the snapshot never
+    contradicts it; what the latest pass saw is under `current`, and the session counts are the latest.
+    """
+    old = held if isinstance(held, dict) else {}
+    current = {"severity": found.severity, **{k: found.snapshot[k] for k in CURRENT_KEYS}}
+    return {
+        **old,
+        "n_kept": found.snapshot["n_kept"],
+        "scrub_quarantined": found.snapshot["scrub_quarantined"],
+        "current": current,
+    }
+
+
 def apply(conn: Connection, session_pk: int, found: Evidence, calibration_hash: str) -> None:
     """One alert per session: severity only rises while open; a closed alert reopens only above its closing level."""
-    snapshot = json.dumps(found.snapshot)
+    snapshot_data = found.snapshot
+    snapshot = json.dumps(snapshot_data)
     row = conn.execute(
         text(
             "SELECT id, status, severity, closed_severity, trigger, snapshot FROM alerts"
@@ -209,7 +229,10 @@ def apply(conn: Connection, session_pk: int, found: Evidence, calibration_hash: 
     # a scrub-evasion alert takes over the model's trigger once the model alerts too
     model_trigger = row.trigger == "scrub_evasion" and found.trigger != "scrub_evasion"
     trigger, seq = (found.trigger, found.trigger_seq) if model_trigger else (None, None)
-    if kind == "severity" and new_severity == row.severity and not model_trigger and row.snapshot == found.snapshot:
+    if kind == "severity" and RANK[found.severity] < RANK[row.severity] and not model_trigger:
+        snapshot_data = held_snapshot(row.snapshot, found)
+        calibration_hash = snapshot_data.get("calibration_hash") or calibration_hash
+    if kind == "severity" and new_severity == row.severity and not model_trigger and row.snapshot == snapshot_data:
         return
     conn.execute(
         text(
@@ -222,7 +245,7 @@ def apply(conn: Connection, session_pk: int, found: Evidence, calibration_hash: 
             "severity": new_severity,
             "status": status,
             "hash": calibration_hash,
-            "snapshot": snapshot,
+            "snapshot": json.dumps(snapshot_data),
             "trigger": trigger,
             "seq": seq,
             "id": row.id,

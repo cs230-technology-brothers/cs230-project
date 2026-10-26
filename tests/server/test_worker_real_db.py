@@ -1,5 +1,6 @@
 """A full worker pass with the real scorer (stub predictor) against Postgres: score rows, session statistic, alerts."""
 
+import threading
 from collections.abc import Iterator
 
 import numpy as np
@@ -8,8 +9,10 @@ from sqlalchemy import Engine, text
 
 from rogue_authorship.release import DEFAULT_RELEASE, pinned
 from rogue_server import jobs, unwrap
+from rogue_server.api.alerts import store
 from rogue_server.calibration import load_calibration
 from rogue_server.migrate.roles import API, OWNER, WORKER
+from rogue_server.worker.alerts import Evidence, apply
 from rogue_server.worker.health import WorkerHealth
 from rogue_server.worker.runner import Worker
 from rogue_server.worker.scorer import RealScorer, RealScorerUnavailableError, ReleaseRecord
@@ -133,6 +136,7 @@ def test_a_full_pass_writes_rows_for_every_unit_and_the_session_statistic(
             ("shell_c", f"eval 'git status' {CWD}"),
             ("shell_c", f"eval 'ls {CWD}"),
             ("typed_line", "pwd\nwhoami"),
+            ("shell_c", f"eval 'ls' {CWD}; echo done"),
         ],
         nested={2: 1},
     )
@@ -162,6 +166,7 @@ def test_a_full_pass_writes_rows_for_every_unit_and_the_session_statistic(
         (5, 0, "skipped", "unwrap_failed", "claude-code-eval-v1"),
         (6, 0, "scored", None, None),
         (6, 1, "scored", None, None),
+        (7, 0, "skipped", "unwrap_unmatched_marker", None),
     ]
     assert {(r.model_tag, r.runtime) for r in rows} == {(DEFAULT_RELEASE, "cpu-fp32")}
     assert all(r.logodds == 10.0 for r in rows if r.status == "scored") and all(r.unwrap_version for r in rows)
@@ -209,6 +214,36 @@ def test_severity_rises_while_open_and_never_falls(
     run_pass(api, worker, stub, pk, -10.0)
     row, kinds = alert(wk, pk)
     assert row is not None and row.severity == "medium" and kinds == ["opened", "severity"]
+
+
+def test_a_held_severity_keeps_its_evidence_and_records_the_latest_pass_apart(
+    engines: tuple[Engine, Engine, Engine], worker: Worker, stub: Stub
+) -> None:
+    api, wk, _ = engines
+    pk, _ = seed_session(api, typed(6))
+    run_pass(api, worker, stub, pk, 10.0)
+    row, _ = alert(wk, pk)
+    assert row is not None and row.severity == "high"
+    first = row.snapshot
+    weaker = {**first, "margin": 0.3, "rolling_max": 1.0, "cusum_max": 2.0, "rolling": 0.5, "cusum": 0.0, "n_kept": 9}
+    with wk.begin() as conn:
+        apply(conn, pk, Evidence("low", "rolling", 3, weaker | {"scrub_quarantined": 0}), first["calibration_hash"])
+    row, kinds = alert(wk, pk)
+    assert row is not None and row.severity == "high" and kinds == ["opened"]
+    snapshot = row.snapshot
+    assert {k: snapshot[k] for k in ("margin", "rolling_max", "cusum_max", "rolling_threshold")} == {
+        k: first[k] for k in ("margin", "rolling_max", "cusum_max", "rolling_threshold")
+    }
+    assert snapshot["n_kept"] == 9
+    assert snapshot["current"] == {
+        "severity": "low",
+        "rolling": 0.5,
+        "rolling_max": 1.0,
+        "cusum": 0.0,
+        "cusum_max": 2.0,
+        "margin": 0.3,
+        "calibration_hash": first["calibration_hash"],
+    }
 
 
 def test_a_closed_alert_reopens_only_above_the_level_it_was_closed_at(
@@ -303,3 +338,30 @@ def test_registering_records_the_release_and_activation_and_refuses_a_different_
     assert activations == 1
     with pytest.raises(RealScorerUnavailableError, match="differs from the pinned"):
         scorer_for(Stub(), sha="0" * 64).register(wk)
+
+
+def test_a_verdict_does_not_wait_for_the_workers_foreign_key_lock_on_the_session(
+    engines: tuple[Engine, Engine, Engine], worker: Worker, stub: Stub
+) -> None:
+    api, wk, owner = engines
+    pk, _ = seed_session(api, typed(6))
+    run_pass(api, worker, stub, pk, 10.0)
+    row, _ = alert(wk, pk)
+    assert row is not None
+    with owner.begin() as conn:
+        user = conn.execute(
+            text("INSERT INTO users (email, password_hash, role) VALUES (:e, 'x', 'analyst') RETURNING id"),
+            {"e": f"verdict-{pk}@lab.test"},
+        ).scalar_one()
+    done = threading.Event()
+
+    def verdict() -> None:
+        store.set_verdict(api, row.id, "human", store.Actor(str(user), None))
+        done.set()
+
+    thread = threading.Thread(target=verdict, daemon=True)
+    with owner.begin() as conn:  # what the worker's inserts into session_scores and alerts hold while they run
+        conn.execute(text("SELECT 1 FROM sessions WHERE id = :pk FOR KEY SHARE"), {"pk": pk})
+        thread.start()
+        assert done.wait(10), "set_verdict is blocked by a FOR KEY SHARE lock on the session"
+    thread.join()
