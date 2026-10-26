@@ -52,7 +52,7 @@ def main() -> None:
         sys.exit(EX_CONFIG)
     try:
         run_dir = prepare(tag)
-    except (ValueError, OSError, RuntimeError) as exc:
+    except Exception as exc:  # any failure (truncated download, bad tar) is a config error (exit 78)
         print(f"refusing to start: {type(exc).__name__}: {exc}", file=sys.stderr)
         sys.exit(EX_CONFIG)
     print(f"release {tag} verified in {run_dir}")

@@ -411,6 +411,7 @@ def download_https(
             location = exc.headers.get("Location") if exc.code in (301, 302, 303, 307, 308) else None
             if not location or not location.startswith("https://"):
                 raise
+            exc.close()
             response = opener(_request(location, None, "application/octet-stream"), timeout=TIMEOUT)
         digest, size = hashlib.sha256(), 0
         with response, open(partial, "wb") as f:
