@@ -1,6 +1,6 @@
 # ADR 0002: Sensor toolchain
 
-Status: Proposed (2026-10-25, endpoint-engineer). Updated 2026-10-26 with the M0 spike results (`spikes/m0.md`: `uprobe_multi`, kernel floor 6.6, path hook, busybox applet) and with M2a: capture listens on the socket, self-exclusion and scope flags, `capture-proto.md`. Related: 0003 (redaction), 0005 (tokens); ingest contract in `architecture.md` section 4.
+Status: Proposed (2026-10-25, endpoint-engineer). Updated 2026-10-26 with the M0 spike results (`spikes/m0.md`: `uprobe_multi`, kernel floor 6.6, path hook, busybox applet) and with M2a: capture listens on the socket, self-exclusion and scope flags, `capture-proto.md`; and with M3: the package (bundled Python, plain package directory, agent uid exclusion). Related: 0003 (redaction), 0005 (tokens); ingest contract in `architecture.md` section 4.
 
 ## Context
 
@@ -62,3 +62,10 @@ A **hybrid, split by privilege**:
   - The Python side is fully unit-testable without root, with the same pytest as the rest of the repo.
 - **Record format:** the capture-to-agent format is internal and versioned. It is specified in [capture-proto.md](../capture-proto.md) (v1) and pinned by the golden frames in `sensor/testdata/proto/`. It is not the ingest contract.
 - **Upgrades:** scrubber or session changes ship as a Python package upgrade; the privileged binary is untouched.
+
+## Packaging (M3, 2026-10-26)
+
+- **Bundled Python.** The package ships a pinned [python-build-standalone](https://github.com/astral-sh/python-build-standalone) CPython 3.13 (`sensor/package/python.lock`, SHA256 checked at every build) instead of using the distro `python3`. The agent is stdlib-only and ran on Ubuntu 24.04's 3.12 and Debian 12's 3.11 in M2b, but the project targets 3.13, and testing one interpreter on every distro beats a version matrix. Cost: about 10 MB of the 13 MB tarball and one more pin to update for security fixes. Rejected: a uv-managed venv on the host (needs network and uv at install time), a wheel (would refuse 3.11 through `requires-python`), a zipapp on the distro Python (still the version matrix).
+- **Plain package directory.** `lib/rogue_sensor` and the four `rogue_data` scrubber modules are copied as source and put on the bundled Python's path by a `.pth`; no wheel, no installer, no site-packages of our own. The launcher runs `python3 -I -B -m rogue_sensor`. No bytecode is shipped (`marshal` output varies between runs, so it would break the deterministic build) or written (`/opt/rogue` is read-only to the services).
+- **uid exclusion.** Besides the tgid set, the BPF programs drop every task whose real uid (init user namespace) is the agent's (`--agent-uid`, a load-time constant). Root runs the CLI's `enroll`, `selftest` and `status` work as `rogue`, which the tgid set alone would capture because those processes are not the connected agent. Capture refuses uid 0. A task running as `rogue` is invisible, which only matters after the agent is compromised (it holds the token anyway).
+- **Root CLI, unprivileged services.** `install.sh` and `rogue-sensor enroll/start/stop/restart/uninstall` run as root; the services never do. Details in `architecture.md` sections 3 and 9.

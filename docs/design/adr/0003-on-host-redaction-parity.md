@@ -42,7 +42,7 @@ Status: Proposed (2026-10-25, endpoint-engineer). Related: 0002, 0006; ingest co
    - If a batch's `scrubber_version` is not the pinned release's, the server **stores the events with `status = unscored`**, and `api` writes their `unscored` score rows (`scrubber_mismatch`) at ingest, counted in the `unscored` map of the response, so the worker never needs batch data. It raises a host-health warning in the UI. Data is kept; automatic re-scoring after an upgrade is not in v1.
    - The server also re-runs `scrub` as defense in depth, in a process pool with a hard kill and a per-host cap on pool workers (budgets in `architecture.md` section 4); it's idempotent, so already-redacted text is unchanged. Any new hit **quarantines the event**: only the server-scrubbed text is kept, the event is neither scored nor exported, and it counts as a `late_redaction` host-health event. A timeout also quarantines it, with the placeholder `<REDACTED:scrub_timeout>`, which training data never had: the event is marked unscored and never reaches the model. Original text is never stored or logged.
 6. **Golden vectors:** `tests/scrub/golden.jsonl` holds `{"in", "out", "counts"}` per line, plus a header with `scrubber_version`. All inputs are synthetic fake secrets.
-   - It runs in the training CI, in the sensor CI and as `rogue-agent selftest` at every agent start.
+   - It runs in the training CI, in the sensor CI and as `rogue-sensor selftest` at every agent start.
    - If the selftest fails, the agent spools nothing and exits non-zero.
    - A logic change shows up as a golden diff, which forces regenerating the vectors and bumping `SCRUB_LOGIC`.
 
@@ -55,7 +55,7 @@ Status: Proposed (2026-10-25, endpoint-engineer). Related: 0002, 0006; ingest co
 
 ## Consequences
 
-- Hosts need Python 3.13 (uv-managed venv under `/opt/rogue`). That's acceptable on lab VMs.
+- Hosts need Python 3.13. The sensor package bundles a pinned python-build-standalone CPython 3.13 under `/opt/rogue/python` (ADR 0002, M3), so the distro's Python does not matter.
 - Small upstream changes in follow-up PRs:
   - add `SCRUBBER_VERSION` and `SCRUB_LOGIC` to `scrub.py`;
   - record `scrubber_version` per tag in `RELEASES` (`release.py`);
