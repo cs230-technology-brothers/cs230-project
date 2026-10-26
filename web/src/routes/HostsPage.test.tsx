@@ -8,6 +8,30 @@ import { renderApp } from "../test/render";
 import { server } from "../test/server";
 
 const SECRET = "rge_enroll_s3cr3t_value";
+const SHA = "ab".repeat(32);
+const PKG = {
+  arch: "arm64" as const,
+  file: "rogue-sensor-0.3.0-linux-arm64.tar.gz",
+  sha256: SHA,
+  size: 51_234_567,
+  version: "0.3.0",
+};
+const PACKAGES = { checksums_file: "SHA256SUMS", packages: [PKG], server_url: "http://proxy:8080" };
+const packages = (body: unknown) =>
+  http.get("/api/v1/sensor/package", () => HttpResponse.json(body as Record<string, unknown>));
+const created = http.post("/api/v1/hosts", () =>
+  HttpResponse.json(
+    { enrollment_token: SECRET, expires_at: "2099-01-01T00:00:00Z", host_id: "h9" },
+    { status: 201 },
+  ),
+);
+
+async function addHost(name: string) {
+  await userEvent.click(await screen.findByRole("button", { name: "Add host" }));
+  await userEvent.type(screen.getByLabelText("Host name"), name);
+  await userEvent.click(screen.getByRole("button", { name: "Add host and issue token" }));
+  return screen.findByRole("region", { name: `Enrollment token for ${name}` });
+}
 const SILENT = {
   ...HOST,
   id: "h2",
@@ -41,6 +65,7 @@ describe("hosts", () => {
     server.use(
       ...signedIn("admin"),
       http.get("/api/v1/hosts", () => HttpResponse.json({ items: [HOST], next_cursor: null })),
+      packages(PACKAGES),
       http.post("/api/v1/hosts", async ({ request }) => {
         body = await request.json();
         csrf = request.headers.get("x-csrf-token");
@@ -64,6 +89,102 @@ describe("hosts", () => {
 
     await userEvent.click(within(reveal).getByRole("button", { name: "Done, hide it" }));
     expect(screen.queryByDisplayValue(SECRET)).not.toBeInTheDocument();
+  });
+
+  describe("install steps after adding a host", () => {
+    const hosts = http.get("/api/v1/hosts", () =>
+      HttpResponse.json({ items: [], next_cursor: null }),
+    );
+
+    it("fills the steps from the API and copies each command", async () => {
+      const user = userEvent.setup();
+      server.use(...signedIn("admin"), hosts, created, packages(PACKAGES));
+      const { container } = renderApp("/hosts");
+      const reveal = await addHost("lab-vm-9");
+
+      const steps = await within(reveal).findByRole("list", {
+        name: "Install the sensor on the host",
+      });
+      expect(within(steps).getAllByRole("listitem")).toHaveLength(6);
+      const base = "http://proxy:8080/downloads/sensor";
+      expect(within(steps).getByLabelText("download commands")).toHaveTextContent(
+        `curl -fsSLO ${base}/${PKG.file} curl -fsSLO ${base}/SHA256SUMS`,
+      );
+      expect(within(steps).getByLabelText("verify command")).toHaveTextContent(
+        "sha256sum -c --ignore-missing SHA256SUMS",
+      );
+      expect(within(steps).getByLabelText("unpack command")).toHaveTextContent(
+        `tar xzf ${PKG.file}`,
+      );
+      expect(within(steps).getByLabelText("install command")).toHaveTextContent(
+        "sudo ./rogue-sensor-0.3.0/install.sh",
+      );
+      expect(within(steps).getByLabelText("enroll command")).toHaveTextContent(
+        "sudo rogue-sensor enroll --server http://proxy:8080",
+      );
+      expect(steps).toHaveTextContent(SHA);
+      expect(steps).toHaveTextContent("shows as active");
+      expect(steps).not.toHaveTextContent(SECRET);
+      expect(await axe(container)).toHaveNoViolations();
+
+      await user.click(within(steps).getByRole("button", { name: "Copy enroll command" }));
+      expect(await navigator.clipboard.readText()).toBe(
+        "sudo rogue-sensor enroll --server http://proxy:8080",
+      );
+      const block = within(steps).getByLabelText("enroll command").parentElement!;
+      expect(within(block).getByRole("status")).toHaveTextContent("Copied.");
+    });
+
+    it("falls back to the browser origin and lets the admin pick a package", async () => {
+      server.use(
+        ...signedIn("admin"),
+        hosts,
+        created,
+        packages({
+          ...PACKAGES,
+          server_url: null,
+          packages: [PKG, { ...PKG, arch: "amd64", file: "rogue-sensor-0.3.0-linux-amd64.tar.gz" }],
+        }),
+      );
+      renderApp("/hosts");
+      const reveal = await addHost("lab-vm-9");
+      const origin = window.location.origin;
+
+      expect(await within(reveal).findByLabelText("enroll command")).toHaveTextContent(
+        `--server ${origin}`,
+      );
+      await userEvent.selectOptions(within(reveal).getByLabelText("Package"), "0.3.0 · amd64");
+      expect(within(reveal).getByLabelText("download commands")).toHaveTextContent(
+        `${origin}/downloads/sensor/rogue-sensor-0.3.0-linux-amd64.tar.gz`,
+      );
+    });
+
+    it("says so and shows the build command when no package is published", async () => {
+      server.use(...signedIn("admin"), hosts, created, packages({ ...PACKAGES, packages: [] }));
+      renderApp("/hosts");
+      const reveal = await addHost("lab-vm-9");
+
+      expect(await within(reveal).findByText(/No sensor package is published/)).toBeInTheDocument();
+      expect(within(reveal).getByLabelText("build command")).toHaveTextContent(
+        "just sensor-package",
+      );
+      expect(within(reveal).queryByRole("list", { name: /Install the sensor/ })).toBeNull();
+      expect(within(reveal).getByLabelText("Enrollment token")).toHaveValue(SECRET);
+    });
+
+    it("keeps the token usable when the install steps fail to load", async () => {
+      server.use(
+        ...signedIn("admin"),
+        hosts,
+        created,
+        http.get("/api/v1/sensor/package", () => HttpResponse.json({}, { status: 503 })),
+      );
+      renderApp("/hosts");
+      const reveal = await addHost("lab-vm-9");
+
+      expect(await within(reveal).findByRole("alert")).toHaveTextContent("the server returned 503");
+      expect(within(reveal).getByLabelText("Enrollment token")).toHaveValue(SECRET);
+    });
   });
 
   it("states an empty fleet", async () => {

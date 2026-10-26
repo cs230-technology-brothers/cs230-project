@@ -130,6 +130,13 @@ export function useHosts() {
   });
 }
 
+export function useSensorPackages() {
+  return useQuery({
+    queryKey: ["sensor-packages"],
+    queryFn: () => must(api.GET("/api/v1/sensor/package")),
+  });
+}
+
 /** Triage calls answer the new AlertDetail; it replaces the cached one and stales the lists. */
 function useAlertMutation<V>(id: string, call: (v: V) => Promise<S["AlertDetail"]>) {
   const qc = useQueryClient();

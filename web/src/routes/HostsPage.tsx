@@ -4,6 +4,7 @@ import { useSession } from "../auth/session";
 import { ErrorNotice, describeError } from "../components/bits";
 import { age, count, duration, utc } from "../lib/format";
 import { usePageTitle } from "../lib/title";
+import { InstallSteps } from "./hosts/InstallSteps";
 
 type Issued = S["EnrollmentIssued"] & { name: string };
 
@@ -69,6 +70,7 @@ function TokenReveal({ issued, onDone }: { issued: Issued; onDone: () => void })
       <p className="verdict-status" role="status">
         {copied}
       </p>
+      <InstallSteps />
     </div>
   );
 }
