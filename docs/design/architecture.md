@@ -298,6 +298,7 @@ Error bodies carry a code, never echoed input.
 | `403` | token valid but `host_id` differs from the body's | as `401`; the server audits it |
 | `429`, `503` | rate limit, in-flight cap, pool busy (`busy`) or scrub budget exhausted (`scrub_budget`, nothing stored; the server accepts the batch from the 3rd attempt of one `batch_id` on, quarantining the unfinished events) | retry the same batch after `Retry-After` |
 | other `5xx` | server error | retry with backoff, same `batch_id` |
+| other `4xx` (`404`, `408`, `409`, `421`, ...) | a proxy or routing problem, not the batch | retry with backoff, same `batch_id`; never quarantined |
 
 Success body: `{batch_id, accepted, duplicates, quarantined: [{session_id, seq, kinds}], unscored: {reason: count}, unresolved_causes, server_time}`.
 

@@ -399,6 +399,16 @@ def test_4xx_batches_are_quarantined_with_the_reason_code_only(tmp_path: Path, s
     assert "SECRETTEXT" not in record.read_text()
 
 
+@pytest.mark.parametrize("status", [404, 408, 409, 421])
+def test_other_4xx_keep_the_batch_pending_for_a_retry(tmp_path: Path, status: int) -> None:
+    ingest, _ = make(tmp_path, Script(Response(status, {}, b'{"error": "x"}')), host=host_file())
+    ingest.state.save_pending("b1", b"body")
+    with pytest.raises(ClientError, match=f"unexpected status {status}"):
+        ingest.send_batch("b1", b"body")
+    assert [bid for bid, _ in ingest.state.pending()] == ["b1"]
+    assert list(ingest.state.quarantine_dir.iterdir()) == []
+
+
 def test_an_untrusted_error_body_never_becomes_the_reason(tmp_path: Path) -> None:
     script = Script(Response(422, {}, b'{"error": "<script>SECRETTEXT</script>"}'))
     ingest, _ = make(tmp_path, script, host=host_file())

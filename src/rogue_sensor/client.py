@@ -292,14 +292,15 @@ class Ingest:
     # -- batches ---------------------------------------------------------------------------------------------------
 
     def send_batch(self, batch_id: str, body: bytes) -> tuple[str, dict[str, Any] | None]:
-        """Send one stored gzip body. ("sent", response) on 200/202; ("quarantined", None) on a 4xx the server will
-        never accept; raises `ReenrollRequiredError` on 401/403 and keeps the batch pending."""
+        """Send one stored gzip body. ("sent", response) on 200/202; ("quarantined", None) on a status the server will
+        never accept (`QUARANTINE_STATUSES`); raises `ReenrollRequiredError` on 401/403 and `ClientError` on any other
+        status, keeping the batch pending for a retry."""
         reply = self.request("POST", "/api/v1/ingest/batches", self._token(), body, gzipped=True)
         self._auth_failed(reply)
         if reply.status in (200, 202):
             self.state.drop_pending(batch_id)
             return "sent", reply.json()
-        if 400 <= reply.status < 500:
+        if reply.status in QUARANTINE_STATUSES:
             sessions, events = count_batch(body)
             self.state.quarantine(batch_id, reply.status, reply.code(), sessions=sessions, events=events)
             return "quarantined", None
