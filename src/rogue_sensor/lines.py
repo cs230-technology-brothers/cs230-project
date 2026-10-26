@@ -18,6 +18,8 @@ OPENERS = {"if": "fi", "case": "esac", "for": "done", "while": "done", "until": 
 CLOSERS = frozenset(OPENERS.values())
 TRAILING_OPS = frozenset({"|", "&&", "||", "|&"})
 OPERATOR_CHARS = frozenset(";&|()<>")
+MAX_WORD = 8  # longer than every keyword, so a longer word is kept only as a prefix
+SUFFIX_BUDGET = 4  # the suffix search scans at most this many times the buffer's characters
 
 
 class _Scan:
@@ -53,7 +55,7 @@ class _Scan:
             if c == "\\":
                 if i == n - 1:
                     self.continued = True
-                word, quoted, last = word + line[i : i + 2], True, "word"
+                word, quoted, last = (word + line[i : i + 2])[:MAX_WORD], True, "word"
                 i += 2
                 continue
             if c == "$" and line[i + 1 : i + 2] == "'":
@@ -84,7 +86,7 @@ class _Scan:
                 last = op
                 i += len(op)
                 continue
-            word, last = word + c, "word"
+            word, last = (word + c if len(word) < MAX_WORD else word), "word"
             i += 1
         if self.quote is None:
             self._word(word, quoted)
@@ -110,29 +112,53 @@ class _Scan:
         return self.quote is None and not self.continued and not self.stack and not self.paren and not self.heredocs
 
 
-def is_complete(lines: list[str]) -> bool:
-    scan = _Scan()
-    pending: list[tuple[str, bool]] = []
-    for line in lines:
-        if pending:
-            delimiter, strip = pending[0]
+class _Command:
+    """Lines added one at a time; `complete()` is `is_complete` of all lines so far."""
+
+    def __init__(self) -> None:
+        self.scan = _Scan()
+        self.pending: list[tuple[str, bool]] = []
+
+    def add(self, line: str) -> None:
+        if self.pending:
+            delimiter, strip = self.pending[0]
             if (line.lstrip("\t") if strip else line) == delimiter:
-                pending.pop(0)
-            continue
-        scan.line(line)
-        pending, scan.heredocs = pending + scan.heredocs, []
-    scan.heredocs = pending
-    return scan.complete()
+                self.pending.pop(0)
+            return
+        self.scan.line(line)
+        self.pending += self.scan.heredocs
+        self.scan.heredocs = []
+
+    def complete(self) -> bool:
+        return not self.pending and self.scan.complete()
+
+
+def is_complete(lines: list[str]) -> bool:
+    command = _Command()
+    for line in lines:
+        command.add(line)
+    return command.complete()
 
 
 def command_lines(lines: list[str]) -> tuple[list[str], int]:
-    """(the lines of the command a boundary ended, how many stale lines in front were discarded)."""
+    """(the lines of the command a boundary ended, how many stale lines in front were discarded). Linear in the
+    buffer: one incremental pass, and a suffix search that gives up (keeping more text) past its budget."""
     start = 0
+    command = _Command()
     for end in range(1, len(lines)):
-        if is_complete(lines[start:end]):
-            start = end
-    if not is_complete(lines[start:]):
+        command.add(lines[end - 1])
+        if command.complete():
+            start, command = end, _Command()
+    if lines:
+        command.add(lines[-1])
+    if not command.complete():
+        budget = SUFFIX_BUDGET * sum(len(line) + 1 for line in lines[start:])
+        size = 0
         for suffix in range(len(lines) - 1, start - 1, -1):
+            size += len(lines[suffix]) + 1
+            budget -= size
+            if budget < 0:
+                break
             if is_complete(lines[suffix:]):
                 start = suffix
                 break

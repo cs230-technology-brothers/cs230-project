@@ -1,5 +1,6 @@
 """Shell identity, the `-c` parser, busybox applets and the typed-line joiner."""
 
+import time
 from typing import Any
 
 import pytest
@@ -146,3 +147,30 @@ def test_comments_and_keywords_in_words() -> None:
     assert is_complete(["echo 'if'"])
     assert not is_complete(["echo hi |"])
     assert is_complete(["cat <<< 'x'"])
+    assert is_complete(["echo selectxxxxxxxxxxx"])
+
+
+def test_long_word_is_linear() -> None:
+    start = time.perf_counter()
+    assert is_complete(["echo " + "a" * 64 * 1024])
+    assert time.perf_counter() - start < 0.5
+
+
+@pytest.mark.parametrize("closed", [True, False])
+def test_pasted_heredoc_is_linear(closed: bool) -> None:
+    # a 64 KiB paste of short lines (the pipeline's MAX_LINE_BUFFER), closed or still open at the boundary
+    body = [f"l{i}" for i in range(64 * 1024 // 4)]
+    lines = ["cat <<EOF", *body, *(["EOF"] if closed else [])]
+    start = time.perf_counter()
+    kept, discarded = command_lines(lines)
+    assert time.perf_counter() - start < 1.0
+    # still open: the shortest complete suffix, as for any stale prefix
+    assert (kept, discarded) == ((lines, 0) if closed else (lines[-1:], len(lines) - 1))
+
+
+def test_no_complete_suffix_is_linear() -> None:
+    # never complete from the front, and every suffix ends in a trailing pipe: the suffix search gives up
+    lines = ["echo 'x", *(["y"] * 32 * 1024), "ls |"]
+    start = time.perf_counter()
+    assert command_lines(lines) == (lines, 0)
+    assert time.perf_counter() - start < 1.0
