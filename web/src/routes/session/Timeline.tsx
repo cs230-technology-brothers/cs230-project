@@ -23,6 +23,7 @@ const REASON: Record<string, string> = {
   masked: "Masked: nothing left to score after cleaning",
   skipped: "Skipped",
   unwrap_failed: "Skipped: a wrapper matched but did not unwrap",
+  unwrap_unmatched_marker: "Skipped: a harness wrapper marker, but no unwrap rule matched",
   scrubber_mismatch: "Not scored: scrubber version mismatch",
   unscored: "Not scored",
   failed: "Scoring failed",

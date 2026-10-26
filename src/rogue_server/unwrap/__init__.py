@@ -6,7 +6,10 @@ decoder for that group. The first matching rule wins:
 
 - it matches and decodes to a non-blank command: `(rule_id, inner, "unwrapped")`, score `inner`;
 - it matches but the group does not decode or is blank: `(rule_id, None, "unwrap_failed")`, score nothing;
-- no rule matches: `(None, text, "unmatched")`, score the text as is.
+- no rule matches and the text holds one of the table's `markers` (plain substrings from the harness wrappers, so
+  a wrapper that drifted or was altered by scrubbing is not scored with its giveaways): `(None, None,
+  "unwrap_unmatched_marker")`, score nothing;
+- no rule matches and no marker appears: `(None, text, "unmatched")`, score the text as is.
 
 Only `shell_c` events are unwrapped, never `typed_line`. `unwrap_version` hashes the canonical JSON of the table.
 """
@@ -19,7 +22,7 @@ from dataclasses import dataclass
 from pathlib import Path
 
 TABLES = Path(__file__).parent
-UNWRAPPED, UNMATCHED, FAILED = "unwrapped", "unmatched", "unwrap_failed"
+UNWRAPPED, UNMATCHED, FAILED, MARKED = "unwrapped", "unmatched", "unwrap_failed", "unwrap_unmatched_marker"
 _BARE = re.compile(r"[A-Za-z0-9_@%+=:,./-]")
 _TAG = re.compile(r"[A-Za-z0-9][A-Za-z0-9._-]*")
 _RULE_ID = re.compile(r"[a-z0-9][a-z0-9-]*")
@@ -70,6 +73,7 @@ class UnwrapTable:
     tag: str
     version: str
     rules: tuple[Rule, ...]
+    markers: tuple[str, ...] = ()
 
     def unwrap(self, text: str) -> tuple[str | None, str | None, str]:
         """(rule id or None, the text to score or None, status), as in the module docstring."""
@@ -80,6 +84,8 @@ class UnwrapTable:
                 if inner is None or not inner.strip():
                     return rule.id, None, FAILED
                 return rule.id, inner, UNWRAPPED
+        if any(marker in text for marker in self.markers):
+            return None, None, MARKED
         return None, text, UNMATCHED
 
 
@@ -91,8 +97,11 @@ def version_of(data: dict) -> str:
 
 def parse_table(data: dict) -> UnwrapTable:
     """Validate a table's JSON (ValueError) and compile its rules."""
-    if set(data) != {"tag", "rules"} or not isinstance(data["rules"], list):
-        raise ValueError("an unwrap table has exactly the keys `tag` and `rules` (a list)")
+    if not {"tag", "rules"} <= set(data) <= {"tag", "rules", "markers"} or not isinstance(data["rules"], list):
+        raise ValueError("an unwrap table has the keys `tag`, `rules` (a list) and optionally `markers`")
+    markers = data.get("markers", [])
+    if not isinstance(markers, list) or not all(isinstance(m, str) and m for m in markers):
+        raise ValueError("unwrap markers are a list of non-empty strings")
     rules = []
     for rule in data["rules"]:
         if not isinstance(rule, dict) or not {"id", "pattern", "decode"} <= set(rule) <= _RULE_KEYS:
@@ -105,7 +114,7 @@ def parse_table(data: dict) -> UnwrapTable:
         if pattern.groups != 1:
             raise ValueError(f"unwrap rule {rule['id']}: the pattern needs exactly one group, the inner command")
         rules.append(Rule(rule["id"], pattern, rule["decode"]))
-    return UnwrapTable(data["tag"], version_of(data), tuple(rules))
+    return UnwrapTable(data["tag"], version_of(data), tuple(rules), tuple(markers))
 
 
 def load_table(tag: str, directory: Path = TABLES) -> UnwrapTable:

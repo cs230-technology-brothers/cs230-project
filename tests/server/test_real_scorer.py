@@ -67,6 +67,13 @@ def test_a_matched_wrapper_that_does_not_decode_is_skipped_not_scored() -> None:
     assert [(p.status, p.reason, p.text) for p in parts] == [("skipped", "unwrap_failed", None)]
 
 
+def test_a_drifted_wrapper_with_a_marker_is_skipped_not_scored_as_is() -> None:
+    parts = make().prepare("shell_c", f"eval 'ls' {CWD}; echo done")
+    assert [(p.status, p.reason, p.text, p.unwrap_rule) for p in parts] == [
+        ("skipped", "unwrap_unmatched_marker", None, None)
+    ]
+
+
 def test_a_typed_line_is_never_unwrapped() -> None:
     (part,) = make().prepare("typed_line", f"eval 'git status' {CWD}")
     assert part.status == "scored" and part.unwrap_rule is None and "eval" in (part.text or "")

@@ -13,7 +13,7 @@ from sqlalchemy import Engine, text
 from rogue_server.aggregate import Params
 from rogue_server.calibration import load_calibration
 from rogue_server.settings import Settings
-from rogue_server.unwrap import FAILED, UnwrapTable, load_table
+from rogue_server.unwrap import FAILED, MARKED, UnwrapTable, load_table
 
 FAKE_TAG = "fake-v0"
 RUNTIME = "cpu-fp32"
@@ -113,8 +113,8 @@ class RealScorer:
         rule = None
         if kind == "shell_c":  # never a typed line
             rule, inner, status = self.table.unwrap(text)
-            if status == FAILED or inner is None:
-                return [Prepared(0, "skipped", None, "unwrap_failed", rule)]
+            if status in (FAILED, MARKED) or inner is None:
+                return [Prepared(0, "skipped", None, status, rule)]
             text = inner
         pieces = split_commands(text)
         if not pieces:
@@ -229,7 +229,7 @@ def load_real_scorer(settings: Settings) -> RealScorer:
     run_dir = serving_dir(tag)
     if not run_dir.is_dir():
         raise FileNotFoundError(f"{run_dir} is missing: the models service prepares it")
-    release.ensure_run(run_dir, verify=True)
+    release.verify_run_against_release(run_dir, tag)  # not the in-dir manifest: whoever writes the volume writes that
     table = load_table(tag)
     calibration = load_calibration(tag)
     device = None if settings.rogue_device == "auto" else settings.rogue_device
@@ -257,5 +257,5 @@ def build_scorer(settings: Settings) -> Scorer:
         return FakeScorer()
     try:
         return load_real_scorer(settings)
-    except (ValueError, OSError, RuntimeError, ImportError) as exc:  # IntegrityError is a ValueError
+    except Exception as exc:  # any load failure is a config error (exit 78), not a traceback
         raise RealScorerUnavailableError(f"{type(exc).__name__}: {exc}") from exc

@@ -15,5 +15,10 @@
       "decode": "verbatim",
       "note": "Gemini CLI's shell tool: the command in a brace group, then its exit code and the process group written to a temp file. From the harness source; not yet seen in captured shell_c text."
     }
+  ],
+  "markers": [
+    "pwd -P >| /tmp/claude-",
+    "/tmp/shell_pgrep_",
+    "__code=$?; pgrep -g 0"
   ]
 }
