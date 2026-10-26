@@ -713,7 +713,7 @@ Dependencies:
 | 6 | `pyproject.toml` pins the `cu130` torch index; the CPU image needs the CPU index, and aarch64 is untested. Exact `uv` invocation. Gates phase 3 (phase 1 builds without `ml`) | app-engineer |
 | 7 | **Resolved.** `release.py` has `ROGUE_RUNS_DIR`, `RELEASES[tag] = {sha256, scrubber_version}`, a manifest written at extraction and `ensure_run(tag, verify=True)` / `verify_run()` (section 5, Model integrity). Downloading still needs `gh` | ml-engineer |
 | 8 | A Cloud Run worker needs CPU always allocated; GKE or ECS may suit better. CPU scoring throughput is unmeasured | app-engineer |
-| 9 | DESIGN.md's trace is a rolling 3-command mean P(AI) against a 0.80 line; the server's statistic is a rolling mean (k = 10) of log-odds against the calibrated `T_R`. How should the trace plot it, and how does the legend explain it? | ui-designer |
+| 9 | **Resolved.** The trace plots the server's rolling mean R and CUSUM S on a threshold-normalised axis (the rule is each statistic's own alert level), with a visible legend and the calibration bound (DESIGN.md "Trace strip") | ui-designer |
 | 10 | `rogue_data.scrub` and `SCRUBBER_VERSION` must land on `main`; the `scrubber_version` goes into `RELEASES[tag]` in `release.py`, not into the bundle, and `src/rogue_sensor` into the wheel. Merge order | user |
 | 11 | `<REDACTED:kind>` frequencies may differ by class in training (agent sandboxes seed fake keys), a possible shortcut. Check | ml-engineer |
 | 12 | Typed text on hosts (tab completion, history recall) may differ from how human corpora record keystrokes. Compare captured lab text with KYPO and EDURange | ml-engineer |

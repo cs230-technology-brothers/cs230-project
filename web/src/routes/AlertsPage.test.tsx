@@ -1,3 +1,4 @@
+import { focusManager } from "@tanstack/react-query";
 import { screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { axe } from "jest-axe";
@@ -57,6 +58,33 @@ describe("alerts queue", () => {
     const empty = await screen.findByText(/No open alerts/);
     expect(empty).toHaveTextContent("model authorship-20261024-131347");
     expect(document.title).toBe("Alerts · ROGUE");
+  });
+
+  it("announces new alerts from a poll in a status region and updates the title", async () => {
+    let n = 1;
+    server.use(
+      ...signedIn(),
+      http.get("/api/v1/alerts", () =>
+        HttpResponse.json(
+          alertPage(
+            Array.from({ length: n }, (_, i) => ({ ...ALERT, id: `${ALERT.id.slice(0, -1)}${i}` })),
+            n,
+          ),
+        ),
+      ),
+    );
+    renderApp("/alerts");
+    await waitFor(() => {
+      expect(document.title).toBe("(1) Alerts · ROGUE");
+    });
+    n = 3;
+    focusManager.setFocused(false);
+    focusManager.setFocused(true);
+    await waitFor(() => {
+      expect(document.title).toBe("(3) Alerts · ROGUE");
+    });
+    expect(screen.getByRole("status")).toHaveTextContent(/^2 new alerts at \d\d:\d\d/);
+    focusManager.setFocused(undefined);
   });
 
   it("shows the cause and a retry when the server fails", async () => {

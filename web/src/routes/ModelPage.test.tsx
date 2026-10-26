@@ -63,4 +63,15 @@ describe("model page", () => {
     expect(screen.getByText(/Nothing is scoring/)).toBeInTheDocument();
     expect(screen.getByText("No releases registered.")).toBeInTheDocument();
   });
+
+  it("shows the cause and a retry when the status call fails", async () => {
+    server.use(
+      http.get("/api/v1/model", () => HttpResponse.json({ error: "boom" }, { status: 503 })),
+      ...signedIn(),
+      http.get("/api/v1/model/releases", () => HttpResponse.json(RELEASES)),
+    );
+    renderApp("/model");
+    const alerts = await screen.findAllByRole("alert");
+    expect(alerts.some((a) => a.textContent.includes("the server returned 503"))).toBe(true);
+  });
 });

@@ -321,11 +321,23 @@ Four 4px × 0.75rem pips, 2px gap, 1px `currentColor` border, filled when on, 1p
 Columns: Trace · # (row header, right-aligned, `--text-2` 0.75rem) · Time · Capture (`tty` / `sh -c`; tooltip "How the line was captured. Shown for context; never model input.") · Command (100% width) · P(AI) (score chip, no bar). Rows have `id="cmd-N"`; hover `--hover-bg`; `:target` gets `--sel-bg` and the 3px `--brand` bar on `#`. Row dividers are 60% `--divider`. The heading meta states the line count. The facts list states what was scored ("25 of 25 lines (12 typed, 13 via `sh -c`)") and what was context only ("61 child `execve` argv, not scored").
 
 ### Trace strip (signature)
-A 3rem (48px) gutter left of `#`, ground `color-mix(--bg 60%, --surface)`, header "Trace ≥ 0.80" (sr-only: "Trace: rolling 3-command mean P(AI); notches mark threshold crossings").
-- Plots the rolling 3-command mean P(AI) horizontally: x = 8% + P × 84%, so the alert threshold sits at 75.2%.
-- Per row SVG: dashed vertical threshold (`--text-2`, 1px, dash 3 3); pen segments (`--brand`, 1.75px, round caps) from the midpoint with the previous row to this row's value at y = 13px, then on to the midpoint with the next row, so the line is continuous across rows of any height; a 2.5px-radius dot in the class color of the rolling mean.
-- Crossing notches: 12 × 10px links at the threshold, ▲ `--ai` upward, ▼ `--text-2` downward, `href="#cmd-N"`, sr-only "Trace crosses the alert threshold upward at command 11". The same crossings are listed as links in the "Trace crossings" side block.
+A 3rem (48px) gutter left of `#`, ground `color-mix(--bg 60%, --surface)`, header "Trace" (sr-only: "Trace: rolling mean and CUSUM of AI evidence against their alert levels; notches mark crossings").
+
+**Decision (architecture.md Q9).** The trace plots the server's own statistics, not a P(AI) average: the rolling mean R of clipped log-odds over the last k scored commands (k = 10, alerts at R ≥ `T_R`) and the CUSUM S (alerts at S ≥ h). They live on different scales, so the axis is **threshold-normalised**: the dashed rule sits at x = 60% and is each statistic's own alert level. Left of the rule, R maps linearly from −clip to `T_R` and S from 0 to h (x 8% → 60%); right of it, R maps from `T_R` to `A_ref` and S from h to 2h (x 60% → 92%, clamped), so the distance past the rule is the severity margin. All values come from the release's calibration summary on the events page. With no calibration, R uses a plain −clip..clip axis with the rule at 0 log-odds (P = 0.5), no CUSUM is drawn, and the legend says no alert can open.
+- Per row SVG: dashed vertical rule (`--text-2`, 1px, dash 3 3); R pen (`--brand`, 1.75px, round caps) and S line (`--text`, 1.25px, dotted 1 2.5) each run from the midpoint with the previous row to this row's value at y = 13px, then on to the midpoint with the next row, so both are continuous across rows of any height.
+- R dot: ▲ (`--ai`) at or past `T_R`, ● (`--human`) below it. Hollow (`--surface` fill, class-color stroke) while fewer than `n_min` commands are scored, since neither statistic alerts yet.
+- Crossing notches: 12 × 10px links at the rule, ▲ `--ai` upward, ▼ `--text-2` downward, one per statistic, `href="#cmd-N"`, sr-only "Rolling mean crosses its alert level upward at command 11". The same crossings are listed as links in the "Trace crossings" nav.
+- **Legend** (visible, under the timeline head, `.trace-legend`): pen swatch "Rolling mean: average AI evidence (log-odds) of the last k scored commands; alerts at ≥ `T_R`", dotted swatch "CUSUM: evidence that keeps adding up; alerts at ≥ h", rule swatch "The dashed rule is each line's own alert level; right of it, the distance is the severity margin. Neither alerts before `n_min` scored commands (hollow dot)." Then the calibration note: `Provisional` / `Calibrated` tag and "false alarms ≤ x% of human sessions (95% upper bound, k of n held-out)".
 - Hover and target do not tint the gutter, so the chart stays continuous. SVG is `aria-hidden`.
+
+### Session evidence (list rows)
+Alert and session rows show the triggering statistic's peak against its calibrated level as a score chip: shape + "R peak 2.50" + "≥ 1.20" (`.score__thr`). CUSUM alerts show "S peak". Scrub-evasion alerts show "N quarantined (not model evidence)"; unscored sessions show "Not scored yet"; an uncalibrated release shows the bare peak with "· uncalibrated".
+
+### Enrollment token reveal (Hosts, admin only)
+"Add host" opens an inline form (name pattern and 64-char limit stated in the hint). On success a `.panel.reveal` region shows the token once in a read-only mono input (select-on-focus) with Copy and "Done, hide it". The copy reads "**Shown once.** … ROGUE keeps only a hash and cannot show it again. It expires …". The token lives only in component state; leaving the page drops it. Copy results go to a `role="status"` line. Analysts see no admin actions.
+
+### Model page
+Fact lists, no charts. Active release (tag, scrubber and unwrap versions, thresholds as "alert ≥ 0.9964 · balanced ≥ 0.50"), calibration (`Provisional`/`Calibrated` tag, `T_R`, h, k, n_min, "k of n human sessions · 95% upper bound x%"), runtime and queue ("3 jobs queued · 1 running · 0 failed"), worker status as a label ("Running", "Stale heartbeat", "No scoring worker" plus "Nothing is scoring: …"), then a releases table with the tag as row header and a 12-char sha256 prefix (full hash in the tooltip).
 
 ### `<REDACTED:kind>` token
 Inline in the command text, literal `<REDACTED:aws_key>` in mono, `white-space: nowrap`. `--text` on a −45° hatch (`--redact-bg` 5px, `--redact-hatch` 2px), 1px dashed `--redact-border`, 2px radius, padding 0 0.25em. Tooltip "Redacted on the host before upload: aws_key". The kind is part of the visible text, so it is read by screen readers and survives copy.
@@ -390,7 +402,7 @@ Nothing else animates: no transforms, no layout motion, no chart drawing. Under 
 1. **Light low vs. medium severity** (`#666F36` vs `#7D6724`) are close; only the pips and label separate them.
 2. **Thresholds live in `title` tooltips** on per-command chips, which keyboard and touch users can't open. The legend, header chip and facts list do show them; consider a visible threshold in the timeline P(AI) header.
 3. **Notch target size** is 12 × 10px, under WCAG 2.2's 24px target minimum; the linked "Trace crossings" list is the equivalent control that satisfies 2.5.8. Keep it.
-4. **Trace dot vs. row chip** can disagree by design (dot = rolling mean, chip = this command; e.g. #9 dot Human, chip AI 0.91). Needs a legend line.
+4. **Trace dot vs. row chip** can disagree by design (dot = rolling mean R against `T_R`, chip = this command's P(AI) against the alert threshold). The legend names the dot as the rolling mean; a separate line making the disagreement explicit is still open.
 5. **Dark `--hover-bg` equals `--elevated`** (`#2E2D29`): a hovered theme segment looks like the checked one except for the underline.
 6. **Off-scale value:** alert cell padding `0.28rem` is not on the spacing scale (nearest steps 0.25 / 0.375rem).
 7. **Dead hooks:** empty `.redact__icon` span (`display: none`) and unused `t--ai/t--unc/t--human` row classes.

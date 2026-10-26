@@ -76,4 +76,15 @@ describe("hosts", () => {
       await screen.findByText("No hosts enrolled yet. Add one to issue its enrollment token."),
     ).toBeInTheDocument();
   });
+
+  it("shows the cause and a retry when the server fails", async () => {
+    server.use(
+      ...signedIn(),
+      http.get("/api/v1/hosts", () => HttpResponse.json({ error: "boom" }, { status: 503 })),
+    );
+    renderApp("/hosts");
+    const alert = await screen.findByRole("alert");
+    expect(alert).toHaveTextContent("the server returned 503");
+    expect(within(alert).getByRole("button", { name: "Retry" })).toBeInTheDocument();
+  });
 });
