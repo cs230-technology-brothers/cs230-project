@@ -259,6 +259,7 @@ sensor-format:
     sensor/scripts/toolchain.sh gofmt -w cmd internal
 
 # The sensor package version: pyproject's version, the short commit, and .dirty when the package inputs have changes
+# (tracked or untracked)
 [private]
 _sensor-version:
     #!/usr/bin/env bash
@@ -270,17 +271,33 @@ _sensor-version:
 
 # Build the installable sensor package in Docker: dist/sensor/rogue-sensor-<version>-linux-arm64.tar.gz (rogue-capture,
 # a pinned python-build-standalone runtime, the agent, systemd units, install.sh and uninstall.sh) and
-# dist/sensor/SHA256SUMS. Deterministic for a given commit (sensor/package/build.sh). arm64 only for now.
+# dist/sensor/SHA256SUMS for this build only (older tarballs are deleted). Deterministic for a given commit
+# (sensor/package/build.sh). Packs tracked files only (git archive). A .dirty build is refused unless
+# ROGUE_SENSOR_DIRTY=1, which packs the tracked changes (git stash create) but never untracked files. arm64 only.
 sensor-package:
     #!/usr/bin/env bash
     set -euo pipefail
     case "$(uname -m)" in aarch64|arm64) arch=arm64 ;; *) echo "only linux-arm64 builds for now (bpf/vmlinux.h is this machine's)" >&2; exit 1 ;; esac
     version=$(just _sensor-version)
-    sensor/scripts/toolchain.sh go build -trimpath -ldflags "-s -w -X main.version=$version" -o bin/rogue-capture ./cmd/rogue-capture
+    rev=HEAD
+    if [[ $version == *.dirty ]]; then
+        if [[ -z "${ROGUE_SENSOR_DIRTY:-}" ]]; then
+            git status --short -- sensor src/rogue_sensor src/rogue_data/__init__.py 'src/rogue_data/scrub*.py' >&2
+            echo "package inputs have uncommitted or untracked changes: commit them, or set ROGUE_SENSOR_DIRTY=1" >&2
+            exit 1
+        fi
+        rev=$(git stash create)
+        rev=${rev:-HEAD}
+    fi
     mkdir -p dist/sensor sensor/.cache/python
+    src=$(mktemp -d "$PWD/sensor/.cache/src.XXXXXX")
+    trap 'rm -rf "$src"' EXIT
+    git archive "$rev" -- sensor src/rogue_sensor src/rogue_data | tar -C "$src" -xf -
+    sensor/scripts/toolchain.sh go build -trimpath -ldflags "-s -w -X main.version=$version" -o bin/rogue-capture ./cmd/rogue-capture
+    install -D -m 0755 sensor/bin/rogue-capture "$src/sensor/bin/rogue-capture"
     docker run --rm --user "$(id -u):$(id -g)" -e HOME=/tmp -e VERSION="$version" -e ARCH="$arch" \
         -e SOURCE_DATE_EPOCH="$(git log -1 --format=%ct)" -e COMMIT="$(git rev-parse HEAD)" \
-        -v "$PWD:/src:ro" -v "$PWD/sensor/.cache/python:/cache" -v "$PWD/dist/sensor:/out" \
+        -v "$src:/src:ro" -v "$PWD/sensor/.cache/python:/cache" -v "$PWD/dist/sensor:/out" \
         rogue-sensor-build sh /src/sensor/package/build.sh
 
 # Development only: start a disposable lab host container rogue-lab-<distro> (systemd as PID 1, private cgroupns) on

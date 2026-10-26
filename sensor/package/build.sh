@@ -1,6 +1,7 @@
 #!/bin/sh
-# Assemble the sensor package. Runs in the rogue-sensor-build container (`just sensor-package`), with the project at
-# /src (read-only), the Python download cache at /cache and the output directory at /out. Deterministic for the same
+# Assemble the sensor package. Runs in the rogue-sensor-build container (`just sensor-package`), with /src (read-only)
+# holding the git-archived package inputs plus sensor/bin/rogue-capture, the Python download cache at /cache and the
+# output directory at /out. Deterministic for the same
 # inputs: sorted entries, every mtime SOURCE_DATE_EPOCH, owner 0:0, gzip -n. No bytecode: marshal output of modules
 # the compiling interpreter has imported varies between runs, so it would break that; `rogue-sensor` runs with -B.
 set -eu
@@ -85,6 +86,7 @@ tar -C "$work" --sort=name --format=gnu --mtime="@$SOURCE_DATE_EPOCH" --owner=0 
     -cf - "$name" | gzip -9n >"$out.tmp"
 mv "$out.tmp" "$out"
 cd /out
-sha256sum rogue-sensor-*-linux-*.tar.gz >SHA256SUMS.tmp
+find . -maxdepth 1 -name 'rogue-sensor-*-linux-*.tar.gz' ! -name "${out##*/}" -exec rm -f {} +
+sha256sum "${out##*/}" >SHA256SUMS.tmp
 mv SHA256SUMS.tmp SHA256SUMS
 echo "$out $(du -h "$out" | cut -f1) $(sha256sum "$out" | cut -d' ' -f1)"
