@@ -20,7 +20,7 @@ from typing import Any
 from rogue_sensor.build import Limits, iso, name_hmac, prepare_text
 from rogue_sensor.capture_proto import named_counters
 from rogue_sensor.lines import command_lines
-from rogue_sensor.shells import ShellIdentity, command_string
+from rogue_sensor.shells import ShellIdentity, command_index
 
 UNSET_UID = 0xFFFFFFFF
 NS = 1_000_000_000
@@ -38,6 +38,10 @@ MAX_LINE_BUFFER = 64 * 1024  # raw bytes of one interactive shell's pending line
 EXEC_RATE = 20.0  # context execs per second per session, after the burst
 EXEC_BURST = 500.0
 LOST_COUNTERS = ("exec_ring_drops", "line_ring_drops", "queue_drops", "send_errors", "decode_errors")
+REORDER_MAX_BYTES = 32 << 20
+RECORD_OVERHEAD = 512  # a decoded record's dict and ints, roughly
+ARG_OVERHEAD = 56  # one str object
+EXEC_KEEP_SLACK = 1024  # argv bytes kept beyond max_context_bytes, so the scrubber sees past the cut
 
 ProcKey = tuple[int, int]
 Scrub = Callable[[str], tuple[str, Counter[str]]]
@@ -116,25 +120,51 @@ def _is_service(comm: str) -> bool:
     return comm in SERVICE_COMMS or comm.startswith(SERVICE_PREFIXES)
 
 
-class Reorder:
-    """Order records of the two rings by `ts`: each waits `window_s` after arrival (or until `max_items` pile up)."""
+def record_size(rec: dict[str, Any]) -> int:
+    """Rough in-memory size of a decoded record."""
+    if rec["type"] == "exec":
+        strings = [rec["path"], rec["filename"], rec["interp"], rec["dentry"], *rec["argv"]]
+        return RECORD_OVERHEAD + sum(len(s) + ARG_OVERHEAD for s in strings)
+    if rec["type"] == "line":
+        return RECORD_OVERHEAD + len(rec["text"])
+    return RECORD_OVERHEAD
 
-    def __init__(self, window_s: float = 1.0, max_items: int = 50_000, clock: Callable[[], float] = time.monotonic):
+
+class Reorder:
+    """Order records of the two rings by `ts`: each waits `window_s` after arrival, or less once `max_items` or
+    `max_bytes` pile up."""
+
+    def __init__(
+        self,
+        window_s: float = 1.0,
+        max_items: int = 50_000,
+        max_bytes: int = REORDER_MAX_BYTES,
+        clock: Callable[[], float] = time.monotonic,
+    ):
         self.window_s = window_s
         self.max_items = max_items
+        self.max_bytes = max_bytes
         self.clock = clock
-        self.heap: list[tuple[int, int, float, dict[str, Any]]] = []
+        self.heap: list[tuple[int, int, float, int, dict[str, Any]]] = []
         self.count = 0
+        self.bytes = 0
 
     def push(self, rec: dict[str, Any]) -> None:
         self.count += 1
-        heapq.heappush(self.heap, (rec["ts"], self.count, self.clock(), rec))
+        size = record_size(rec)
+        self.bytes += size
+        heapq.heappush(self.heap, (rec["ts"], self.count, self.clock(), size, rec))
+
+    def full(self) -> bool:
+        return len(self.heap) > self.max_items or self.bytes > self.max_bytes
 
     def ready(self, *, force: bool = False) -> list[dict[str, Any]]:
         out = []
         now = self.clock()
-        while self.heap and (force or len(self.heap) > self.max_items or now - self.heap[0][2] >= self.window_s):
-            out.append(heapq.heappop(self.heap)[3])
+        while self.heap and (force or self.full() or now - self.heap[0][2] >= self.window_s):
+            item = heapq.heappop(self.heap)
+            self.bytes -= item[3]
+            out.append(item[4])
         return out
 
 
@@ -428,6 +458,26 @@ class Pipeline:
         session.tokens -= 1.0
         return True
 
+    def admit(self, rec: dict[str, Any]) -> dict[str, Any]:
+        """Trim a non-shell exec's argv to what its context event can use, before it waits in the reorder buffer."""
+        if rec["type"] != "exec":
+            return rec
+        rec["shell"] = self.identity.classify(rec)
+        if rec["shell"][0]:
+            return rec
+        budget = self.limits.max_context_bytes + EXEC_KEEP_SLACK
+        kept: list[str] = []
+        for arg in rec["argv"]:
+            if budget <= 0:
+                rec["argv_truncated"] = True
+                break
+            if len(arg) > budget:
+                arg, rec["argv_truncated"] = arg[:budget], True
+            kept.append(arg)
+            budget -= len(arg) + 1
+        rec["argv"] = kept
+        return rec
+
     def _on_exec(self, rec: dict[str, Any]) -> None:
         key = _key(rec)
         existing = self.procs.get(key)
@@ -436,8 +486,9 @@ class Pipeline:
             anchor, cause = existing.anchor, existing.owner
         else:
             anchor, cause = self._anchor_for(rec, parent), parent.owner if parent else None
-        is_shell, start, _family = self.identity.classify(rec)
-        c_string, script = command_string(rec["argv"], start) if is_shell else (None, False)
+        is_shell, start, _family = rec.get("shell") or self.identity.classify(rec)
+        c_index, script = command_index(rec["argv"], start) if is_shell else (None, False)
+        c_string = rec["argv"][c_index] if c_index is not None else None
         proc = Proc(
             tgid=rec["tgid"],
             start=rec["start_ns"],
@@ -463,7 +514,7 @@ class Pipeline:
         context = self._context(proc, rec["has_tty"])
         if unit:
             assert c_string is not None
-            truncated = rec["argv_truncated"] and rec["argv"][-1] is c_string  # the cut fell inside the string
+            truncated = rec["argv_truncated"] and c_index == len(rec["argv"]) - 1  # the cut fell inside the string
             seq = self._emit(
                 session, "shell_c", rec["ts"], c_string, raw_truncated=truncated, context=context, cause=cause
             )

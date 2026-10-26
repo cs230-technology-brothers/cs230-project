@@ -112,11 +112,17 @@ def parse_shell_args(args: list[str]) -> tuple[set[str], int]:
     return letters, i
 
 
-def command_string(argv: list[str], start: int) -> tuple[str | None, bool]:
-    """(the `-c` string, whether the shell runs a script file). The string is None when `-c` is absent or has no
-    operand (the shell would fail)."""
+def command_index(argv: list[str], start: int) -> tuple[int | None, bool]:
+    """(index of the `-c` string in argv, whether the shell runs a script file). The index is None when `-c` is
+    absent or has no operand (the shell would fail)."""
     args = argv[start:]
     letters, operand = parse_shell_args(args)
     if "c" in letters:
-        return (args[operand] if operand < len(args) else None), False
+        return (start + operand if operand < len(args) else None), False
     return None, operand < len(args) and "s" not in letters
+
+
+def command_string(argv: list[str], start: int) -> tuple[str | None, bool]:
+    """(the `-c` string, whether the shell runs a script file)."""
+    index, script = command_index(argv, start)
+    return (argv[index] if index is not None else None), script

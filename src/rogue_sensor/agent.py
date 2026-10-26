@@ -335,7 +335,10 @@ class Agent:
             for rec in records:
                 kind = rec["type"]
                 if kind in ("exec", "exit", "line", "boundary"):
-                    reorder.push(rec)
+                    reorder.push(pipeline.admit(rec))
+                    if reorder.full():
+                        for ready in reorder.ready():
+                            safe(ready)
                 elif kind == "hello":
                     for ready in reorder.ready(force=True):
                         safe(ready)

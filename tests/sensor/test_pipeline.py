@@ -359,11 +359,45 @@ def test_capture_loss_counters_survive_a_capture_restart() -> None:
 def test_reorder_buffer_orders_the_two_rings_by_ts() -> None:
     now = [0.0]
     reorder = Reorder(window_s=1.0, clock=lambda: now[0])
-    reorder.push({"ts": 20, "type": "exec"})
+    reorder.push({"ts": 20, "type": "exit"})
     reorder.push({"ts": 10, "type": "boundary"})
     assert reorder.ready() == []
     now[0] = 1.5
     assert [r["ts"] for r in reorder.ready()] == [10, 20]
+
+
+def test_reorder_buffer_is_bounded_by_bytes() -> None:
+    reorder = Reorder(window_s=60.0, max_bytes=100_000, clock=lambda: 0.0)
+    for ts in range(50):
+        reorder.push({"ts": ts, "type": "line", "text": "x" * 10_000})
+    assert reorder.full()
+    out = reorder.ready()
+    assert [r["ts"] for r in out] == list(range(len(out)))
+    assert not reorder.full() and reorder.bytes <= 100_000 and len(reorder.heap) == 50 - len(out)
+
+
+def test_admit_trims_context_argv_but_keeps_shell_c_strings() -> None:
+    sim = Sim()
+    records: list[dict[str, Any]] = []
+    sim.sink = lambda rec: records.append(sim.p.admit(rec))
+    sim.exec(700, ["/bin/true", *(["y" * 4000] * 4)], parent=1)
+    sim.exec(701, ["bash", "-c", "echo " + "z" * 15_000, "zero"], parent=1)
+    context, shell = records
+    assert sum(map(len, context["argv"])) <= sim.p.limits.max_context_bytes + 1024
+    assert context["argv_truncated"] and context["argv"][0] == "/bin/true"
+    assert shell["argv"][2] == "echo " + "z" * 15_000 and not shell["argv_truncated"]
+    for rec in records:
+        sim.p.process(rec)
+    events = [event for _, event in sim.drain()[0]]
+    assert [(e["kind"], e["truncated"]) for e in events] == [("exec", True), ("shell_c", False)]
+
+
+def test_shell_c_is_truncated_only_when_the_cut_is_inside_it() -> None:
+    sim = Sim()
+    sim.exec(700, ["bash", "-c", "echo hi", "zero", "cut"], parent=1, truncated=True)
+    sim.exec(701, ["bash", "-c", "echo cut"], parent=1, truncated=True)
+    events = [event for _, event in sim.drain()[0]]
+    assert [e["truncated"] for e in events] == [False, True]
 
 
 @pytest.mark.parametrize("raw", ["a\x00b", "a\udcffb"])
