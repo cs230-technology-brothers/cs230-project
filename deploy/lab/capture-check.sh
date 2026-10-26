@@ -8,6 +8,9 @@ set -euo pipefail
 distro=${1:-ubuntu}
 out=/tmp/capture-$distro
 lab=rogue-lab-$distro
+# An interactive bash on a pty whose parent is python, not a shell: script(1) would start it as $SHELL -c, a
+# top-level -c that is scored like any other.
+pty_bash=(python3 -c 'import pty; pty.spawn(["bash", "--norc", "-i"])')
 image=rogue-lab:$distro
 here=$(dirname "$0")
 
@@ -37,7 +40,7 @@ wait_for "$out.jsonl" '"type":"hello"'
 
 { sleep 1; printf 'echo typed-M2\n'; sleep 0.5; printf 'ls /tmp | wc -l\n'; sleep 0.5
   printf 'echo cont-M2 \\\n'; sleep 0.3; printf 'second-line\n'; sleep 0.5; printf 'exit\n'; sleep 0.5; } |
-    docker exec -i "$lab" script -qfc 'bash --norc -i' /dev/null >/dev/null
+    docker exec -i "$lab" "${pty_bash[@]}" >/dev/null
 in_lab sh -c '
     bash -c "echo bash-c-M2"
     sh -c "echo sh-c-M2"
@@ -61,7 +64,7 @@ other=rogue-lab-$([[ $distro == ubuntu ]] && echo debian || echo ubuntu)
 if docker ps -q --filter "name=^$other\$" | grep -q .; then docker exec "$other" bash -c 'echo other-lab-M2' >/dev/null; fi
 docker run --rm debian:12 bash -c 'echo outside-M2' >/dev/null
 { sleep 1; printf 'echo outside-readline-M2\n'; sleep 0.5; printf 'exit\n'; sleep 0.5; } |
-    docker run --rm -i "$image" script -qfc 'bash --norc -i' /dev/null >/dev/null
+    docker run --rm -i "$image" "${pty_bash[@]}" >/dev/null
 /bin/true host-M2
 bash -c 'echo host-M2' >/dev/null
 

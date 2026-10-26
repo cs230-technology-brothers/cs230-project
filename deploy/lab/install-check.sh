@@ -8,6 +8,9 @@ set -euo pipefail
 distro=${1:-ubuntu}
 out=/tmp/install-$distro
 lab=rogue-lab-$distro
+# An interactive bash on a pty whose parent is python, not a shell: script(1) would start it as $SHELL -c, a
+# top-level -c that is scored like any other.
+pty_bash=(python3 -c 'import pty; pty.spawn(["bash", "--norc", "-i"])')
 canary="AKIA""IOSFODNN7EXAMPLE"  # AWS's documented example key; split so this file never matches a secret scan
 compose=(docker compose -f deploy/compose.yaml)
 failures=0
@@ -46,7 +49,7 @@ in_lab sh -c 'id alice >/dev/null 2>&1 || useradd -m -s /bin/bash alice'
   printf 'export AWS_ACCESS_KEY_ID=%s\n' "$canary"; sleep 0.5
   printf 'ls / | wc -l\n'; sleep 0.5
   printf 'exit\n'; sleep 0.5; } |
-    docker exec -i -u alice -w /home/alice "$lab" script -qfc 'bash --norc -i' /dev/null >/dev/null
+    docker exec -i -u alice -w /home/alice "$lab" "${pty_bash[@]}" >/dev/null
 in_lab bash -c "echo agentlike-M3; AWS_ACCESS_KEY_ID=$canary true" >/dev/null
 in_lab setpriv --reuid rogue --regid rogue --clear-groups bash -c 'echo excluded-M3' >/dev/null
 in_lab bash -c 'echo last-M3' >/dev/null

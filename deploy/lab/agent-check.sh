@@ -10,6 +10,9 @@ set -euo pipefail
 distro=${1:-ubuntu}
 out=/tmp/agent-$distro
 lab=rogue-lab-$distro
+# An interactive bash on a pty whose parent is python, not a shell: script(1) would start it as $SHELL -c, a
+# top-level -c that is scored like any other.
+pty_bash=(python3 -c 'import pty; pty.spawn(["bash", "--norc", "-i"])')
 host=lab-agent-$distro-$(date +%s)
 canary="AKIA""IOSFODNN7EXAMPLE"  # AWS's documented example key; split so this file never matches a secret scan
 compose=(docker compose -f deploy/compose.yaml)
@@ -75,7 +78,7 @@ wait_for "$out.agent.err" 'connected'
   printf 'ls / | wc -l\n'; sleep 0.5
   printf "bash -c 'echo nested-M2b; sh -c \"echo inner-M2b\"'\n"; sleep 0.5
   printf 'exit\n'; sleep 0.5; } |
-    docker exec -i -u alice -w /home/alice "$lab" script -qfc 'bash --norc -i' /dev/null >/dev/null
+    docker exec -i -u alice -w /home/alice "$lab" "${pty_bash[@]}" >/dev/null
 in_lab bash -c 'echo agentlike-M2b; ls /tmp >/dev/null' >/dev/null
 in_lab python3 -c 'import subprocess; subprocess.run(["bash", "-c", "echo harness-M2b | tr a-z A-Z"], check=True)' >/dev/null
 
