@@ -6,7 +6,7 @@ Safe to re-run. If the output file exists it is rebuilt from the template: every
 value (secrets are never rotated), CHANGE_ME variables it lacks get a new random value, and variables the template
 no longer has are dropped. --dev writes the development profile (a loopback http origin, the real scorer on the local
 release cache and a random dev enroll token) and reapplies its non-secret values over the old ones; an existing dev
-enroll token is kept.ting dev enroll token is kept.
+enroll token is kept.
 Switching between the development and production profile is refused without --force, which regenerates everything
 (rotates every secret). The file is written atomically with mode 0600 and only variable names are printed, never
 values.

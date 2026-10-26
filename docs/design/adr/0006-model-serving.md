@@ -10,11 +10,11 @@ The pinned release `authorship-20261024-131347` has two DistilBERT models (comma
 
 ### Loading and hardware
 
-- Only the `worker` loads the model. At startup it **verifies the release, then loads it**: it calls `ensure_run(ROGUE_MODEL_RELEASE)` (a pinned tag; production refuses paths and a bind-mounted or local `ROGUE_MODELS_SOURCE`), builds `Predictor(run, device=<device>, tfidf=False)`, reads `config.json` and `read_thresholds()` and loads the release's unwrap table (below; exit 78 if it is missing or its version differs from the `model_releases` row).
+- Only the `worker` loads the model. At startup it **verifies the release, then loads it**: it calls `ensure_run(<serving dir>, verify=True)` (as built, the path `runs/serving/<run>` that `models` extracted from the pinned tarball; production refuses a bind-mounted or local `ROGUE_MODELS_SOURCE`), builds `Predictor(run, device=<device>, tfidf=False)`, reads `config.json` and `read_thresholds()` and loads the release's unwrap table (below; exit 78 if it is missing or its version differs from the `model_releases` row).
 - **Integrity (implemented in `rogue_authorship.release`).** A pull verifies the tarball SHA256, and `extract()` writes `MANIFEST.sha256` (a SHA256 per extracted file) from that verified tarball. Before loading anything the worker calls `ensure_run(tag, verify=True)`, whose `verify_run()` checks every extracted file against the manifest and raises `IntegrityError` on missing, extra, symlinked or non-regular files and a missing manifest; re-hashing the tarball alone would leave the loaded files unchecked. The manifest sits in the volume that only `models` writes (the worker mounts it `:ro`; `ROGUE_RUNS_DIR` points at it). Failure exits with 78. The pin is `RELEASES[tag] = {sha256, scrubber_version}`.
 - **Serving never unpickles (implemented).** `Predictor(run_dir, device=None, *, tfidf=False)` loads the `tfidf_*.joblib` pickles only with `tfidf=True` (CLI and notebooks), which the worker never sets. The weights load with `use_safetensors=True` and the tokenizers are JSON, so nothing on the serving path unpickles; a test makes `torch.load`, `joblib.load` and `pickle.load(s)` fail while loading.
 - `ROGUE_DEVICE=cpu` by default (fp32); `cuda` or `auto` with the `gpu` profile (bf16 autocast where supported). `auto` is not a valid `torch.device`, so it maps to `device=None` for `Predictor`.
-- Memory budget about 1.5 GiB per worker (two 263 MB models plus activations). CPU throughput is not measured yet (open question); scoring is batch, so queue latency is tolerated.
+- Memory budget about 1.5 GiB per worker (two 263 MB models plus activations). Measured CPU throughput: about 55 commands/s (fp32, 4 threads, batch 64, aarch64); scoring is batch, so queue latency is tolerated.
 - Each score records `runtime` (`cpu-fp32` or `cuda-bf16`). Scores differ by up to about 0.005 in P(AI) between them, so v1 runs one runtime per deployment: `active_release.runtime` records it, and a worker with another runtime stops claiming jobs (readiness false), like one on another release. Mixed CPU and GPU fleets are later work.
 
 ### What is scored
@@ -71,6 +71,14 @@ The statistic is recomputed from stored command scores in `seq` order on every p
 - "Score everything missing for the active `model_tag` and runtime" is the only scoring rule, so re-scoring, late events and a release change share one code path. Old scores stay for comparison; session aggregates and alerts use the active release only.
 - Recalibration (a new `calibrations` row for the same tag) enqueues a `restat` job that recomputes `session_scores` from stored scores and never re-runs the model.
 - Re-scoring and `restat` never open or close alerts for sessions with no new events. They are comparison tools on the Model view.
+
+## Implementation status (2026-10-25)
+
+Built: loading and verification, unwrapping, splitting, batch scoring, session aggregation, alerts (including `scrub_evasion`) and the calibration recipe. Differences from the text above:
+
+- `models` unpacks the pinned tarball into `runs/serving/<run>` and the worker verifies that directory; a hand-unpacked training run cannot match a manifest.
+- Not built yet: window scoring, `rescore` and `restat` jobs, and the `active_release` runtime guard on a rolling deploy.
+- The model-parity and tamper tests are marked `model` and skipped by default (`pytest -m model`).
 
 ## Alternatives considered
 
