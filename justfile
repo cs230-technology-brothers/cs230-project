@@ -307,3 +307,9 @@ lab-capture distro="ubuntu" *args:
 # marker or a drop. Output in /tmp/capture-<distro>.*
 lab-capture-check distro="ubuntu": sensor-build
     deploy/lab/capture-check.sh {{distro}}
+
+# Development only: build, then run rogue-capture and the Python rogue-agent in lab host rogue-lab-<distro> against the
+# dev stack (`just stack-up`, `just lab-host-up <distro>` first): enrolls a new sensor host, drives typed and `bash -c`
+# commands and checks sessions, events, scores, quarantine and a redaction canary. Output in /tmp/agent-<distro>.*
+lab-agent-check distro="ubuntu": sensor-build
+    deploy/lab/agent-check.sh {{distro}}
