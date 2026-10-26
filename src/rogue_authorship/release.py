@@ -42,7 +42,7 @@ RELEASES: dict[str, Release] = {
         "sha256": "a8f317a01dc2ea0b40603e6b0c72e13063a3caffdc944afcabe0b4280a1df292",
         # rogue_data.scrub has no SCRUBBER_VERSION yet, so scrub_load derives it from the module source; replace this
         # with the constant once the teammate's follow-up lands
-        "scrubber_version": "scrub-84d4bd8a653c",
+        "scrubber_version": "scrub-1d306be4c3ac",
     }
 }
 DEFAULT_RELEASE = "authorship-20261024-131347"

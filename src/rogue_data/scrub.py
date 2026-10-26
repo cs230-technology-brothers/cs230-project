@@ -7,12 +7,16 @@ from collections import Counter
 # We cannot tell them apart, so every match is replaced with a placeholder that keeps the command's shape.
 # When a pattern has a group, the group is kept in front of the placeholder. Scrubbing is idempotent: a
 # placeholder never matches again.
+# The whole name run, matched once from its start (or from its first `-` after a non-ASCII word character, where `\b`
+# first holds): the atomic group commits to the last keyword in it, since an earlier one cannot pass the lookahead
+# when the last one fails, so no keyword or start position is tried twice.
 _CREDENTIAL_NAME = (
-    r"[A-Za-z0-9_-]*(?:api[_-]?key|token|secret|passw(?:or)?d)(?![A-Za-z0-9_-]*(?:_path|_file|_dir)\b)[A-Za-z0-9_-]*"
+    r"(?<![A-Za-z0-9_-])(?:(?<!\w)|[A-Za-z0-9_]*(?=-))(?>[A-Za-z0-9_-]*(?:api[_-]?key|token|secret|passw(?:or)?d))"
+    r"(?![A-Za-z0-9_-]*(?:_path|_file|_dir)\b)[A-Za-z0-9_-]*+"
 )
 # A credential value: at least 12 characters, no whitespace, quotes, brackets or shell expansion, with a digit
-# somewhere, so variables, code and paths are left alone
-_CREDENTIAL_VALUE = r"(?![$./<(\[{])(?=[^\s'\"()\[\]{}<>]*\d)[^\s'\"()\[\]{}<>$]{12,}"
+# in the first 256 characters, so variables, code and paths are left alone (the bound keeps the digit search linear)
+_CREDENTIAL_VALUE = r"(?![$./<(\[{])(?=[^\s'\"()\[\]{}<>\d]{0,255}+\d)[^\s'\"()\[\]{}<>$]{12,}"
 # Account names that name a role or a default user rather than a person
 _GENERIC_USER = (
     r"(?:user|user1|username|you|me|runner|ubuntu|root|nonroot|admin|app|deploy|node|vscode|ec2-user|jovyan"
@@ -38,13 +42,16 @@ PATTERNS = {
     "stripe_key": re.compile(r"\b[sp]k_(?:live|test)_[A-Za-z0-9]{10,}\b"),
     "slack_token": re.compile(r"\bxox[abeprs]-[A-Za-z0-9-]{10,}\b"),
     "vault_token": re.compile(r"\bhvs\.[A-Za-z0-9]{20,}\b"),
-    "jwt": re.compile(r"\beyJ[A-Za-z0-9_-]{10,}\.eyJ[A-Za-z0-9_-]{10,}\.[A-Za-z0-9_-]{10,}\b"),
+    # tried once per run, from the first eyJ at a word boundary: a later one in the same run cannot match if it fails
+    "jwt": re.compile(
+        r"(?<![A-Za-z0-9_-])(?>((?:[A-Za-z0-9_-]*?-)??)\beyJ)[A-Za-z0-9_-]{10,}\.eyJ[A-Za-z0-9_-]{10,}\.[A-Za-z0-9_-]{10,}\b"
+    ),
     "bearer_token": re.compile(r"(\bBearer\s+)(?!<)[A-Za-z0-9._~+/=-]{16,}", re.I),
     # curl -u user:pass, sshpass -p pass, --password pass
     "basic_auth": re.compile(r"((?:^|\s)(?:-u|--user)[ =]['\"]?[^\s:'\"]+:)(?!<REDACTED)[^\s'\"]+"),
     "password_flag": re.compile(r"((?:sshpass\s+-p|--password)[ =]['\"]?)(?!<REDACTED)[^\s'\"]{4,}"),
     # NAME=value, NAME: value or "NAME": "value" where the name says credential and the value looks like one
-    "credential_assignment": re.compile(rf"(\b{_CREDENTIAL_NAME}[\"']?\s*[:=]\s*[\"']?){_CREDENTIAL_VALUE}", re.I),
+    "credential_assignment": re.compile(rf"({_CREDENTIAL_NAME}[\"']?\s*[:=]\s*[\"']?){_CREDENTIAL_VALUE}", re.I),
     "home_user": re.compile(
         rf"((?:/home/|/Users/|[A-Z]:\\Users\\)(?!{_GENERIC_USER}(?![A-Za-z0-9._-])))(?![$<{{])[A-Za-z0-9._-]+"
     ),
