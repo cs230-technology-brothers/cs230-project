@@ -61,3 +61,15 @@ def test_a_tampered_serving_file_is_refused(runs_root: Path) -> None:
         load_real_scorer(settings())  # ty: ignore[invalid-argument-type]
     with pytest.raises(RealScorerUnavailableError, match="IntegrityError"):
         build_scorer(settings())  # ty: ignore[invalid-argument-type]
+
+
+def test_a_regenerated_manifest_does_not_hide_tampering(runs_root: Path) -> None:
+    serving = models.prepare(release.DEFAULT_RELEASE)
+    with (serving / "config.json").open("a") as handle:
+        handle.write(" ")
+    release._write_manifest(serving, {n: release.sha256(serving / n) for n in release.read_manifest(serving)})
+    release.verify_run(serving)  # the in-dir manifest agrees with the tampered file
+    with pytest.raises(release.IntegrityError, match="SHA256 mismatch config.json"):
+        models.prepare(release.DEFAULT_RELEASE)
+    with pytest.raises(release.IntegrityError, match="SHA256 mismatch config.json"):
+        load_real_scorer(settings())  # ty: ignore[invalid-argument-type]

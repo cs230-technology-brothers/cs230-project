@@ -4,6 +4,7 @@ import os
 import subprocess
 import sys
 import tarfile
+import urllib.error
 
 import pandas as pd
 import pytest
@@ -49,6 +50,11 @@ def run_dir(tmp_path):
     ]
     pd.DataFrame(rows).to_csv(run / "results.csv", index=False)
     return run
+
+
+@pytest.fixture(autouse=True)
+def no_token(monkeypatch):
+    monkeypatch.delenv("GH_TOKEN", raising=False)
 
 
 @pytest.fixture
@@ -355,3 +361,178 @@ def test_tar_digests_rejects_links(tmp_path):
         tar.addfile(info)
     with pytest.raises(release.IntegrityError, match="not a plain file"):
         release.tar_digests(path)
+
+
+def test_serving_extract_skips_the_pickles(run_dir, tmp_path):
+    out = release.pack(run_dir, tmp_path)
+    run = release.extract(out, tmp_path / "serving", serving=True)
+    files = sorted(str(p.relative_to(run)) for p in run.rglob("*") if p.is_file())
+    served = [name for name in SHIPPED if not name.startswith("tfidf_")]
+    assert files == sorted([*served, release.MANIFEST]) and release.complete(run)
+    release.verify_run(run)
+    assert sorted(release.tar_digests(out, serving=True)) == sorted(served)
+    assert "tfidf_commands.joblib" in release.tar_digests(out)
+
+
+@pytest.fixture
+def serving(released, tmp_path):
+    """A serving dir of the pinned release, unpacked beside the pulled one."""
+    return release.extract(release.CACHE_DIR / f"{TAG}.tar.gz", tmp_path / "serving", serving=True)
+
+
+def test_verify_run_against_release(released, serving):
+    release.verify_run_against_release(serving, TAG)
+    release.verify_run_against_release(released, TAG, serving=False)
+    with pytest.raises(release.IntegrityError, match="extra file tfidf_commands.joblib"):
+        release.verify_run_against_release(released, TAG)  # a full dir is not a serving dir
+    with pytest.raises(release.IntegrityError, match="missing tfidf_commands.joblib"):
+        release.verify_run_against_release(serving, TAG, serving=False)
+
+
+@pytest.mark.parametrize("change", ["changed", "missing", "extra", "symlink", "symlinked dir", "fifo"])
+def test_verify_run_against_release_rejects_tampering(serving, change):
+    TAMPER[change][0](serving)
+    with pytest.raises(release.IntegrityError, match=TAMPER[change][1]):
+        release.verify_run_against_release(serving, TAG)
+
+
+def test_a_regenerated_manifest_does_not_hide_tampering(serving):
+    _write(serving / f"commands__{MODEL}" / "model.safetensors", b"evil")
+    with pytest.raises(release.IntegrityError, match="SHA256 mismatch"):
+        release.verify_run(serving)
+    manifest = release.read_manifest(serving)
+    release._write_manifest(serving, {name: release.sha256(serving / name) for name in manifest})
+    release.verify_run(serving)  # the in-dir manifest now agrees with the tampered file ...
+    with pytest.raises(release.IntegrityError, match="SHA256 mismatch commands__.*/model.safetensors"):
+        release.verify_run_against_release(serving, TAG)  # ... the pinned tarball does not
+
+
+def test_verify_run_against_release_checks_the_tarball_pin(serving, monkeypatch):
+    monkeypatch.setitem(release.RELEASES, TAG, pin("0" * 64))
+    with pytest.raises(ValueError, match="not the pinned"):
+        release.verify_run_against_release(serving, TAG)
+    monkeypatch.setattr(release, "CACHE_DIR", serving.parent / "empty")
+    with pytest.raises(FileNotFoundError):
+        release.verify_run_against_release(serving, TAG)
+
+
+def test_a_swapped_tarball_fails_the_pin_even_with_a_matching_dir(serving, run_dir, tmp_path):
+    _write(run_dir / f"commands__{MODEL}" / "model.safetensors", b"evil")
+    evil = release.pack(run_dir, tmp_path / "evil")
+    evil.replace(release.CACHE_DIR / evil.name)
+    with pytest.raises(ValueError, match="not the pinned"):
+        release.verify_run_against_release(serving, TAG)
+
+
+class Response(io.BytesIO):
+    def __init__(self, body, **headers):
+        super().__init__(body)
+        self.headers = headers
+
+
+class FakeGitHub:
+    """An opener (like urlopen) for the release API, the asset and its storage host; records every request."""
+
+    ASSET_URL = f"{release.API}/repos/{release.REPO}/releases/assets/7"
+    STORAGE = "https://objects.example.com/signed?sig=abc"
+
+    def __init__(self, body, assets=None, redirect=True, content_length=None):
+        self.body, self.redirect, self.content_length = body, redirect, content_length
+        self.assets = assets if assets is not None else [{"name": f"{TAG}.tar.gz", "url": self.ASSET_URL}]
+        self.requests = []
+
+    def __call__(self, request, timeout=None):
+        self.requests.append((request.full_url, dict(request.header_items())))
+        if request.full_url == f"{release.API}/repos/{release.REPO}/releases/tags/{TAG}":
+            return Response(json.dumps({"assets": self.assets}).encode())
+        if request.full_url == self.ASSET_URL and self.redirect:
+            raise urllib.error.HTTPError(request.full_url, 302, "Found", {"Location": self.STORAGE}, None)  # ty: ignore[invalid-argument-type]
+        if request.full_url in (self.ASSET_URL, self.STORAGE):
+            length = {} if self.content_length is None else {"Content-Length": str(self.content_length)}
+            return Response(self.body, **length)
+        raise urllib.error.HTTPError(request.full_url, 404, "Not Found", {}, None)  # ty: ignore[invalid-argument-type]
+
+
+def test_download_https(tmp_path, monkeypatch, capsys):
+    body = b"tarball" * 100_000
+    monkeypatch.setitem(release.RELEASES, TAG, pin(release.hashlib.sha256(body).hexdigest()))
+    opener = FakeGitHub(body)
+    out = release.download_https(TAG, "s3cret", tmp_path, opener)
+    assert out == tmp_path / f"{TAG}.tar.gz" and out.read_bytes() == body
+    assert not list(tmp_path.glob("*.partial"))
+    urls = [url for url, _ in opener.requests]
+    assert urls == [f"{release.API}/repos/{release.REPO}/releases/tags/{TAG}", opener.ASSET_URL, opener.STORAGE]
+    headers = [{k.lower(): v for k, v in h.items()} for _, h in opener.requests]
+    assert [h.get("authorization") for h in headers] == ["Bearer s3cret", "Bearer s3cret", None]  # not sent to storage
+    assert headers[1]["accept"] == "application/octet-stream"
+    assert "s3cret" not in capsys.readouterr().out
+
+
+def test_download_https_without_a_redirect(tmp_path, monkeypatch):
+    monkeypatch.setitem(release.RELEASES, TAG, pin(release.hashlib.sha256(b"abc").hexdigest()))
+    out = release.download_https(TAG, "t", tmp_path, FakeGitHub(b"abc", redirect=False))
+    assert out.read_bytes() == b"abc"
+
+
+def test_download_https_checks_the_pin_before_keeping_the_file(tmp_path, monkeypatch):
+    monkeypatch.setitem(release.RELEASES, TAG, pin("0" * 64))
+    with pytest.raises(ValueError, match="not the pinned 0{64}"):
+        release.download_https(TAG, "t", tmp_path, FakeGitHub(b"abc"))
+    assert list(tmp_path.iterdir()) == []
+
+
+@pytest.mark.parametrize("content_length", [None, 1000])
+def test_download_https_caps_the_size(tmp_path, monkeypatch, content_length):
+    monkeypatch.setitem(release.RELEASES, TAG, pin("0" * 64))
+    with pytest.raises(RuntimeError, match="larger than the 10 byte cap"):
+        release.download_https(TAG, "t", tmp_path, FakeGitHub(b"x" * 1000, content_length=content_length), max_bytes=10)
+    assert list(tmp_path.iterdir()) == []
+
+
+@pytest.mark.parametrize(
+    "assets",
+    [
+        [],
+        [{"name": "other.tar.gz", "url": FakeGitHub.ASSET_URL}],
+        [{"name": f"{TAG}.tar.gz", "url": "https://evil.example/a"}],
+    ],
+    ids=["none", "other name", "foreign url"],
+)
+def test_download_https_needs_the_asset_of_the_repo(tmp_path, monkeypatch, assets):
+    monkeypatch.setitem(release.RELEASES, TAG, pin("0" * 64))
+    with pytest.raises(RuntimeError, match="no single asset"):
+        release.download_https(TAG, "t", tmp_path, FakeGitHub(b"abc", assets=assets))
+
+
+def test_download_https_errors_do_not_leak_the_token(tmp_path, monkeypatch):
+    monkeypatch.setitem(release.RELEASES, TAG, pin("0" * 64))
+
+    def denied(request, timeout=None):
+        raise urllib.error.HTTPError(request.full_url, 401, "Unauthorized", {}, None)  # ty: ignore[invalid-argument-type]
+
+    with pytest.raises(RuntimeError, match="answered 401 Unauthorized") as info:
+        release.download_https(TAG, "s3cret", tmp_path, denied)
+    assert "s3cret" not in str(info.value) and info.value.__cause__ is None
+
+    def offline(request, timeout=None):
+        raise urllib.error.URLError("name resolution failed")
+
+    with pytest.raises(RuntimeError, match="cannot reach GitHub: name resolution failed"):
+        release.download_https(TAG, "s3cret", tmp_path, offline)
+
+
+def test_download_uses_https_with_a_token_and_gh_without(no_gh, tmp_path, monkeypatch):
+    calls = []
+    monkeypatch.setattr(release, "download_https", lambda tag, token, dest: calls.append((tag, token, dest)) or dest)
+    monkeypatch.setenv("GH_TOKEN", "t")
+    release.download(TAG, tmp_path)
+    assert calls == [(TAG, "t", tmp_path)] and no_gh == []
+    monkeypatch.setenv("GH_TOKEN", "")
+    release.download(TAG, tmp_path)
+    assert len(calls) == 1 and no_gh and no_gh[0][0] == "gh"
+
+
+def test_download_without_gh_or_token(monkeypatch, tmp_path):
+    monkeypatch.setattr(release.shutil, "which", lambda name: None)
+    with pytest.raises(RuntimeError, match="set GH_TOKEN"):
+        release.download(TAG, tmp_path)

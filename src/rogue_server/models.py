@@ -1,9 +1,10 @@
 """`python -m rogue_server.models`: the one-shot `models` service.
 
 It puts the pinned release where the worker reads it: `<runs root>/serving/<run>/`, unpacked from the SHA256-pinned
-tarball (cached in `<runs root>/releases/`, downloaded with `gh` only when the cache lacks it) with a MANIFEST.sha256,
-then verifies the directory against that manifest. A hand-unpacked training run in `authorship/` is never used: it
-holds checkpoints and tables that a release does not, so it cannot match a manifest. Any failure exits 78.
+tarball (cached in `<runs root>/releases/`, downloaded only when the cache lacks it: over HTTPS with GH_TOKEN, or with
+`gh`) with a MANIFEST.sha256, without the TF-IDF pickles a server never loads. It then verifies the directory against
+the pinned tarball's own digests, not against the manifest stored beside the files. A hand-unpacked training run in
+`authorship/` is never used: it holds checkpoints and tables that a release does not. Any failure exits 78.
 
 With no release pinned in development (the fake scorer) it does nothing.
 """
@@ -21,21 +22,22 @@ def serving_dir(tag: str) -> Path:
 
 
 def prepare(tag: str) -> Path:
-    """The verified serving dir of release `tag`; ValueError (IntegrityError included), FileNotFoundError or
-    RuntimeError if it cannot be produced."""
+    """The serving dir of release `tag`, checked against the pinned tarball; ValueError (IntegrityError included),
+    FileNotFoundError or RuntimeError if it cannot be produced. An existing dir is never trusted on its own
+    MANIFEST.sha256: it must match the digests of the cached tarball, which must have the pinned SHA256."""
     from rogue_authorship import release
 
     pinned = release.pinned(tag)
+    tarball = release.CACHE_DIR / f"{tag}.tar.gz"
+    if not tarball.is_file() or release.sha256(tarball) != pinned["sha256"]:
+        tarball = release.download(tag)
+    release.verify(tarball, pinned["sha256"])
     dest = serving_dir(tag)
     if not dest.exists():
-        tarball = release.CACHE_DIR / f"{tag}.tar.gz"
-        if not tarball.is_file() or release.sha256(tarball) != pinned["sha256"]:
-            tarball = release.download(tag)
-        release.verify(tarball, pinned["sha256"])
-        release.extract(tarball, dest.parent)
+        release.extract(tarball, dest.parent, serving=True)
         if not dest.is_dir():
             raise FileNotFoundError(f"{tarball} did not unpack to {dest.name}")
-    release.verify_run(dest)
+    release.verify_run_against_release(dest, tag)
     return dest
 
 

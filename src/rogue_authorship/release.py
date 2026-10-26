@@ -5,7 +5,9 @@ with only the files needed to use and evaluate the models (see bundle()). Downlo
 The runs root (`runs/`) can be moved with the environment variable `ROGUE_RUNS_DIR`.
 
 Unpacking writes `MANIFEST.sha256` (the SHA256 of every file, read from the verified tarball) into the run dir, and
-`ensure_run(tag, verify=True)` / verify_run() check the run dir against it before anything is loaded.
+`ensure_run(tag, verify=True)` / verify_run() check the run dir against it before anything is loaded. A manifest
+inside the dir proves nothing against someone who can write the dir, so a server uses
+verify_run_against_release(): the tarball against its pin, then the dir against the tarball's own digests.
 """
 
 import gzip
@@ -18,8 +20,11 @@ import stat
 import subprocess
 import tarfile
 import tempfile
+import urllib.error
+import urllib.request
+from collections.abc import Callable
 from pathlib import Path, PurePosixPath
-from typing import TypedDict
+from typing import Any, TypedDict
 
 import pandas as pd
 
@@ -45,6 +50,10 @@ RUNS_ROOT = Path(os.environ.get("ROGUE_RUNS_DIR") or ROOT / "runs")
 RUNS_DIR = RUNS_ROOT / "authorship"
 CACHE_DIR = RUNS_ROOT / "releases"
 MANIFEST = "MANIFEST.sha256"
+SERVING_SKIP = re.compile(r"tfidf_[^/]+\.joblib")  # pickles that a server never loads (Predictor(tfidf=False))
+MAX_ASSET_BYTES = 2 << 30
+API = "https://api.github.com"
+TIMEOUT = 60
 MODEL_FILES = ["config.json", "model.safetensors", "tokenizer.json", "tokenizer_config.json"]
 REQUIRED = ["config.json", "results.csv", *(f"{unit}__{MODEL}/{name}" for unit in UNITS for name in MODEL_FILES)]
 SUBSETS = ["test", "test_matched", "eval_only"]
@@ -111,10 +120,11 @@ def _safe_name(name: str) -> bool:
     return not path.is_absolute() and ".." not in path.parts and path.as_posix() == name and name != MANIFEST
 
 
-def tar_digests(path: Path) -> dict[str, str]:
+def tar_digests(path: Path, serving: bool = False) -> dict[str, str]:
     """SHA256 of every regular file in a release tarball, keyed by its path below the top-level dir.
 
-    Anything other than regular files and dirs (links, devices) raises IntegrityError.
+    Anything other than regular files and dirs (links, devices) raises IntegrityError. With `serving`, the files a
+    server does not load (SERVING_SKIP) are left out.
     """
     digests = {}
     with tarfile.open(path, "r:gz") as tar:
@@ -124,6 +134,8 @@ def tar_digests(path: Path) -> dict[str, str]:
             name = PurePosixPath(*PurePosixPath(member.name).parts[1:]).as_posix()
             if not member.isreg() or not _safe_name(name):
                 raise IntegrityError(f"{path} has a member that is not a plain file: {member.name}")
+            if serving and SERVING_SKIP.fullmatch(name):
+                continue
             f = tar.extractfile(member)
             assert f is not None  # a regular member always has data
             h = hashlib.sha256()
@@ -189,6 +201,18 @@ def verify_run(run_dir: Path) -> None:
     """Check every file of run_dir against its MANIFEST.sha256; IntegrityError on a missing manifest, a missing,
     extra, symlinked or non-regular file, or a SHA256 mismatch. Also requires the files Predictor needs."""
     _check(run_dir, read_manifest(run_dir))
+
+
+def verify_run_against_release(run_dir: Path, tag: str, serving: bool = True) -> None:
+    """Check run_dir against the pinned release `tag` itself, not against a manifest stored beside the files.
+
+    The cached tarball must have the pinned SHA256; run_dir must then hold exactly the tarball's files (without the
+    ones a server skips when `serving`) as regular files with the tarball's digests. IntegrityError on any
+    difference, ValueError if the tarball does not match the pin, FileNotFoundError if it is not cached.
+    """
+    tarball = CACHE_DIR / f"{tag}.tar.gz"
+    verify(tarball, pinned(tag)["sha256"])
+    _check(run_dir, tar_digests(tarball, serving))
 
 
 def write_manifest(tag: str) -> Path:
@@ -299,15 +323,16 @@ def pack(run_dir: Path, out_dir: Path | None = None) -> Path:
     return out
 
 
-def extract(path: Path, dest_root: Path | None = None) -> Path:
+def extract(path: Path, dest_root: Path | None = None, serving: bool = False) -> Path:
     """Unpack a release tarball into dest_root (default runs/authorship/) and return the run dir.
 
     Members must share one top-level dir, which must not exist yet. Extraction uses tarfile's "data" filter (no
     absolute paths, `..` or links leaving the destination) into a temporary dir, then writes MANIFEST.sha256 from the
     tarball and renames the dir into place. Verify the tarball first: the manifest is only as good as the tarball.
+    With `serving`, the files a server does not load (SERVING_SKIP) are neither unpacked nor in the manifest.
     """
     dest_root = Path(dest_root or RUNS_DIR)
-    digests = tar_digests(path)
+    digests = tar_digests(path, serving)
     with tarfile.open(path, "r:gz") as tar:
         tops = {PurePosixPath(name).parts[0] for name in tar.getnames()}
         if len(tops) != 1 or tops & {"/", ".", ".."}:
@@ -317,7 +342,12 @@ def extract(path: Path, dest_root: Path | None = None) -> Path:
             raise FileExistsError(f"{target} exists; move it away to unpack {path} there")
         dest_root.mkdir(parents=True, exist_ok=True)
         with tempfile.TemporaryDirectory(dir=dest_root, prefix=".extract-") as tmp:
-            tar.extractall(tmp, filter="data")
+            members = [
+                m
+                for m in tar.getmembers()
+                if m.isdir() or PurePosixPath(*PurePosixPath(m.name).parts[1:]).as_posix() in digests
+            ]
+            tar.extractall(tmp, members=members, filter="data")
             _write_manifest(Path(tmp) / target.name, digests)
             (Path(tmp) / target.name).rename(target)
     return target
@@ -334,9 +364,93 @@ def _gh(*args: str) -> None:
         )
 
 
-def download(tag: str, dest: Path | None = None) -> Path:
-    """Download the asset of release `tag` with gh into dest (default runs/releases/) and return its path."""
+class _NoRedirect(urllib.request.HTTPRedirectHandler):
+    """Never follow a redirect on its own: urllib would resend the Authorization header to the asset's CDN host."""
+
+    def redirect_request(self, req, fp, code, msg, headers, newurl):
+        return None
+
+
+_open = urllib.request.build_opener(_NoRedirect).open
+
+
+def _request(url: str, token: str | None, accept: str) -> urllib.request.Request:
+    headers = {"Accept": accept, "User-Agent": "rogue-authorship", "X-GitHub-Api-Version": "2022-11-28"}
+    if token:
+        headers["Authorization"] = f"Bearer {token}"
+    return urllib.request.Request(url, headers=headers)
+
+
+def download_https(
+    tag: str, token: str, dest: Path | None = None, opener: Callable[..., Any] = _open, max_bytes: int = MAX_ASSET_BYTES
+) -> Path:
+    """Download the asset of release `tag` over HTTPS with the GitHub API (for hosts without `gh`) into dest.
+
+    Release by tag, then its asset, fetched with `Authorization: Bearer <token>`; the redirect to the storage host is
+    followed by hand without the token. The stream is capped at max_bytes and written to a partial file, which only
+    becomes `<tag>.tar.gz` once its SHA256 is the pinned one. The token is never logged or put in an error.
+    """
     dest = Path(dest or CACHE_DIR)
+    dest.mkdir(parents=True, exist_ok=True)
+    asset, pin = f"{tag}.tar.gz", pinned(tag)["sha256"]
+    out = dest / asset
+    partial = out.with_name(out.name + ".partial")
+    print(f"downloading {asset} from {REPO} into {dest}/ ...")
+    try:
+        with opener(
+            _request(f"{API}/repos/{REPO}/releases/tags/{tag}", token, "application/vnd.github+json"), timeout=TIMEOUT
+        ) as r:
+            info = json.loads(r.read(1 << 20))
+        urls = [a.get("url") for a in info.get("assets", []) if a.get("name") == asset]
+        prefix = f"{API}/repos/{REPO}/releases/assets/"
+        if len(urls) != 1 or not isinstance(urls[0], str) or not urls[0].startswith(prefix):
+            raise RuntimeError(f"release {tag} of {REPO} has no single asset {asset}")
+        try:
+            response = opener(_request(urls[0], token, "application/octet-stream"), timeout=TIMEOUT)
+        except urllib.error.HTTPError as exc:
+            location = exc.headers.get("Location") if exc.code in (301, 302, 303, 307, 308) else None
+            if not location or not location.startswith("https://"):
+                raise
+            response = opener(_request(location, None, "application/octet-stream"), timeout=TIMEOUT)
+        digest, size = hashlib.sha256(), 0
+        with response, open(partial, "wb") as f:
+            if int(response.headers.get("Content-Length") or 0) > max_bytes:
+                raise RuntimeError(f"{asset} is larger than the {max_bytes} byte cap")
+            while chunk := response.read(1 << 20):
+                size += len(chunk)
+                if size > max_bytes:
+                    raise RuntimeError(f"{asset} is larger than the {max_bytes} byte cap")
+                digest.update(chunk)
+                f.write(chunk)
+        if digest.hexdigest() != pin:
+            raise ValueError(f"the downloaded {asset} has SHA256 {digest.hexdigest()}, not the pinned {pin}")
+        partial.replace(out)
+    except urllib.error.HTTPError as exc:
+        raise RuntimeError(
+            f"GitHub answered {exc.code} {exc.reason} for release {tag} of {REPO}: is GH_TOKEN valid?"
+        ) from None
+    except urllib.error.URLError as exc:
+        raise RuntimeError(f"cannot reach GitHub: {exc.reason}") from None
+    finally:
+        partial.unlink(missing_ok=True)
+    return out
+
+
+def download(tag: str, dest: Path | None = None) -> Path:
+    """Download the asset of release `tag` into dest (default runs/releases/) and return its path.
+
+    With GH_TOKEN in the environment it fetches over HTTPS (download_https), which needs no `gh`; otherwise it runs
+    `gh release download`. The caller verifies the file against its pin (download_https already did).
+    """
+    dest = Path(dest or CACHE_DIR)
+    token = os.environ.get("GH_TOKEN")
+    if token:
+        return download_https(tag, token, dest)
+    if shutil.which("gh") is None:
+        raise RuntimeError(
+            "the release is not cached: set GH_TOKEN (a token that can read the repo), "
+            "or install the GitHub CLI `gh` and run `gh auth login`"
+        )
     dest.mkdir(parents=True, exist_ok=True)
     asset = f"{tag}.tar.gz"
     print(f"downloading {asset} from {REPO} into {dest}/ ...")
