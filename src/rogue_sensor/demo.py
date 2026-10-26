@@ -5,7 +5,8 @@
 Only the test split of the view is read, and each `trajectory_id` is one session (trajectories sharing a `group` stay
 separate sessions), so nothing the model trained on is replayed. Sessions get opaque ids in random order (the id, the
 order and the file never say which are AI). The answer key (session id -> label, source) goes beside it as
-`<out>.key.json` for checking the alerts afterwards, never to the server. The output holds corpus text: keep it under the gitignored `data/local/`, never commit it.
+`<out>.key.json` for checking the alerts afterwards, never to the server. The output holds corpus text: keep it under
+the gitignored `data/local/`, never commit it.
 """
 
 import argparse
