@@ -273,6 +273,7 @@ tr.is-fresh td {
 .facts .tag:first-child,
 .meta .tag:first-child {
   margin-left: 0;
+  margin-right: 0.25rem;
 }
 
 /* Severity pips */
@@ -616,6 +617,10 @@ thead .col-score .th-note {
   display: block;
   line-height: 1.35;
 }
+.col-score .cell-sub {
+  display: block;
+  line-height: 1.35;
+}
 table.timeline td.cmd {
   width: 100%;
 }
@@ -853,8 +858,7 @@ td.trace {
   display: grid;
   gap: 0.5rem;
   padding: 0.75rem 1rem;
-  border-color: var(--control);
-  border-left: 3px solid var(--sev-medium);
+  border-color: var(--sev-medium);
 }
 .reveal-warn {
   font-size: 0.8125rem;
@@ -929,11 +933,14 @@ td.trace {
   .timeline-head .check {
     margin-left: 0;
   }
-  table.timeline .col-cap {
+  /* The command gets the width: time moves to the # tooltip, thresholds stay in the P(AI) header. */
+  table.timeline .col-cap,
+  table.timeline .col-time,
+  table.timeline tbody .score__thr {
     display: none;
   }
   .col-score {
-    min-width: 8rem;
+    min-width: 6.5rem;
   }
   .model-grid {
     grid-template-columns: minmax(0, 1fr);

@@ -210,7 +210,7 @@ export function Timeline({
                   scale={scale}
                   notches={bySeq.get(e.seq) ?? []}
                 />
-                <th scope="row" className="col-n">
+                <th scope="row" className="col-n" title={utc(e.ts)}>
                   {e.seq}
                 </th>
                 <td className="col-time" title={utc(e.ts)}>

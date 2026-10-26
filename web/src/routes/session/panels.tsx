@@ -5,6 +5,7 @@ import { CalibrationNote } from "../../components/Trace";
 import { count, duration, stat, utc } from "../../lib/format";
 
 const VERDICT_LABEL = { agent: "Agent", human: "Human", mixed: "Mixed" } as const;
+const END_REASON = { exit: "shell exited", idle: "idle timeout", rotate: "rotated" } as const;
 
 export function verdictLabel(v: S["SessionSummary"]["verdict"]): string {
   return v ? VERDICT_LABEL[v] : "None yet";
@@ -42,7 +43,7 @@ export function SessionFacts({ s }: { s: S["SessionDetail"] }) {
             <span className="cell-sub">
               {" "}
               · {duration((new Date(end).getTime() - new Date(s.started_at).getTime()) / 1000)}
-              {s.end_reason && ` · ${s.end_reason}`}
+              {s.end_reason && ` · ${END_REASON[s.end_reason]}`}
             </span>
           )}
         </Fact>
@@ -116,7 +117,7 @@ export function SessionScoreBlock({
           </Fact>
           <Fact k="Kept">
             {count(score.n_kept, "command")}
-            {score.n_min !== null && ` · alerts from ${score.n_min}`}
+            {score.n_min !== null && ` · can alert from ${score.n_min} scored`}
           </Fact>
           {release && (
             <Fact k="Model">
