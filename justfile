@@ -109,6 +109,17 @@ stack-replay *args:
     unset token
     docker compose -f deploy/compose.yaml --profile dev run --rm --build replay "$@"
 
+# Development only: replay held-out human and AI sessions (the test split of the pinned release's commands view, shuffled,
+# label-blind: opaque session ids, `typed_line`, has_tty true) into the running dev stack. The file and its answer key
+# are written under the gitignored data/local/; extra arguments go to `rogue_sensor.demo` (--humans, --ais, --seed).
+[positional-arguments]
+stack-demo *args:
+    #!/usr/bin/env bash
+    set -euo pipefail
+    view=$(uv run python -c "from rogue_authorship import release; print(release.RUNS_DIR / release.run_name(release.DEFAULT_RELEASE) / 'commands.parquet')")
+    uv run python -m rogue_sensor.demo "$view" data/local/demo_sessions.jsonl "$@"
+    just stack-replay /data/local/demo_sessions.jsonl
+
 # Create a sensor host in the running stack and print its one-time enrollment token (stdout) and nothing else
 [positional-arguments]
 host-create name:
