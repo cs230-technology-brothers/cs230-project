@@ -40,8 +40,9 @@ REPO = "cs230-technology-brothers/cs230-project"
 RELEASES: dict[str, Release] = {
     "authorship-20261024-131347": {
         "sha256": "a8f317a01dc2ea0b40603e6b0c72e13063a3caffdc944afcabe0b4280a1df292",
-        # rogue_data.scrub (and its SCRUBBER_VERSION) is not merged yet: the shared dev stub's version until it is
-        "scrubber_version": "dev-stub-2",
+        # rogue_data.scrub has no SCRUBBER_VERSION yet, so scrub_load derives it from the module source; replace this
+        # with the constant once the teammate's follow-up lands
+        "scrubber_version": "scrub-84d4bd8a653c",
     }
 }
 DEFAULT_RELEASE = "authorship-20261024-131347"

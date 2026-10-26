@@ -703,7 +703,7 @@ Lab humans differ from the training humans (cyber-exercise sessions), so the 1% 
 
 Dependencies:
 
-- **Scrubber.** `rogue_data/scrub.py` is in teammate PRs #17–#40, not on `main` yet, and `SCRUBBER_VERSION` is a follow-up change to it. Phases 2 and 5 need both. Until then the server's re-scrub and the agent's selftest cannot be built against the real scrubber.
+- **Scrubber.** `rogue_data/scrub.py` is in teammate PRs #17–#40, not on `main` yet, and `SCRUBBER_VERSION` is a follow-up change to it. Phases 2 and 5 need both. This branch carries a byte-identical copy of `scrub.py` (from `origin/data-sources`) without the constant, so `scrub_load` derives the version from a hash of the source; take the teammate's file when their PR merges and repin `RELEASES`.
 - **Serving code.** `rogue_authorship.release.ensure_run`, `predict` and `text` come from PR #50, which must be on `main` (or the branch rebased on it) before phase 3. Phase 3 also needs the `rogue_authorship` changes of section 5 (model verification, `tfidf=False`, `RELEASES` record).
 - **Node.js** is needed for `web/` (phase 4) and for the `rogue-web` image build.
 - Clang, Go and a kernel with BTF are needed for phase 5, in CI and on the build machine only.

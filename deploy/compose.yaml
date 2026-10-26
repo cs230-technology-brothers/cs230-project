@@ -210,7 +210,6 @@ services:
       - /state
       - --enroll-token-file
       - /run/secrets/replay_enroll_token
-      - --allow-stub
       - --allow-insecure-http
     command: [/fixtures/replay_sessions.jsonl]
     environment:
