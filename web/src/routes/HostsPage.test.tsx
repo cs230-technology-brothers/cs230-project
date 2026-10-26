@@ -11,6 +11,7 @@ const SECRET = "rge_enroll_s3cr3t_value";
 const SHA = "ab".repeat(32);
 const PKG = {
   arch: "arm64" as const,
+  built_at: "2026-10-26T07:49:00Z",
   file: "rogue-sensor-0.3.0-linux-arm64.tar.gz",
   sha256: SHA,
   size: 51_234_567,
@@ -168,7 +169,10 @@ describe("hosts", () => {
         `--server ${origin}`,
       );
       expect(within(reveal).getByText(/2 builds published/)).toHaveTextContent("uname -m");
-      await userEvent.selectOptions(within(reveal).getByLabelText("Package"), "0.3.0 · amd64");
+      await userEvent.selectOptions(
+        within(reveal).getByLabelText("Package"),
+        "rogue-sensor-0.3.0-linux-amd64.tar.gz",
+      );
       expect(within(reveal).getByLabelText("download commands")).toHaveTextContent(
         `${origin}/downloads/sensor/rogue-sensor-0.3.0-linux-amd64.tar.gz`,
       );

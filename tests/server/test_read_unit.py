@@ -162,13 +162,15 @@ def test_the_read_and_triage_routes_need_an_analyst_and_nothing_is_open_by_accid
             assert calls & {guard.analyst, guard.admin}, path  # session_user alone would let a forced-change user in
         if not calls & {guard.session_user, guard.analyst, guard.admin}:
             open_paths.append(path)
-    # Ingest checks its bearer tokens inside the handlers; login is the sign-in; the rest is the ops routes.
+    # Ingest checks its bearer tokens inside the handlers; login is the sign-in; the sensor downloads are public by
+    # design (no secrets, allow-listed names); the rest is the ops routes.
     assert set(open_paths) == {
         "/api/v1/ingest/enroll",
         "/api/v1/ingest/token/rotate",
         "/api/v1/ingest/config",
         "/api/v1/ingest/batches",
         "/api/v1/auth/login",
+        "/downloads/sensor/{name}",
         "/healthz",
         "/readyz",
     }

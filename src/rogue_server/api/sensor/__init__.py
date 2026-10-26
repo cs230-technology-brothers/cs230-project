@@ -1,5 +1,5 @@
 """Sensor package routes."""
 
-from rogue_server.api.sensor.routes import router
+from rogue_server.api.sensor.routes import downloads, router
 
-__all__ = ["router"]
+__all__ = ["downloads", "router"]

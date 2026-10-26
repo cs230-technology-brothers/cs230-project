@@ -989,6 +989,11 @@ export interface components {
              * @enum {string}
              */
             arch: "arm64" | "amd64";
+            /**
+             * Built At
+             * Format: date-time
+             */
+            built_at: string;
             /** File */
             file: string;
             /** Sha256 */
@@ -1001,7 +1006,8 @@ export interface components {
         /**
          * SensorPackages
          * @description `server_url` is where hosts reach the server (ROGUE_SENSOR_SERVER_URL); null means the UI uses its own origin.
-         *     Packages are served unauthenticated at /downloads/sensor/<file>, next to /downloads/sensor/SHA256SUMS.
+         *     Packages are served unauthenticated by the api at /downloads/sensor/<file>, next to /downloads/sensor/SHA256SUMS.
+         *     The list is newest first: numeric version, then `built_at` (the file's mtime).
          */
         SensorPackages: {
             /** Checksums File */

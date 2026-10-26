@@ -2,10 +2,11 @@ import { useState } from "react";
 import { useSensorPackages, type S } from "../../api/queries";
 import { CodeBlock } from "../../components/CodeBlock";
 import { describeError } from "../../components/bits";
+import { utc } from "../../lib/format";
 
 type Pkg = S["SensorPackage"];
 
-const optionLabel = (p: Pkg) => `${p.version} · ${p.arch}`;
+const optionLabel = (p: Pkg) => `${p.version} · ${p.arch} · built ${utc(p.built_at)}`;
 
 /** The install commands for one package. The enrollment token is not in them: `rogue-sensor enroll` prompts for it. */
 export function installCommands(server: string, p: Pkg, checksums: string) {
@@ -77,7 +78,7 @@ export function InstallSteps() {
                 ))}
               </select>
               <span id="sensor-pkg-hint" className="field__hint">
-                {packages.length} builds published, newest version first.
+                {packages.length} builds published, newest first.
                 {archs.size > 1 &&
                   " Match the host's architecture: uname -m prints aarch64 for arm64, x86_64 for amd64."}
               </span>

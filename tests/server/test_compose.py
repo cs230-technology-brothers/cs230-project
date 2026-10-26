@@ -223,7 +223,7 @@ def test_caddyfile_headers_proxying_and_logging() -> None:
     assert "Strict-Transport-Security" not in CADDYFILE
     for path in ("/api/v1/ingest/*", "/api/*", "/healthz", "/readyz"):
         assert f"handle {path} {{" in CADDYFILE, path
-    assert CADDYFILE.count("reverse_proxy api:8000") == 4
+    assert CADDYFILE.count("reverse_proxy api:8000") == 5  # the four api routes and /downloads
     assert "max_size {$ROGUE_INGEST_MAX_BODY_KB:1024}KiB" in CADDYFILE
     assert "log_credentials" not in CADDYFILE
     assert "request>headers delete" in CADDYFILE
@@ -264,10 +264,12 @@ def test_sensor_packages_are_mounted_read_only_and_served_from_an_allow_list() -
     assert SERVICES["api"]["volumes"] == ["../dist:/dist:ro"]
     assert env_of("api")["ROGUE_SENSOR_DIST_DIR"] == "/dist/sensor"
     assert env_of("api")["ROGUE_SENSOR_SERVER_URL"] == "${ROGUE_SENSOR_SERVER_URL:-}"
-    assert SERVICES["proxy"]["volumes"] == ["../dist:/srv/dist:ro"]
+    assert "volumes" not in SERVICES["proxy"]  # Caddy follows symlinks; the api serves the files
     assert "browse" not in re.sub(r"#.*", "", CADDYFILE)
     route = CADDYFILE[CADDYFILE.index("@downloads path") : CADDYFILE.index("# The SPA")]
     assert "method GET HEAD" in route and "path_regexp ^/downloads/sensor/(?:SHA256SUMS|rogue-sensor-" in route
+    code = re.sub(r"#.*", "", route)
+    assert "file_server" not in code and "reverse_proxy api:8000" in code
     assert route.rstrip().endswith("respond 404\n\t}")
     assert CADDYFILE.index("handle @badhost") < CADDYFILE.index("@downloads") < CADDYFILE.index("# The SPA")
 

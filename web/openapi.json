@@ -1885,6 +1885,11 @@
             "title": "Arch",
             "type": "string"
           },
+          "built_at": {
+            "format": "date-time",
+            "title": "Built At",
+            "type": "string"
+          },
           "file": {
             "title": "File",
             "type": "string"
@@ -1907,13 +1912,14 @@
           "version",
           "arch",
           "size",
-          "sha256"
+          "sha256",
+          "built_at"
         ],
         "title": "SensorPackage",
         "type": "object"
       },
       "SensorPackages": {
-        "description": "`server_url` is where hosts reach the server (ROGUE_SENSOR_SERVER_URL); null means the UI uses its own origin.\nPackages are served unauthenticated at /downloads/sensor/<file>, next to /downloads/sensor/SHA256SUMS.",
+        "description": "`server_url` is where hosts reach the server (ROGUE_SENSOR_SERVER_URL); null means the UI uses its own origin.\nPackages are served unauthenticated by the api at /downloads/sensor/<file>, next to /downloads/sensor/SHA256SUMS.\nThe list is newest first: numeric version, then `built_at` (the file's mtime).",
         "properties": {
           "checksums_file": {
             "title": "Checksums File",

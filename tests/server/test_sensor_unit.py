@@ -2,6 +2,8 @@
 
 import hashlib
 import os
+from collections.abc import Callable, Iterator
+from contextlib import ExitStack
 from pathlib import Path
 
 import pytest
@@ -62,7 +64,31 @@ def test_binary_mode_lines_and_newest_first(tmp_path: Path) -> None:
         f"{SHA_C}  rogue-sensor-0.2.0-linux-amd64.tar.gz",
     )
     listed = [(p.version, p.arch) for p in packages.list_packages(str(tmp_path))]
-    assert listed == [("0.10.0", "arm64"), ("0.2.0", "amd64"), ("0.2.0", "arm64")]
+    assert listed[0] == ("0.10.0", "arm64")
+    assert sorted(listed[1:]) == [("0.2.0", "amd64"), ("0.2.0", "arm64")]
+
+
+def built(directory: Path, name: str, mtime: int) -> None:
+    write(directory, name)
+    os.utime(directory / name, (mtime, mtime))
+
+
+def test_builds_of_one_version_are_ordered_by_build_time_not_by_the_commit_digits(tmp_path: Path) -> None:
+    # The newest build has the smallest digits in its commit hash, and a `.dirty` one sits between.
+    built(tmp_path, "rogue-sensor-0.1.0+gcf8505d-linux-arm64.tar.gz", 1_000)
+    built(tmp_path, "rogue-sensor-0.1.0+g1a69f46-linux-arm64.tar.gz", 3_000)
+    built(tmp_path, "rogue-sensor-0.1.0+gafeb657.dirty-linux-arm64.tar.gz", 2_000)
+    sums(tmp_path, *(f"{SHA_A}  {p.name}" for p in tmp_path.iterdir() if p.name != "SHA256SUMS"))
+    listed = packages.list_packages(str(tmp_path))
+    assert [p.version for p in listed] == ["0.1.0+g1a69f46", "0.1.0+gafeb657.dirty", "0.1.0+gcf8505d"]
+    assert [p.built_at.timestamp() for p in listed] == [3_000, 2_000, 1_000]
+
+
+def test_a_higher_version_beats_a_newer_build_of_a_lower_one(tmp_path: Path) -> None:
+    built(tmp_path, "rogue-sensor-0.2.0-linux-arm64.tar.gz", 1_000)
+    built(tmp_path, "rogue-sensor-0.1.0+g1a69f46-linux-arm64.tar.gz", 9_000)
+    sums(tmp_path, *(f"{SHA_A}  {p.name}" for p in tmp_path.iterdir() if p.name != "SHA256SUMS"))
+    assert [p.version for p in packages.list_packages(str(tmp_path))] == ["0.2.0", "0.1.0+g1a69f46"]
 
 
 @pytest.mark.parametrize(
@@ -157,3 +183,79 @@ def test_the_route_needs_a_session() -> None:
 def test_the_server_url_must_be_a_bare_origin(url: str, bad: bool) -> None:
     problems = Settings(rogue_env="development", rogue_public_url="http://localhost:8080", rogue_sensor_server_url=url)
     assert ("ROGUE_SENSOR_SERVER_URL" in problems.check("worker")) is bad
+
+
+PACKAGE_FILE = "rogue-sensor-0.1.0-linux-arm64.tar.gz"
+
+
+@pytest.fixture
+def downloads_client() -> Iterator[Callable[[Path | str], TestClient]]:
+    """Clients with the lifespan running (it sets the app's settings), closed after the test."""
+    with ExitStack() as stack:
+
+        def make(directory: Path | str) -> TestClient:
+            app = create_app(settings(rogue_sensor_dist_dir=str(directory)), create_engine("sqlite://"))
+            return stack.enter_context(TestClient(app))
+
+        yield make
+
+
+def test_the_package_and_the_checksums_are_served_without_a_session(
+    tmp_path: Path, downloads_client: Callable[[Path | str], TestClient]
+) -> None:
+    write(tmp_path, PACKAGE_FILE, b"\x1f\x8bpackage")
+    sums(tmp_path, f"{SHA_A}  {PACKAGE_FILE}")
+    client = downloads_client(tmp_path)
+    reply = client.get(f"/downloads/sensor/{PACKAGE_FILE}")
+    assert (reply.status_code, reply.content) == (200, b"\x1f\x8bpackage")
+    assert reply.headers["content-type"] == "application/gzip"
+    assert reply.headers["content-disposition"] == "attachment" and reply.headers["content-length"] == "9"
+    assert reply.headers["x-content-type-options"] == "nosniff"
+    reply = client.get("/downloads/sensor/SHA256SUMS")
+    assert reply.status_code == 200 and reply.text == f"{SHA_A}  {PACKAGE_FILE}\n"
+    assert reply.headers["content-type"] == "text/plain; charset=utf-8"
+    head = client.head(f"/downloads/sensor/{PACKAGE_FILE}")
+    assert (head.status_code, head.content, head.headers["content-length"]) == (200, b"", "9")
+    assert client.post(f"/downloads/sensor/{PACKAGE_FILE}").status_code == 405
+
+
+def test_a_symlink_in_the_dist_directory_is_never_served(
+    tmp_path: Path, downloads_client: Callable[[Path | str], TestClient]
+) -> None:
+    secret = tmp_path / "secret.txt"
+    secret.write_text("outside-of-dist")
+    dist = tmp_path / "dist"
+    dist.mkdir()
+    os.symlink(secret, dist / PACKAGE_FILE)
+    os.symlink(secret, dist / "SHA256SUMS")
+    client = downloads_client(dist)
+    for name in (PACKAGE_FILE, "SHA256SUMS"):
+        reply = client.get(f"/downloads/sensor/{name}")
+        assert reply.status_code == 404 and b"outside-of-dist" not in reply.content, name
+
+
+def test_a_directory_named_like_a_package_is_not_served(
+    tmp_path: Path, downloads_client: Callable[[Path | str], TestClient]
+) -> None:
+    dist = tmp_path / "dist"
+    dist.mkdir()
+    (dist / PACKAGE_FILE).mkdir()
+    assert downloads_client(dist).get(f"/downloads/sensor/{PACKAGE_FILE}").status_code == 404
+
+
+@pytest.mark.parametrize(
+    "name", ["notes.txt", f"{PACKAGE_FILE}.sig", "rogue-sensor-0.1.0-linux-riscv.tar.gz", ".env", "sha256sums"]
+)
+def test_only_the_two_artifact_shapes_are_served(
+    tmp_path: Path, downloads_client: Callable[[Path | str], TestClient], name: str
+) -> None:
+    write(tmp_path, name, b"private")
+    assert downloads_client(tmp_path).get(f"/downloads/sensor/{name}").status_code == 404
+
+
+def test_nothing_is_served_when_unconfigured_or_missing(
+    tmp_path: Path, downloads_client: Callable[[Path | str], TestClient]
+) -> None:
+    assert downloads_client(tmp_path / "missing").get(f"/downloads/sensor/{PACKAGE_FILE}").status_code == 404
+    assert downloads_client("").get("/downloads/sensor/SHA256SUMS").status_code == 404
+    assert downloads_client(tmp_path).get("/downloads/sensor/").status_code == 404

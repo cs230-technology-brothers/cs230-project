@@ -290,8 +290,9 @@ const HOSTS = [
   host(3, { kind: "replay", name: "replay", enrollment_token: { status: "unused" } }),
 ];
 
-const pkg = (version: string, sha256: string): S["SensorPackage"] => ({
+const pkg = (version: string, sha256: string, built: number): S["SensorPackage"] => ({
   arch: "arm64",
+  built_at: at(built),
   file: `rogue-sensor-${version}-linux-arm64.tar.gz`,
   sha256,
   size: 9_871_234,
@@ -300,9 +301,17 @@ const pkg = (version: string, sha256: string): S["SensorPackage"] => ({
 const PACKAGES: S["SensorPackages"] = {
   checksums_file: "SHA256SUMS",
   packages: [
-    pkg("0.1.0+gcf8505d", "654a5e543a981781979ef8364a0fe0d3b8333facd8a453c6bef1585d5b1e82b5"),
-    pkg("0.1.0+gafeb657.dirty", "9af6146c34269cb5b53f870b746b0f11193a570c7258807ccb603b49ddbb3f46"),
-    pkg("0.1.0+g1a69f46", "ee89280e3fa6154058175ae69b24df742f8a18e264013a6a78901fdcc6a10204"),
+    pkg("0.1.0+g1a69f46", "ee89280e3fa6154058175ae69b24df742f8a18e264013a6a78901fdcc6a10204", -600),
+    pkg(
+      "0.1.0+gafeb657.dirty",
+      "9af6146c34269cb5b53f870b746b0f11193a570c7258807ccb603b49ddbb3f46",
+      -7200,
+    ),
+    pkg(
+      "0.1.0+gcf8505d",
+      "654a5e543a981781979ef8364a0fe0d3b8333facd8a453c6bef1585d5b1e82b5",
+      -3600,
+    ),
   ],
   server_url: "https://rogue.lab.example:8443",
 };

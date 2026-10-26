@@ -165,6 +165,7 @@ def create_app(settings: Settings, engine: Engine | None = None, pool: ScrubPool
     app.include_router(alerts.router)
     app.include_router(model.router)
     app.include_router(sensor.router)
+    app.include_router(sensor.downloads)
     _error_schema(app)
 
     if not docs:

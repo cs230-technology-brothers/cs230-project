@@ -60,6 +60,8 @@
 	# Sensor packages (section 8): public (they hold no secrets), read-only (GET and HEAD) and nothing else. The matcher
 	# is a whole-path allow-list: `SHA256SUMS` and `rogue-sensor-<version>-linux-<arch>.tar.gz`, one path segment, so no
 	# listing, no traversal (a decoded `/` or `..` cannot match), no other file. Anything else under /downloads is 404.
+	# The api serves the bytes (it opens with O_NOFOLLOW, so a symlink in dist/sensor is never served); Caddy's
+	# file_server follows symlinks and has no option to refuse them.
 	@downloads path /downloads /downloads/*
 	handle @downloads {
 		@artifact {
@@ -67,17 +69,7 @@
 			path_regexp ^/downloads/sensor/(?:SHA256SUMS|rogue-sensor-[0-9A-Za-z][0-9A-Za-z._+~-]{0,63}-linux-(?:arm64|amd64)\.tar\.gz)$
 		}
 		handle @artifact {
-			uri strip_prefix /downloads
-			root * /srv/dist
-			header Content-Security-Policy "default-src 'none'; frame-ancestors 'none'"
-			header Cache-Control no-cache
-			# `header` runs before `uri`, so these see the full request path.
-			@sums path /downloads/sensor/SHA256SUMS
-			header @sums Content-Type "text/plain; charset=utf-8"
-			@archive path *.tar.gz
-			header @archive Content-Type application/gzip
-			header @archive Content-Disposition attachment
-			file_server
+			reverse_proxy api:8000
 		}
 		respond 404
 	}
