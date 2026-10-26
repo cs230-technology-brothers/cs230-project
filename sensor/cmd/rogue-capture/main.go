@@ -149,13 +149,13 @@ func run(cfg config) error {
 
 	q := newQueue(queueBytes)
 	st := &userStats{}
-	push := func(r proto.Record) {
+	push := func(c class, r proto.Record) {
 		b, err := proto.Encode(r)
 		if err != nil {
 			st.decodeErrors.Add(1)
 			return
 		}
-		q.push(b)
+		q.push(c, b)
 	}
 
 	bashLog := make([]any, 0, len(p.bash))
@@ -177,7 +177,7 @@ func run(cfg config) error {
 	defer lineRd.Close()
 
 	var readers sync.WaitGroup
-	readRing := func(rd *ringbuf.Reader, decode func([]byte) (proto.Record, error), n *atomic.Uint64) {
+	readRing := func(rd *ringbuf.Reader, decode func([]byte) (proto.Record, error), n *atomic.Uint64, c class) {
 		defer readers.Done()
 		for {
 			rec, err := rd.Read()
@@ -186,6 +186,7 @@ func run(cfg config) error {
 					return
 				}
 				slog.Error("ring read", "err", err)
+				time.Sleep(100 * time.Millisecond)
 				continue
 			}
 			n.Add(1)
@@ -194,12 +195,12 @@ func run(cfg config) error {
 				st.decodeErrors.Add(1)
 				continue
 			}
-			push(r)
+			push(c, r)
 		}
 	}
 	readers.Add(2)
-	go readRing(execRd, decodeExecRing, &st.execRecords)
-	go readRing(lineRd, decodeLineRing, &st.lineRecords)
+	go readRing(execRd, decodeExecRing, &st.execRecords, bulk)
+	go readRing(lineRd, decodeLineRing, &st.lineRecords, keep)
 
 	stats := func() *proto.Stats {
 		cs, err := p.counters()
@@ -231,7 +232,7 @@ func run(cfg config) error {
 
 	writerDone := make(chan struct{})
 	if cfg.dumpJSON {
-		q.push(hello())
+		q.push(keep, hello())
 		go dumpJSON(q, writerDone)
 	} else {
 		srv.q, srv.st, srv.hello, srv.exclude = q, st, hello, p.exclude
@@ -252,9 +253,9 @@ loop:
 		case <-ctx.Done():
 			break loop
 		case <-hb.C:
-			push(&proto.Heartbeat{Clock: clock()})
+			push(keep, &proto.Heartbeat{Clock: clock()})
 		case <-sti.C:
-			push(stats())
+			push(keep, stats())
 		}
 	}
 
@@ -262,7 +263,7 @@ loop:
 	execRd.Close()
 	lineRd.Close()
 	readers.Wait()
-	push(stats())
+	push(keep, stats())
 	q.close()
 	if srv != nil {
 		srv.l.Close()
@@ -284,7 +285,7 @@ func dumpJSON(q *queue, done chan struct{}) {
 	out := bufio.NewWriter(os.Stdout)
 	defer out.Flush()
 	for {
-		f, ok := q.pop()
+		f, _, ok := q.pop()
 		if !ok {
 			return
 		}

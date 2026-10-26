@@ -171,13 +171,14 @@ func (s *server) serve(c *net.UnixConn, pid uint32) {
 	s.st.connections.Add(1)
 	slog.Info("agent connected", "pid", pid)
 	for {
-		f, ok := s.q.pop()
+		f, cls, ok := s.q.pop()
 		if !ok {
 			s.drained.Do(func() { close(s.done) })
 			return
 		}
 		_ = c.SetWriteDeadline(time.Now().Add(writeTimeout))
 		if _, err := c.Write(f); err != nil {
+			s.q.unpop(cls, f) // the next agent connection gets it whole
 			s.st.sendErrors.Add(1)
 			slog.Warn("agent gone", "err", err)
 			return

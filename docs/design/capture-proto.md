@@ -246,7 +246,7 @@ Counters 32-42 come from user space:
 |---|---|---|
 | 32 | `exec_ring_records` | samples read from the exec ring |
 | 33 | `line_ring_records` | samples read from the line ring |
-| 34 | `queue_drops` | frames dropped from the 16 MiB send queue (oldest first, when it is full) |
+| 34 | `queue_drops` | frames dropped from the 16 MiB send queue when it is full (exec-ring frames first, oldest first) |
 | 35 | `queue_bytes` | gauge: bytes queued now |
 | 36 | `peer_rejected` | connections closed for a wrong peer uid |
 | 37 | `busy_rejected` | connections closed because an agent was already connected |
@@ -277,7 +277,7 @@ Sent every 5 s. It goes through the same queue as records, so it may arrive late
 
 - Capture reads two kernel rings: **exec** (`exec`, `exit`) and **line** (`line`, `boundary`). Each ring keeps its own order. Frames from the two rings are interleaved in the order capture reads them. **Order across rings is not guaranteed**: a typed `line` may arrive after the `exec` it caused. Order by `ts` where it matters.
 - Capture batches nothing. Each kernel event becomes one frame, pushed onto a bounded in-memory FIFO (16 MiB of frames).
-- While no agent is connected, capture keeps capturing into the queue. When the queue is full it drops the oldest frames and counts them (`queue_drops`). The next agent receives the backlog after its `hello`.
+- While no agent is connected, capture keeps capturing into the queue. When the queue is full it drops the oldest `exec`/`exit` frames first; a new `exec`/`exit` frame never evicts a `line`, `boundary` or control frame, and only when none of the former is left does the oldest of the latter go. Every drop counts in `queue_drops`. Frames leave in the order they were queued. A frame whose write fails goes back to the head of the queue. The next agent receives the backlog after its `hello`.
 - Delivery is at most once. A frame being written when the agent disconnects is lost (`send_errors`). There are no sequence numbers in v1: the agent detects loss from the drop and error counters.
 - On SIGTERM or SIGINT capture stops reading the rings (samples still in them are lost), queues a final `stats`, and gives a connected agent up to 3 s to read the queue. With no agent connected it exits at once. It then detaches the programs and removes the socket.
 

@@ -105,26 +105,64 @@ func TestSelfCgroup(t *testing.T) {
 	}
 }
 
-func TestQueueDropsOldest(t *testing.T) {
-	q := newQueue(10)
-	for _, f := range []string{"aaaa", "bbbb", "cccc", "dddddddddddd"} {
-		q.push([]byte(f))
-	}
-	dropped, n := q.stats()
-	if dropped != 2 || n != 8 {
-		t.Fatalf("dropped %d bytes %d", dropped, n)
-	}
-	q.push([]byte("ee"))
+func drain(q *queue) string {
 	q.close()
 	var got []string
 	for {
-		f, ok := q.pop()
+		f, _, ok := q.pop()
 		if !ok {
 			break
 		}
 		got = append(got, string(f))
 	}
-	if strings.Join(got, ",") != "bbbb,cccc,ee" {
+	return strings.Join(got, ",")
+}
+
+func TestQueueDropsOldest(t *testing.T) {
+	q := newQueue(10)
+	for _, f := range []string{"aaaa", "bbbb", "cccc", "dddddddddddd"} {
+		q.push(keep, []byte(f))
+	}
+	dropped, n := q.stats()
+	if dropped != 2 || n != 8 {
+		t.Fatalf("dropped %d bytes %d", dropped, n)
+	}
+	q.push(keep, []byte("ee"))
+	if got := drain(q); got != "bbbb,cccc,ee" {
+		t.Fatalf("got %q", got)
+	}
+}
+
+func TestQueueEvictsExecFramesFirst(t *testing.T) {
+	q := newQueue(12)
+	q.push(bulk, []byte("e1e1"))
+	q.push(keep, []byte("l1l1"))
+	q.push(bulk, []byte("e2e2"))
+	q.push(keep, []byte("l2l2")) // evicts e1
+	q.push(keep, []byte("l3l3")) // evicts e2
+	q.push(bulk, []byte("e3e3")) // an exec never evicts a line: dropped
+	if dropped, _ := q.stats(); dropped != 3 {
+		t.Fatalf("dropped %d", dropped)
+	}
+	q.push(keep, []byte("l4l4")) // no exec left: the oldest line goes
+	if got := drain(q); got != "l2l2,l3l3,l4l4" {
+		t.Fatalf("got %q", got)
+	}
+}
+
+func TestQueueKeepsPushOrderAndRequeuesAtHead(t *testing.T) {
+	q := newQueue(100)
+	for i, f := range []string{"e1", "l1", "e2", "l2"} {
+		q.push([]class{bulk, keep}[i%2], []byte(f))
+	}
+	f, cls, _ := q.pop()
+	if string(f) != "e1" || cls != bulk {
+		t.Fatalf("first %q %v", f, cls)
+	}
+	q.unpop(cls, f)
+	f, cls, _ = q.pop()
+	q.unpop(cls, f)
+	if got := drain(q); got != "e1,l1,e2,l2" {
 		t.Fatalf("got %q", got)
 	}
 }
