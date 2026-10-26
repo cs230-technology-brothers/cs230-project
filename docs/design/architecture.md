@@ -148,7 +148,7 @@ flowchart LR
 
 ### Transport
 
-- **Spool.** SQLite (WAL) at `/var/lib/rogue/spool.db`, directory 0700 and file 0600, holding redacted text only. Capped at 128 MiB or 500k events: when full, the oldest unbatched events are deleted and counted in `dropped`. Unsent data older than 7 days is dropped and counted. A batch the server rejects with 400, 413, 415 or 422 moves to a `quarantine` table (redacted text only) capped at 20 batches or 8 MiB and deleted after 7 days; its counters stay.
+- **Spool.** SQLite (WAL) at `/var/lib/rogue/spool.db`, directory 0700 and file 0600, holding redacted text only. Capped at 128 MiB or 500k events (stored batches count too), checked on every insert that could cross the cap and swept every minute: when full, whole pending batches go first, oldest first (they hold the oldest events), then the oldest unbatched events, all counted in `dropped`. Unsent data older than 7 days is dropped and counted. A batch the server rejects with 400, 413, 415 or 422 moves to a `quarantine` table (redacted text only) capped at 20 batches or 8 MiB and deleted after 7 days; its counters stay.
 - **Batching.** Flush at 500 events, 256 KiB or 5 s. A formed batch is stored with its `batch_id` and bytes, so a retry is byte-identical. It is deleted on 200 or 202. One batch is in flight per host, to keep order.
 - **Retry.** Exponential backoff with full jitter, 1 s base, 300 s cap; `Retry-After` wins when present.
 - **Heartbeat.** An empty `sessions: []` batch every 60 s.

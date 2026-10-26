@@ -9,6 +9,7 @@ never a token or command text.
 import json
 import os
 import random
+import re
 import socket
 import sys
 import threading
@@ -33,7 +34,23 @@ from rogue_sensor.shells import ShellIdentity
 from rogue_sensor.spool import Spool
 from rogue_sensor.state import State, StateError, ensure_dir
 
-SENSOR_VERSION = "0.1.0"
+MODULE_VERSION = "0.1.0"
+VERSION_FILE = Path("/opt/rogue/VERSION")  # written by build.sh: version=<base>+g<commit>
+
+
+def installed_version(path: Path = VERSION_FILE) -> str:
+    """The package version from install.sh's VERSION file; the module version when not installed."""
+    try:
+        for line in path.read_text().splitlines():
+            key, _, value = line.partition("=")
+            if key == "version" and re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9._+-]{0,63}", value):
+                return value
+    except (OSError, UnicodeDecodeError):
+        pass
+    return MODULE_VERSION
+
+
+SENSOR_VERSION = installed_version()
 USER_AGENT = f"rogue-sensor/{SENSOR_VERSION}"
 DEFAULT_STATE_DIR = Path("/var/lib/rogue")
 DEFAULT_SOCKET = Path("/run/rogue/capture.sock")

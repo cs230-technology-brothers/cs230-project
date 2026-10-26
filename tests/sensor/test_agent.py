@@ -106,8 +106,8 @@ def test_spool_caps_drop_the_oldest_and_count(tmp_path: Path) -> None:
     now = [1000.0]
     spool = Spool(tmp_path / "spool.db", max_events=5, clock=lambda: now[0])
     spool.commit(events=[("s1", event(i, f"cmd{i}")) for i in range(8)], sessions=[header("s1")])
-    assert spool.enforce() == 3
-    assert spool.get("spool_dropped") == 3
+    assert spool.get("spool_dropped") == 3  # the insert over the cap enforced it, without waiting for a sweep
+    assert spool.enforce() == 0
     texts = [json.loads(b)["text"] for (b,) in spool.db.execute("SELECT body FROM events ORDER BY id")]
     assert texts == ["cmd3", "cmd4", "cmd5", "cmd6", "cmd7"]
 
@@ -125,7 +125,7 @@ def test_batches_count_against_the_cap_and_go_first(tmp_path: Path) -> None:
     spool.commit(events=[("s1", event(i)) for i in range(3)], sessions=[header("s1")])
     spool.form_batch(make, max_events=10, max_sessions=10, max_bytes=1 << 20)
     spool.commit(events=[("s1", event(i)) for i in range(3, 6)])
-    assert spool.enforce() == 3
+    assert spool.get("spool_dropped") == 3
     assert spool.pending_batch() is None
     spool.close()
 
@@ -334,6 +334,15 @@ def test_config_file_keys_are_checked(tmp_path: Path) -> None:
     path.write_text('token = "rge_x"\n')
     with pytest.raises(ClientError, match="unknown keys"):
         cli.load_config(path)
+
+
+def test_the_installed_version_comes_from_the_package_version_file(tmp_path: Path) -> None:
+    path = tmp_path / "VERSION"
+    assert agent_mod.installed_version(path) == agent_mod.MODULE_VERSION
+    path.write_text("version=0.1.0+g30cb7cc\narch=arm64\n")
+    assert agent_mod.installed_version(path) == "0.1.0+g30cb7cc"
+    path.write_text("version=../0.1 x\n")
+    assert agent_mod.installed_version(path) == agent_mod.MODULE_VERSION
 
 
 def test_paths_handed_to_the_service_user_child_are_absolute(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:

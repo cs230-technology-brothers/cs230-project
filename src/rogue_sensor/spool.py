@@ -65,6 +65,8 @@ class Spool:
         self.quarantine_keep = quarantine_keep
         self.quarantine_bytes = quarantine_bytes
         self.clock = clock
+        self._usage_at_enforce: tuple[int, int] | None = None  # (events, bytes) after the last enforce
+        self._added = (0, 0)  # (events, bytes) committed since; an upper bound, shipping only lowers usage
         # Create the file 0600 first: SQLite gives its -wal and -shm files the mode of the database file.
         os.close(os.open(path, os.O_RDWR | os.O_CREAT | os.O_NOFOLLOW, FILE_MODE))
         self.db = sqlite3.connect(path, timeout=10.0, isolation_level=None, check_same_thread=False)
@@ -108,6 +110,7 @@ class Spool:
         """One transaction: new events (session_id, event), session headers, state rows (kind, key, value or None to
         delete) and meta values."""
         now = self.clock()
+        added_events = added_bytes = 0
         with self.db:
             self.db.execute("BEGIN IMMEDIATE")
             for session_id, event in events:
@@ -116,6 +119,7 @@ class Spool:
                     "INSERT INTO events (session_id, created, size, body) VALUES (?, ?, ?, ?)",
                     (session_id, now, len(body), body),
                 )
+                added_events, added_bytes = added_events + 1, added_bytes + len(body)
             for header in sessions:
                 self.db.execute(
                     "INSERT OR REPLACE INTO sessions (session_id, header, dirty, updated) VALUES (?, ?, 1, ?)",
@@ -130,6 +134,11 @@ class Spool:
                     )
             for key, value in (meta or {}).items():
                 self.put(key, value)
+        if added_events:
+            self._added = (self._added[0] + added_events, self._added[1] + added_bytes)
+            base = self._usage_at_enforce
+            if base is None or base[0] + self._added[0] > self.max_events or base[1] + self._added[1] > self.max_bytes:
+                self.enforce()
 
     def enforce(self) -> int:
         """Apply the age and size caps, oldest first. Returns the number of events dropped (also added to
@@ -166,6 +175,7 @@ class Spool:
                 dropped += self.db.execute("DELETE FROM events WHERE id <= ?", (cut,)).rowcount
             if dropped:
                 self.put("spool_dropped", int(self.get("spool_dropped", 0)) + dropped)
+            self._usage_at_enforce, self._added = self._usage(), (0, 0)
         return dropped
 
     def _usage(self) -> tuple[int, int]:
