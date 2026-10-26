@@ -80,10 +80,9 @@ class _NoRedirect(urllib.request.HTTPRedirectHandler):
 class UrllibTransport:
     def __init__(self, *, timeout: float = 30.0, ca_file: str | None = None) -> None:
         handlers: list[Any] = [urllib.request.ProxyHandler({}), _NoRedirect()]  # no env proxy, no redirects
-        if ca_file is not None:
-            context = ssl.create_default_context(cafile=ca_file)
-            context.minimum_version = ssl.TLSVersion.TLSv1_2
-            handlers.append(urllib.request.HTTPSHandler(context=context))
+        context = ssl.create_default_context(cafile=ca_file)  # verifies the chain and the host name
+        context.minimum_version = ssl.TLSVersion.TLSv1_2
+        handlers.append(urllib.request.HTTPSHandler(context=context))
         self._opener = urllib.request.build_opener(*handlers)
         self._timeout = timeout
 
@@ -112,8 +111,9 @@ def is_loopback_host(host: str | None) -> bool:
         return False
 
 
-def check_url(url: str, *, allow_insecure_http: bool = False) -> str:
-    """A bare `scheme://host[:port]` origin. Plain http only for loopback (as the server's development mode)."""
+def check_url(url: str, *, allow_insecure_http: bool = False, http_hosts: frozenset[str] = frozenset()) -> str:
+    """A bare `scheme://host[:port]` origin. Plain http only for loopback (as the server's development mode) and the
+    host names in `http_hosts`."""
     parts = urlsplit(url)
     try:
         parts.port  # noqa: B018 - raises on a bad port
@@ -123,7 +123,12 @@ def check_url(url: str, *, allow_insecure_http: bool = False) -> str:
         raise ClientError("the URL must be http(s)://host[:port]")
     if parts.username or parts.password or parts.path not in ("", "/") or parts.query or parts.fragment:
         raise ClientError("the URL must be a bare origin: no credentials, path, query or fragment")
-    if parts.scheme == "http" and not is_loopback_host(parts.hostname) and not allow_insecure_http:
+    if (
+        parts.scheme == "http"
+        and not is_loopback_host(parts.hostname)
+        and parts.hostname not in http_hosts
+        and not allow_insecure_http
+    ):
         raise ClientError(
             "refusing plain http to a non-loopback host: tokens and text would cross the network unencrypted"
             " (use https, or --allow-insecure-http inside the lab compose network)"
@@ -155,7 +160,7 @@ class Ingest:
         state: State,
         *,
         transport: Transport,
-        sleep: Callable[[float], None] = time.sleep,
+        sleep: Callable[[float], object] = time.sleep,
         now: Callable[[], datetime] = lambda: datetime.now(UTC),
         seed: int = 0,
         max_attempts: int = 8,
@@ -169,6 +174,7 @@ class Ingest:
         self.rng = random.Random(seed)
         self.max_attempts = max_attempts
         self.log = log
+        self.user_agent = USER_AGENT
         self.host: dict[str, Any] | None = state.load_host()
         self.config: dict[str, Any] | None = None
 
@@ -182,7 +188,7 @@ class Ingest:
     ) -> Response:
         """One request with the retry policy: 429/503 wait `Retry-After`, other 5xx and network errors back off.
         Returns any other response (the caller judges 2xx and 4xx); gives up after `max_attempts`."""
-        headers = {"Authorization": f"Bearer {token}", "User-Agent": USER_AGENT}
+        headers = {"Authorization": f"Bearer {token}", "User-Agent": self.user_agent}
         if body is not None:
             headers["Content-Type"] = "application/json"
         if gzipped:

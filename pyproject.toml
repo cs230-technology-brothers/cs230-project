@@ -13,6 +13,9 @@ dependencies = [
     "pyarrow>=26.0.0",
 ]
 
+[project.scripts]
+rogue-sensor = "rogue_sensor.cli:main"
+
 [build-system]
 requires = ["hatchling"]
 build-backend = "hatchling.build"

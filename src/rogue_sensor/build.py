@@ -2,6 +2,8 @@
 under the server's limits (architecture.md section 4). Bodies are gzip, byte-identical on every retry.
 """
 
+from __future__ import annotations
+
 import gzip
 import hashlib
 import hmac
@@ -12,9 +14,10 @@ from collections import Counter
 from collections.abc import Callable, Iterator, Sequence
 from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
-from typing import Any
+from typing import TYPE_CHECKING, Any
 
-from rogue_sensor.inputs import ReplayEvent, ReplaySession
+if TYPE_CHECKING:  # inputs needs pyarrow, which the agent does not install
+    from rogue_sensor.inputs import ReplayEvent, ReplaySession
 
 MAX_REDACTION_COUNT = 4096
 ENVELOPE_SLACK = 2048  # bytes kept free for the batch envelope
@@ -31,7 +34,7 @@ class Limits:
     max_context_bytes: int = 256
 
     @classmethod
-    def from_config(cls, config: dict[str, Any]) -> "Limits":
+    def from_config(cls, config: dict[str, Any]) -> Limits:
         raw = config.get("limits", {})
         known = cls.__dataclass_fields__
         return cls(**{name: value for name, value in raw.items() if name in known and isinstance(value, int)})
@@ -178,15 +181,33 @@ class Builder:
             yield flush()
 
     def _batch(self, sessions: list[dict[str, Any]]) -> dict[str, Any]:
-        return {
-            "host_id": self.host_id,
-            "batch_id": str(uuid.uuid4()),
-            "sent_at": iso(datetime.now(UTC)),
-            "sensor_version": self.sensor_version,
-            "scrubber_version": self.scrubber_version,
-            "capture_stats": {},
-            "sessions": sessions,
-        }
+        return envelope(
+            host_id=self.host_id,
+            sensor_version=self.sensor_version,
+            scrubber_version=self.scrubber_version,
+            capture_stats={},
+            sessions=sessions,
+        )
+
+
+def envelope(
+    *,
+    host_id: str,
+    sensor_version: str,
+    scrubber_version: str,
+    capture_stats: dict[str, int],
+    sessions: list[dict[str, Any]],
+) -> dict[str, Any]:
+    """A batch with a fresh id and `sent_at`."""
+    return {
+        "host_id": host_id,
+        "batch_id": str(uuid.uuid4()),
+        "sent_at": iso(datetime.now(UTC)),
+        "sensor_version": sensor_version,
+        "scrubber_version": scrubber_version,
+        "capture_stats": capture_stats,
+        "sessions": sessions,
+    }
 
 
 def encode(batch: dict[str, Any]) -> bytes:
