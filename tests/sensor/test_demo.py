@@ -32,3 +32,21 @@ def test_only_long_enough_held_out_sessions_are_picked_and_capped() -> None:
 def test_the_choice_is_seeded_and_spread_over_sources() -> None:
     assert pick(view(), 2, 2, seed=5) == pick(view(), 2, 2, seed=5)
     assert {s for s, label, _ in pick(view(), 0, 2, seed=5) if label} == {"a1", "a2"}
+
+
+def test_trajectories_sharing_a_group_are_separate_sessions() -> None:
+    rows = [
+        {
+            "id": f"x/{t}/{i}",
+            "text": f"c{i}",
+            "label": 1,
+            "group": "g",
+            "split": "test",
+            "source": "x",
+            "trajectory_id": t,
+        }
+        for t in ("t1", "t2")
+        for i in range(MIN_COMMANDS)
+    ]
+    chosen = pick(pd.DataFrame(rows), humans=0, ais=2, seed=1)
+    assert [len(commands) for _, _, commands in chosen] == [MIN_COMMANDS, MIN_COMMANDS]

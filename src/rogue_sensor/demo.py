@@ -2,10 +2,10 @@
 
     python -m rogue_sensor.demo runs/authorship/<run>/commands.parquet data/local/demo_sessions.jsonl
 
-Only the test split of the view is read, and rows sharing a `group` are one session, so nothing the model trained on is
-replayed. Sessions get opaque ids in random order (the id, the order and the file never say which are AI). The answer
-key (session id -> label, source) goes beside it as `<out>.key.json` for checking the alerts afterwards, never to the
-server. The output holds corpus text: keep it under the gitignored `data/local/`, never commit it.
+Only the test split of the view is read, and each `trajectory_id` is one session (trajectories sharing a `group` stay
+separate sessions), so nothing the model trained on is replayed. Sessions get opaque ids in random order (the id, the
+order and the file never say which are AI). The answer key (session id -> label, source) goes beside it as
+`<out>.key.json` for checking the alerts afterwards, never to the server. The output holds corpus text: keep it under the gitignored `data/local/`, never commit it.
 """
 
 import argparse
@@ -27,10 +27,10 @@ def pick(view: pd.DataFrame, humans: int, ais: int, seed: int) -> list[tuple[str
     test["step"] = test["id"].str.rsplit("/", n=1).str[1].astype(int)
     test = test.sort_values(["group", "trajectory_id", "step"])
     sessions: dict[int, dict[str, list[tuple[str, list[str]]]]] = {0: {}, 1: {}}
-    for (group, label, source), rows in test.groupby(["group", "label", "source"], sort=True):
+    for (trajectory, label, source), rows in test.groupby(["trajectory_id", "label", "source"], sort=True):
         commands = rows["text"].tolist()
         if len(commands) >= MIN_COMMANDS:
-            sessions[int(label)].setdefault(source, []).append((str(group), commands[:MAX_COMMANDS]))
+            sessions[int(label)].setdefault(source, []).append((str(trajectory), commands[:MAX_COMMANDS]))
     chosen = []
     for label, wanted in ((0, humans), (1, ais)):
         pools = {source: rng.sample(items, len(items)) for source, items in sorted(sessions[label].items())}
