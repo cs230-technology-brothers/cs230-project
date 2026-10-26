@@ -10,26 +10,28 @@ export function CodeBlock({ label, text }: { label: string; text: string }) {
           <code>{text}</code>
         </pre>
       </div>
-      <button
-        type="button"
-        className="btn btn--sm"
-        aria-label={`Copy ${label}`}
-        onClick={() => {
-          navigator.clipboard.writeText(text).then(
-            () => {
-              setSaid("Copied.");
-            },
-            () => {
-              setSaid("Couldn't copy: select the text and copy it by hand.");
-            },
-          );
-        }}
-      >
-        Copy
-      </button>
-      <span className="sr-only" role="status">
-        {said}
-      </span>
+      <div className="code-block__act">
+        <button
+          type="button"
+          className="btn btn--sm"
+          aria-label={`Copy ${label}`}
+          onClick={() => {
+            navigator.clipboard.writeText(text).then(
+              () => {
+                setSaid("Copied");
+              },
+              () => {
+                setSaid("Couldn't copy: select the text and copy it by hand.");
+              },
+            );
+          }}
+        >
+          Copy
+        </button>
+        <span className="code-block__said" role="status">
+          {said}
+        </span>
+      </div>
     </div>
   );
 }

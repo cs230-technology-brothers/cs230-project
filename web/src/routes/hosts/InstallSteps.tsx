@@ -34,6 +34,7 @@ export function InstallSteps() {
   const { packages, checksums_file: checksums, server_url } = q.data;
   const server = (server_url ?? window.location.origin).replace(/\/+$/, "");
   const pkg = packages.find((p) => p.file === chosen) ?? packages.at(0);
+  const archs = new Set(packages.map((p) => p.arch));
 
   return (
     <div className="install">
@@ -41,18 +42,29 @@ export function InstallSteps() {
       {!pkg ? (
         <>
           <p className="notice" role="status">
-            No sensor package is published on this server, so there is nothing to download yet.
-            Build one on the machine that runs the stack, then reload this page:
+            No sensor package is published on this server yet. Build one on the machine that runs
+            the stack, then check again. Don&rsquo;t reload the page: that hides the token.
           </p>
           <CodeBlock label="build command" text="just sensor-package" />
+          <div>
+            <button
+              type="button"
+              className="btn"
+              disabled={q.isFetching}
+              onClick={() => void q.refetch()}
+            >
+              {q.isFetching ? "Checking…" : "Check again"}
+            </button>
+          </div>
         </>
       ) : (
         <>
           {packages.length > 1 && (
-            <div className="field field--inline">
+            <div className="field install__pkg">
               <label htmlFor="sensor-pkg">Package</label>
               <select
                 id="sensor-pkg"
+                aria-describedby="sensor-pkg-hint"
                 value={pkg.file}
                 onChange={(e) => {
                   setChosen(e.target.value);
@@ -64,6 +76,11 @@ export function InstallSteps() {
                   </option>
                 ))}
               </select>
+              <span id="sensor-pkg-hint" className="field__hint">
+                {packages.length} builds published, newest version first.
+                {archs.size > 1 &&
+                  " Match the host's architecture: uname -m prints aarch64 for arm64, x86_64 for amd64."}
+              </span>
             </div>
           )}
           <Steps server={server} pkg={pkg} checksums={checksums} />
@@ -83,10 +100,12 @@ function Steps({ server, pkg, checksums }: { server: string; pkg: Pkg; checksums
       </li>
       <li>
         <p>
-          Check the download. It must print <code>{pkg.file}: OK</code>; the expected SHA256 is{" "}
-          <code className="hash">{pkg.sha256}</code>.
+          Check the download. It must print <code>{pkg.file}: OK</code>.
         </p>
         <CodeBlock label="verify command" text={c.verify} />
+        <p className="steps__aside">
+          Expected SHA256 <code className="hash">{pkg.sha256}</code>
+        </p>
       </li>
       <li>
         <p>Unpack it.</p>
@@ -97,13 +116,13 @@ function Steps({ server, pkg, checksums }: { server: string; pkg: Pkg; checksums
         <CodeBlock label="install command" text={c.install} />
       </li>
       <li>
-        <p>Enroll the host. The command asks for the enrollment token above; paste it there.</p>
+        <p>Enroll the host. Paste the enrollment token above when the command asks for it.</p>
         <CodeBlock label="enroll command" text={c.enroll} />
       </li>
       <li>
         <p>
-          After its first heartbeat or batch the host shows as active (<strong>Healthy</strong>) in
-          the list below. It stays <strong>Pending</strong> until the sensor has enrolled.
+          Check the host list below. The host shows as <strong>Pending</strong> until the sensor
+          enrolls, then as <strong>Healthy</strong> once it reports in.
         </p>
       </li>
     </ol>

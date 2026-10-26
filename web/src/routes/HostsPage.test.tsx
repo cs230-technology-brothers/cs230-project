@@ -81,14 +81,28 @@ describe("hosts", () => {
     await userEvent.click(screen.getByRole("button", { name: "Add host and issue token" }));
 
     const reveal = await screen.findByRole("region", { name: "Enrollment token for lab-vm-9" });
+    expect(within(reveal).getByRole("heading", { name: /Enrollment token/ })).toHaveFocus();
     expect(within(reveal).getByLabelText("Enrollment token")).toHaveValue(SECRET);
     expect(reveal).toHaveTextContent("Shown once.");
     expect(body).toEqual({ name: "lab-vm-9" });
     expect(csrf).toBe("csrf-1");
     expect(await axe(container)).toHaveNoViolations();
 
-    await userEvent.click(within(reveal).getByRole("button", { name: "Done, hide it" }));
+    await userEvent.click(within(reveal).getByRole("button", { name: "Done, hide the token" }));
     expect(screen.queryByDisplayValue(SECRET)).not.toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Add host" })).toHaveFocus();
+  });
+
+  it("focuses the name field on open and returns focus on cancel", async () => {
+    server.use(
+      ...signedIn("admin"),
+      http.get("/api/v1/hosts", () => HttpResponse.json({ items: [HOST], next_cursor: null })),
+    );
+    renderApp("/hosts");
+    await userEvent.click(await screen.findByRole("button", { name: "Add host" }));
+    expect(screen.getByLabelText("Host name")).toHaveFocus();
+    await userEvent.click(screen.getByRole("button", { name: "Cancel" }));
+    expect(screen.getByRole("button", { name: "Add host" })).toHaveFocus();
   });
 
   describe("install steps after adding a host", () => {
@@ -123,7 +137,7 @@ describe("hosts", () => {
         "sudo rogue-sensor enroll --server http://proxy:8080",
       );
       expect(steps).toHaveTextContent(SHA);
-      expect(steps).toHaveTextContent("shows as active");
+      expect(steps).toHaveTextContent("shows as Pending until the sensor enrolls");
       expect(steps).not.toHaveTextContent(SECRET);
       expect(await axe(container)).toHaveNoViolations();
 
@@ -132,7 +146,7 @@ describe("hosts", () => {
         "sudo rogue-sensor enroll --server http://proxy:8080",
       );
       const block = within(steps).getByLabelText("enroll command").parentElement!;
-      expect(within(block).getByRole("status")).toHaveTextContent("Copied.");
+      expect(within(block).getByRole("status")).toHaveTextContent("Copied");
     });
 
     it("falls back to the browser origin and lets the admin pick a package", async () => {
@@ -153,14 +167,23 @@ describe("hosts", () => {
       expect(await within(reveal).findByLabelText("enroll command")).toHaveTextContent(
         `--server ${origin}`,
       );
+      expect(within(reveal).getByText(/2 builds published/)).toHaveTextContent("uname -m");
       await userEvent.selectOptions(within(reveal).getByLabelText("Package"), "0.3.0 · amd64");
       expect(within(reveal).getByLabelText("download commands")).toHaveTextContent(
         `${origin}/downloads/sensor/rogue-sensor-0.3.0-linux-amd64.tar.gz`,
       );
     });
 
-    it("says so and shows the build command when no package is published", async () => {
-      server.use(...signedIn("admin"), hosts, created, packages({ ...PACKAGES, packages: [] }));
+    it("says so when no package is published, and checks again without dropping the token", async () => {
+      let list: (typeof PKG)[] = [];
+      server.use(
+        ...signedIn("admin"),
+        hosts,
+        created,
+        http.get("/api/v1/sensor/package", () =>
+          HttpResponse.json({ ...PACKAGES, packages: list }),
+        ),
+      );
       renderApp("/hosts");
       const reveal = await addHost("lab-vm-9");
 
@@ -169,6 +192,12 @@ describe("hosts", () => {
         "just sensor-package",
       );
       expect(within(reveal).queryByRole("list", { name: /Install the sensor/ })).toBeNull();
+
+      list = [PKG];
+      await userEvent.click(within(reveal).getByRole("button", { name: "Check again" }));
+      expect(
+        await within(reveal).findByRole("list", { name: "Install the sensor on the host" }),
+      ).toBeInTheDocument();
       expect(within(reveal).getByLabelText("Enrollment token")).toHaveValue(SECRET);
     });
 

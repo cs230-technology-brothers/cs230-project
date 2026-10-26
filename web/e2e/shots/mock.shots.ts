@@ -290,11 +290,38 @@ const HOSTS = [
   host(3, { kind: "replay", name: "replay", enrollment_token: { status: "unused" } }),
 ];
 
-async function mock(page: Page) {
+const pkg = (version: string, sha256: string): S["SensorPackage"] => ({
+  arch: "arm64",
+  file: `rogue-sensor-${version}-linux-arm64.tar.gz`,
+  sha256,
+  size: 9_871_234,
+  version,
+});
+const PACKAGES: S["SensorPackages"] = {
+  checksums_file: "SHA256SUMS",
+  packages: [
+    pkg("0.1.0+gcf8505d", "654a5e543a981781979ef8364a0fe0d3b8333facd8a453c6bef1585d5b1e82b5"),
+    pkg("0.1.0+gafeb657.dirty", "9af6146c34269cb5b53f870b746b0f11193a570c7258807ccb603b49ddbb3f46"),
+    pkg("0.1.0+g1a69f46", "ee89280e3fa6154058175ae69b24df742f8a18e264013a6a78901fdcc6a10204"),
+  ],
+  server_url: "https://rogue.lab.example:8443",
+};
+
+async function mock(page: Page, packages: S["SensorPackages"] = PACKAGES) {
   const json = (r: Route, body: unknown) => r.fulfill({ json: body });
   await page.route("**/api/v1/**", async (r) => {
     const u = new URL(r.request().url());
     const p = u.pathname;
+    if (p === "/api/v1/sensor/package") return json(r, packages);
+    if (p === "/api/v1/hosts" && r.request().method() === "POST")
+      return r.fulfill({
+        status: 201,
+        json: {
+          enrollment_token: "rge_enroll_7Qm2xVb9LpTzR4kYw8NcHs3JdFa6GuEo",
+          expires_at: new Date(Date.now() + 86_400_000).toISOString(),
+          host_id: "h9",
+        },
+      });
     if (p === "/api/v1/auth/session")
       return json(r, {
         user: { id: "u1", email: "ana@lab.example", role: "admin" },
@@ -419,4 +446,36 @@ test("mocked screens", async ({ page }) => {
   ] as const) {
     await shoot(page, name, path);
   }
+});
+
+async function addHost(page: Page, name: string, theme: string) {
+  await page.goto("/login");
+  await page.evaluate((t) => {
+    localStorage.setItem("rogue-theme", t);
+  }, theme);
+  await page.goto("/hosts");
+  await page.getByRole("button", { name: "Add host" }).click();
+  await page.getByLabel("Host name").fill("lab-vm-9");
+  await page.screenshot({ path: `${OUT}/${name}-form-${theme}.png` });
+  await page.getByRole("button", { name: /^Add host and/ }).click();
+  await page.getByRole("region", { name: /Enrollment token for/ }).waitFor();
+  await page.waitForLoadState("networkidle");
+  await page.waitForTimeout(300);
+  await capture(page, `${OUT}/${name}-${theme}`, 3);
+}
+
+test("add host flow", async ({ page }) => {
+  test.setTimeout(120_000);
+  await mock(page);
+  for (const [w, h, name] of [
+    [1440, 900, "70-add-host"],
+    [390, 844, "71-add-host-narrow"],
+  ] as const) {
+    await page.setViewportSize({ width: w, height: h });
+    for (const theme of ["dark", "light"]) await addHost(page, name, theme);
+  }
+  await page.unrouteAll();
+  await mock(page, { ...PACKAGES, packages: [] });
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await addHost(page, "72-add-host-no-package", "dark");
 });

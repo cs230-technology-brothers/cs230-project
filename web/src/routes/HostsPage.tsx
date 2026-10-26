@@ -1,4 +1,4 @@
-import { useState, type FormEvent } from "react";
+import { useEffect, useRef, useState, type FormEvent, type RefObject } from "react";
 import { useCreateHost, useHosts, useIssueEnrollment, useRevokeHost, type S } from "../api/queries";
 import { useSession } from "../auth/session";
 import { ErrorNotice, describeError } from "../components/bits";
@@ -27,9 +27,15 @@ const TOKEN_LABEL: Record<S["TokenStatus"]["status"], string> = {
 function TokenReveal({ issued, onDone }: { issued: Issued; onDone: () => void }) {
   const [copied, setCopied] = useState("");
   const [left] = useState(() => (new Date(issued.expires_at).getTime() - Date.now()) / 1000);
+  const heading = useRef<HTMLHeadingElement>(null);
+  useEffect(() => {
+    heading.current?.focus();
+  }, []);
   return (
     <div className="panel reveal" role="region" aria-labelledby="reveal-h">
-      <h2 id="reveal-h">Enrollment token for {issued.name}</h2>
+      <h2 id="reveal-h" ref={heading} tabIndex={-1}>
+        Enrollment token for {issued.name}
+      </h2>
       <p className="reveal-warn">
         <strong>Shown once.</strong> Copy it now and use it to enroll the sensor on this host. ROGUE
         keeps only a hash and cannot show it again. It expires {utc(issued.expires_at)}
@@ -63,22 +69,39 @@ function TokenReveal({ issued, onDone }: { issued: Issued; onDone: () => void })
         >
           Copy
         </button>
-        <button type="button" className="btn" onClick={onDone}>
-          Done, hide it
-        </button>
       </div>
       <p className="verdict-status" role="status">
         {copied}
       </p>
       <InstallSteps />
+      <div className="reveal-done">
+        <button type="button" className="btn" onClick={onDone}>
+          Done, hide the token
+        </button>
+      </div>
     </div>
   );
 }
 
-function AddHost({ onIssued }: { onIssued: (i: Issued) => void }) {
+function AddHost({
+  onIssued,
+  opener,
+}: {
+  onIssued: (i: Issued) => void;
+  opener: RefObject<HTMLButtonElement | null>;
+}) {
   const create = useCreateHost();
   const [open, setOpen] = useState(false);
   const [name, setName] = useState("");
+  const cancelled = useRef(false);
+  const input = useRef<HTMLInputElement>(null);
+  useEffect(() => {
+    if (open) input.current?.focus();
+    else if (cancelled.current) {
+      cancelled.current = false;
+      opener.current?.focus();
+    }
+  }, [open, opener]);
   const submit = (e: FormEvent) => {
     e.preventDefault();
     const n = name.trim();
@@ -96,6 +119,7 @@ function AddHost({ onIssued }: { onIssued: (i: Issued) => void }) {
       <button
         type="button"
         className="btn head-action"
+        ref={opener}
         onClick={() => {
           setOpen(true);
         }}
@@ -111,6 +135,7 @@ function AddHost({ onIssued }: { onIssued: (i: Issued) => void }) {
         <label htmlFor="host-name">Host name</label>
         <input
           id="host-name"
+          ref={input}
           required
           maxLength={64}
           pattern="[A-Za-z0-9][A-Za-z0-9._ \-]*"
@@ -144,6 +169,7 @@ function AddHost({ onIssued }: { onIssued: (i: Issued) => void }) {
           type="button"
           className="btn"
           onClick={() => {
+            cancelled.current = true;
             setOpen(false);
             create.reset();
           }}
@@ -281,6 +307,7 @@ export function HostsPage() {
   const { session } = useSession();
   const admin = session?.user.role === "admin";
   const [issued, setIssued] = useState<Issued | null>(null);
+  const opener = useRef<HTMLButtonElement>(null);
   const items = q.data?.items ?? [];
   const cols = admin ? 9 : 8;
   const warn = items.filter((h) => h.health.status === "warning" || h.health.status === "silent");
@@ -294,7 +321,7 @@ export function HostsPage() {
             ? "Loading…"
             : `${count(items.length, "host")}${warn.length ? ` · ${warn.length} need attention` : ""} · health warnings are not alerts`}
         </p>
-        {admin && <AddHost onIssued={setIssued} />}
+        {admin && <AddHost onIssued={setIssued} opener={opener} />}
       </div>
       {issued && (
         <TokenReveal
@@ -302,6 +329,7 @@ export function HostsPage() {
           issued={issued}
           onDone={() => {
             setIssued(null);
+            (opener.current ?? document.getElementById("main"))?.focus();
           }}
         />
       )}
