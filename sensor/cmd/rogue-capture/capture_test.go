@@ -81,6 +81,8 @@ func TestScopeDir(t *testing.T) {
 		{"", true, "/cg"},
 		{"cgroup:/", false, "/cg"},
 		{"cgroup:/lab/a", false, "/cg/lab/a"},
+		{"cgroup:/system.slice/docker-1.scope", false, "/cg/system.slice/docker-1.scope"},
+		{"cgroup:/user.slice", true, "/cg/user.slice"},
 	}
 	for _, c := range cases {
 		got, err := scopeDir(c.spec, c.labHost, "/cg", "/system.slice/x.service")
@@ -88,7 +90,10 @@ func TestScopeDir(t *testing.T) {
 			t.Errorf("scopeDir(%q, %v) = %q, %v; want %q", c.spec, c.labHost, got, err, c.want)
 		}
 	}
-	for _, spec := range []string{"cgroup:lab", "cgroup:/a/../..", "cgroup:/a/", "host", "cgroup:"} {
+	for _, spec := range []string{
+		"cgroup:lab", "cgroup:/a/../..", "cgroup:/a/", "host", "cgroup:",
+		"cgroup:/user.slice", "cgroup:/system.slice", "cgroup:/user.slice/user-1000.slice", "cgroup:/machine.slice",
+	} {
 		if _, err := scopeDir(spec, false, "/cg", "/"); err == nil {
 			t.Errorf("scopeDir(%q): no error", spec)
 		}

@@ -149,6 +149,11 @@ func scopeDir(spec string, labHost bool, root string, selfCgroup string) (string
 	if !strings.HasPrefix(rel, "/") || path.Clean(rel) != rel {
 		return "", fmt.Errorf("scope cgroup path %q must be absolute and clean", rel)
 	}
+	// A slice (user.slice, system.slice, user-1000.slice, machine.slice) groups many units or a whole host's
+	// containers. The cgroup namespace root ("/") is allowed here: openScope refuses it when it is the host root.
+	if !labHost && strings.HasSuffix(path.Base(rel), ".slice") {
+		return "", fmt.Errorf("scope %q is a systemd slice; capturing it needs --lab-host (lab VMs only)", rel)
+	}
 	return filepath.Join(root, rel), nil
 }
 
