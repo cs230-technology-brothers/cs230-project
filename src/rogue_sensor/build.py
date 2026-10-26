@@ -21,6 +21,7 @@ if TYPE_CHECKING:  # inputs needs pyarrow, which the agent does not install
 
 MAX_REDACTION_COUNT = 4096
 ENVELOPE_SLACK = 2048  # bytes kept free for the batch envelope
+SCRUB_SLACK = 4096  # characters past the text limit that still go through the scrubber
 SURROGATES = re.compile("[\ud800-\udfff]")
 
 
@@ -64,13 +65,18 @@ def _cut(text: str, limit: int) -> str:
 def prepare_text(
     raw: str, scrub: Callable[[str], tuple[str, Counter[str]]], max_bytes: int
 ) -> tuple[str, dict[str, int], bool]:
-    """(redacted text, redactions, truncated). Scrub the whole text first and bound it after: a cut before the scrubber
-    could split a secret and leave a fragment its patterns no longer match. NULs are dropped and lone surrogates
-    become U+FFFD."""
+    """(redacted text, redactions, truncated). Bound, scrub, then cut (ADR 0003): the scrubber sees the first
+    `max_bytes + SCRUB_SLACK` characters, so a secret that straddles the limit is still matched whole and the cut
+    falls on redacted text. When that window cut the text, its last token (perhaps a secret fragment that no longer
+    matches) is dropped. NULs are dropped and lone surrogates become U+FFFD."""
     text = SURROGATES.sub("\ufffd", raw.replace("\x00", ""))
-    text, found = scrub(text)
-    truncated = len(text.encode("utf-8")) > max_bytes
-    if truncated:
+    window = text[: max_bytes + SCRUB_SLACK]
+    windowed = len(window) < len(text)
+    text, found = scrub(window)
+    if windowed:
+        text = text[: max(text.rfind(" "), text.rfind("\n"), text.rfind("\t"), 0)]
+    truncated = windowed or len(text.encode("utf-8")) > max_bytes
+    if len(text.encode("utf-8")) > max_bytes:
         text = _cut(text, max_bytes)
     return text, {kind: min(count, MAX_REDACTION_COUNT) for kind, count in found.items() if count > 0}, truncated
 

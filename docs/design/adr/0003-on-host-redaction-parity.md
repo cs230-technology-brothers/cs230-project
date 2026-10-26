@@ -23,10 +23,10 @@ Status: Proposed (2026-10-25, endpoint-engineer). Related: 0002, 0006; ingest co
    - Hosts run the same Python minor version as training (3.13), so `re` semantics match.
 2. **Order on the host:** raw capture → join continuation lines into one command → bound the length → `scrub()` → spool/ship.
    - **Joining first:** readline returns one physical line per call, and the `private_key` pattern needs the multi-line body.
-   - **Bounding:** cut `text` to at most 16 KiB (UTF-8) at the last whitespace before scrubbing, so a cut can't leave a secret fragment that no longer matches its pattern. Set `truncated: true` on the event.
+   - **Bounding:** bound, scrub, then cut. The scrubber sees only the first 16 KiB + 4096 characters (`SCRUB_SLACK`), so a secret that straddles the 16 KiB limit is still matched whole; when that window cut the text, its last token (perhaps a fragment that no longer matches) is dropped. The scrubbed text is then cut to at most 16 KiB (UTF-8) at the last whitespace, which falls on redacted text. Set `truncated: true` on the event.
    - Every captured string goes through `scrub` before it touches disk or the socket out: `typed_line`, `shell_c` and `exec` text (`exec` argv joined with `shlex.join`, scrubbed as one string). `cwd` is not shipped in v1; if added, it is scrubbed too.
    - `redactions` is the `Counter` that `scrub` returns.
-   - The host has no scrub time budget, because Python `re` can't be interrupted in a thread. It relies on the 16 KiB bound, a ReDoS timing test in CI and the unit's `CPUQuota`. Invalid UTF-8 bytes become U+FFFD before scrubbing.
+   - The host has no scrub time budget, because Python `re` can't be interrupted in a thread. It relies on the bounded scrub input (about 20 K characters, whatever the raw length), a 64 KiB per-pattern ReDoS timing test in CI (`tests/test_scrub_redos.py`) and the unit's `CPUQuota`. Invalid UTF-8 bytes become U+FFFD before scrubbing.
 3. **`clean` runs on the server, at scoring time**, with the pinned release's `config.json` (`ensure_run()`). The host ships `scrub(raw)` only. Reasons:
    - the masks and length belong to the model release; running `clean` on the host would tie sensor upgrades to model releases;
    - `clean` destroys analyst-relevant text (digits become `0`, truncated to 300, whole lines dropped). Analysts need the redacted original, and the model needs the cleaned text;

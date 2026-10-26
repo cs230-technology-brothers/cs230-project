@@ -15,7 +15,7 @@ import pyarrow.parquet as pq
 import pytest
 
 from rogue_data.scrub_stub import stub_scrub
-from rogue_sensor.build import Builder, Limits, encode, name_hmac, prepare_text, session_id
+from rogue_sensor.build import SCRUB_SLACK, Builder, Limits, encode, name_hmac, prepare_text, session_id
 from rogue_sensor.inputs import InputError, ReplayEvent, ReplaySession, kind_of_row, read_sessions
 
 FIXTURE = Path(__file__).resolve().parents[1] / "fixtures" / "replay_sessions.jsonl"
@@ -199,6 +199,32 @@ def test_text_that_grows_when_scrubbed_is_cut_again() -> None:
     assert truncated is True
     assert FAKE_KEY not in text
     assert redactions
+
+
+def test_the_scrubber_sees_a_bounded_window_past_the_limit() -> None:
+    seen: list[int] = []
+
+    def scrub(text: str) -> tuple[str, Counter[str]]:
+        seen.append(len(text))
+        return stub_scrub(text)
+
+    text, redactions, truncated = prepare_text(f"KEY={FAKE_KEY} " + "w " * 100_000, scrub, 14)
+    assert seen == [14 + SCRUB_SLACK]
+    assert truncated is True and "AKIA" not in text and redactions == {"aws_access_key": 1}
+
+
+def test_a_secret_fragment_at_the_window_end_is_never_shipped() -> None:
+    # a scrubber that shrinks the text by more than the slack pulls the window's end under the limit
+    pad = "Z" * (SCRUB_SLACK + 76)
+    raw = pad + " echo " + FAKE_KEY + " tail"  # the window ends two characters before the key does
+
+    def shrinking(text: str) -> tuple[str, Counter[str]]:
+        return stub_scrub(text.replace(pad, ""))
+
+    text, _, truncated = prepare_text(raw, shrinking, 100)
+    assert truncated is True
+    assert "AKIA" not in text
+    assert text == " echo"
 
 
 def test_nul_is_dropped_and_lone_surrogates_become_the_replacement_character() -> None:
