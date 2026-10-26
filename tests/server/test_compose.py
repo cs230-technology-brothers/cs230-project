@@ -260,16 +260,27 @@ def test_ingest_routes_are_matched_before_the_general_api_route() -> None:
     assert CADDYFILE.index("handle /api/v1/ingest/*") < CADDYFILE.index("handle /api/*")
 
 
+def test_sensor_packages_are_mounted_read_only_and_served_from_an_allow_list() -> None:
+    assert SERVICES["api"]["volumes"] == ["../dist:/dist:ro"]
+    assert env_of("api")["ROGUE_SENSOR_DIST_DIR"] == "/dist/sensor"
+    assert env_of("api")["ROGUE_SENSOR_SERVER_URL"] == "${ROGUE_SENSOR_SERVER_URL:-}"
+    assert SERVICES["proxy"]["volumes"] == ["../dist:/srv/dist:ro"]
+    assert "browse" not in re.sub(r"#.*", "", CADDYFILE)
+    route = CADDYFILE[CADDYFILE.index("@downloads path") : CADDYFILE.index("# The SPA")]
+    assert "method GET HEAD" in route and "path_regexp ^/downloads/sensor/(?:SHA256SUMS|rogue-sensor-" in route
+    assert route.rstrip().endswith("respond 404\n\t}")
+    assert CADDYFILE.index("handle @badhost") < CADDYFILE.index("@downloads") < CADDYFILE.index("# The SPA")
+
+
 def test_csp_matches_the_spa_inline_theme_script() -> None:
     html = (ROOT / "web/index.html").read_text()
     inline = re.findall(r"<script>(.*?)</script>", html, re.S)
     assert len(inline) == 1
     digest = base64.b64encode(hashlib.sha256(inline[0].encode()).digest()).decode()
-    csp = re.search(r'Content-Security-Policy "([^"]+)"', CADDYFILE)
-    assert csp is not None
-    assert f"script-src 'self' 'sha256-{digest}';" in csp.group(1)
-    assert "frame-ancestors 'none'" in csp.group(1)
-    assert "unsafe-inline" not in csp.group(1)
+    csp = next(c for c in re.findall(r'Content-Security-Policy "([^"]+)"', CADDYFILE) if "script-src" in c)
+    assert f"script-src 'self' 'sha256-{digest}';" in csp
+    assert "frame-ancestors 'none'" in csp
+    assert "unsafe-inline" not in csp
     assert "<script src" not in html
 
 

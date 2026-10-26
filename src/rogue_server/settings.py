@@ -54,6 +54,11 @@ class Settings(BaseSettings):
     rogue_token_rotation_grace_hours: int = Field(24, ge=1)
     rogue_device_cookie_days: int = Field(90, ge=1)
 
+    # Where enrolled hosts reach the server (shown in the Add host dialog; empty: the UI uses its own origin), and the
+    # read-only directory with the sensor packages and SHA256SUMS (empty: none listed).
+    rogue_sensor_server_url: str = ""
+    rogue_sensor_dist_dir: str = ""
+
     rogue_model_release: str = ""
     rogue_models_source: str = "model-cache"
     rogue_device: Literal["cpu", "cuda", "auto"] = "cpu"
@@ -100,6 +105,8 @@ class Settings(BaseSettings):
         problems |= self._check_database(role)
         if not self.rogue_public_url:
             problems.add("ROGUE_PUBLIC_URL")
+        if self.rogue_sensor_server_url and bare_origin(self.rogue_sensor_server_url) is None:
+            problems.add("ROGUE_SENSOR_SERVER_URL")
         if role == "api":
             problems |= {name for name, key in self._keys() if key is None or not key.get_secret_value()}
         if role in ("api", "worker") and self.rogue_db_admin_url is not None:

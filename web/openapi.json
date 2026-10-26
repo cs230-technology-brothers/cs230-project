@@ -1875,6 +1875,77 @@
         "title": "Revoked",
         "type": "object"
       },
+      "SensorPackage": {
+        "properties": {
+          "arch": {
+            "enum": [
+              "arm64",
+              "amd64"
+            ],
+            "title": "Arch",
+            "type": "string"
+          },
+          "file": {
+            "title": "File",
+            "type": "string"
+          },
+          "sha256": {
+            "title": "Sha256",
+            "type": "string"
+          },
+          "size": {
+            "title": "Size",
+            "type": "integer"
+          },
+          "version": {
+            "title": "Version",
+            "type": "string"
+          }
+        },
+        "required": [
+          "file",
+          "version",
+          "arch",
+          "size",
+          "sha256"
+        ],
+        "title": "SensorPackage",
+        "type": "object"
+      },
+      "SensorPackages": {
+        "description": "`server_url` is where hosts reach the server (ROGUE_SENSOR_SERVER_URL); null means the UI uses its own origin.\nPackages are served unauthenticated at /downloads/sensor/<file>, next to /downloads/sensor/SHA256SUMS.",
+        "properties": {
+          "checksums_file": {
+            "title": "Checksums File",
+            "type": "string"
+          },
+          "packages": {
+            "items": {
+              "$ref": "#/components/schemas/SensorPackage"
+            },
+            "title": "Packages",
+            "type": "array"
+          },
+          "server_url": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Server Url"
+          }
+        },
+        "required": [
+          "server_url",
+          "checksums_file",
+          "packages"
+        ],
+        "title": "SensorPackages",
+        "type": "object"
+      },
       "SessionDetail": {
         "properties": {
           "alert": {
@@ -4054,6 +4125,57 @@
         "summary": "List Releases",
         "tags": [
           "model"
+        ]
+      }
+    },
+    "/api/v1/sensor/package": {
+      "get": {
+        "operationId": "get_packages_api_v1_sensor_package_get",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SensorPackages"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Unauthorized"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Forbidden"
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Too Many Requests"
+          }
+        },
+        "summary": "Get Packages",
+        "tags": [
+          "sensor"
         ]
       }
     },

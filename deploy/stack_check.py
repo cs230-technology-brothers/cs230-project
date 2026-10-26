@@ -51,6 +51,9 @@ def problems(env: dict[str, str]) -> list[str]:
         if "/" in source or source.startswith("."):
             found.append("ROGUE_MODELS_SOURCE")
     origin = bare_origin(url)
+    sensor_url = env.get("ROGUE_SENSOR_SERVER_URL", "")
+    if sensor_url and bare_origin(sensor_url) is None:
+        found.append("ROGUE_SENSOR_SERVER_URL")
     # The proxy answers http origins only for these Host values on the published port.
     wrong_host = origin and (
         origin.hostname not in (hostname, "localhost", "127.0.0.1") or str(origin.port or 80) != port
@@ -69,6 +72,8 @@ def main(argv: list[str]) -> int:
     if found:
         print(f"stack-check: refusing to start: fix these variables: {', '.join(found)}", file=sys.stderr)
         return 78
+    # Compose bind-mounts ../dist (sensor packages); a missing source would be created by the daemon as root.
+    (HERE.parent / "dist").mkdir(exist_ok=True)
     return 0
 
 

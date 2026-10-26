@@ -109,6 +109,11 @@ services:
       ROGUE_SCRUB_POOL_SIZE: ${ROGUE_SCRUB_POOL_SIZE:-4}
       ROGUE_SCRUB_BUDGET_RETRIES: ${ROGUE_SCRUB_BUDGET_RETRIES:-3}
       ROGUE_INGEST_MAX_INFLIGHT_PER_HOST: ${ROGUE_INGEST_MAX_INFLIGHT_PER_HOST:-2}
+      ROGUE_SENSOR_SERVER_URL: ${ROGUE_SENSOR_SERVER_URL:-}
+      ROGUE_SENSOR_DIST_DIR: /dist/sensor
+    # The sensor packages (`just sensor-package`) to list in the Add host dialog; stack_check.py creates ../dist.
+    volumes:
+      - ../dist:/dist:ro
     depends_on:
       migrate: {condition: service_completed_successfully}
     networks: [edge, backend]
@@ -176,6 +181,10 @@ services:
     tmpfs:
       - /data:uid=65532,gid=65532,mode=0700
       - /config:uid=65532,gid=65532,mode=0700
+    # Served at /downloads/sensor/ by the Caddyfile's allow-list; the parent is mounted so that replacing dist/sensor
+    # keeps the mount valid.
+    volumes:
+      - ../dist:/srv/dist:ro
     depends_on:
       api: {condition: service_healthy}
     networks:

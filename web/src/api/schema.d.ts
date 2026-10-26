@@ -316,6 +316,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/sensor/package": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Get Packages */
+        get: operations["get_packages_api_v1_sensor_package_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/sessions": {
         parameters: {
             query?: never;
@@ -964,6 +981,35 @@ export interface components {
             enrollment_tokens: number;
             /** Host Tokens */
             host_tokens: number;
+        };
+        /** SensorPackage */
+        SensorPackage: {
+            /**
+             * Arch
+             * @enum {string}
+             */
+            arch: "arm64" | "amd64";
+            /** File */
+            file: string;
+            /** Sha256 */
+            sha256: string;
+            /** Size */
+            size: number;
+            /** Version */
+            version: string;
+        };
+        /**
+         * SensorPackages
+         * @description `server_url` is where hosts reach the server (ROGUE_SENSOR_SERVER_URL); null means the UI uses its own origin.
+         *     Packages are served unauthenticated at /downloads/sensor/<file>, next to /downloads/sensor/SHA256SUMS.
+         */
+        SensorPackages: {
+            /** Checksums File */
+            checksums_file: string;
+            /** Packages */
+            packages: components["schemas"]["SensorPackage"][];
+            /** Server Url */
+            server_url: string | null;
         };
         /** SessionDetail */
         SessionDetail: {
@@ -2269,6 +2315,53 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["ReleaseList"];
+                };
+            };
+            /** @description Unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Too Many Requests */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
+    get_packages_api_v1_sensor_package_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SensorPackages"];
                 };
             };
             /** @description Unauthorized */

@@ -8,6 +8,7 @@ cluster-wide and the tests reset their passwords: never point this at a cluster 
 import os
 import secrets
 from collections.abc import Iterator
+from pathlib import Path
 from typing import Any
 
 import psycopg
@@ -109,6 +110,16 @@ def authapp_week(migrated: Cluster) -> Iterator[AuthApp]:
     for ingest in _ingest(migrated, ScrubPool(1), "https://testserver", rogue_device_cookie_days=7):
         ingest.q("DELETE FROM rate_limits")
         yield AuthApp(ingest)
+        ingest.q("DELETE FROM users WHERE email LIKE '%@lab.test'")
+
+
+@pytest.fixture
+def authapp_sensor(migrated: Cluster, tmp_path: Path) -> Iterator[tuple[AuthApp, Path]]:
+    """Like `authapp`, with ROGUE_SENSOR_SERVER_URL set and ROGUE_SENSOR_DIST_DIR an empty temp directory."""
+    overrides = {"rogue_sensor_server_url": "http://proxy:8080", "rogue_sensor_dist_dir": str(tmp_path)}
+    for ingest in _ingest(migrated, ScrubPool(1), "https://testserver", **overrides):
+        ingest.q("DELETE FROM rate_limits")
+        yield AuthApp(ingest), tmp_path
         ingest.q("DELETE FROM users WHERE email LIKE '%@lab.test'")
 
 
