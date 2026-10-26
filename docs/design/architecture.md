@@ -83,7 +83,7 @@ flowchart LR
 | Boundary | Crossing | Control |
 |---|---|---|
 | Host kernel to `rogue-capture` | BPF ring buffers | fixed-size structs, bounded parsing |
-| `rogue-capture` to `rogue-agent` | Unix socket (0660, group `rogue-ipc`) | privilege split; the agent accepts only the `rogue-capture` uid (`SO_PEERCRED`); raw text only in memory; capture never touches network |
+| `rogue-capture` to `rogue-agent` | Unix socket (0660, group `rogue`), owned by capture | privilege split; capture serves only the agent uid (`SO_PEERCRED`) and only capture can bind the path; raw text only in memory; capture never touches the network |
 | Host to server | HTTPS, public network or lab LAN | TLS, per-host bearer token, host-side redaction, limits |
 | Server `api` / `worker` to Postgres | private network | `backend` network is `internal: true`; parameterized SQL only; separate DB roles (section 5) |
 | Worker to model | read-only volume | the worker verifies every extracted file against a per-file SHA256 manifest before loading anything and never unpickles (section 5); no egress |
@@ -98,9 +98,9 @@ Toolchain and the split by privilege: [ADR 0002](adr/0002-sensor-toolchain.md). 
 ```mermaid
 flowchart LR
   subgraph host[Lab VM]
-    P1[tp_btf sched_process_exec / exit] --> RB1[ring: context]
+    P1[tp_btf sched_process_exec / exit] --> RB1[ring: exec]
     P4[fentry security_file_open: exec path] --> P1
-    P2[uretprobe.multi bash readline] --> RB2[ring: units]
+    P2[uretprobe.multi bash readline] --> RB2[ring: line]
     P3[uretprobe.multi bash read_command] --> RB2
     RB1 --> CAP[rogue-capture, Go]
     RB2 --> CAP
@@ -123,7 +123,7 @@ flowchart LR
 - **Nested units.** Only a `shell_c` can be nested; a `typed_line` never is, so lines typed in a subshell (a human typed `bash`) are scored. `exec` and `shell_c` events carry `cause` = `{seq, session_id?}`: the event that caused their process (a typed line, a `shell_c`, or the `exec` of the parent). `session_id` defaults to the event's own session and differs when anchoring splits parent and child (section 4). A `shell_c` is nested, and not scored, only if its cause chain reaches a scored unit through shell execs (`is_shell`) only: `bash -c "bash -c 'ls'"`, or a typed `bash -c '…'`. A non-shell process in between breaks the chain, so when a human types `claude`, each `bash -c` that `claude` or its tools spawn is scored. An unknown cause (a dropped or rate-limited parent) never nests: the unit is scored and the miss is counted (section 4). `api` resolves this at ingest into `events.nested_in`.
 - **Containers.** `exec` and `sh -c` are captured in every PID namespace, and shell identity is per mount namespace, so a container's own `/bin/sh` is learnt on its first exec. Typed lines in `docker exec -it c bash` are a v1 gap: the readline uprobe attaches to the host bash inode only, and attaching to per-container bash binaries would need `CAP_SYS_PTRACE`, which the sensor does not take in v1 (section 14, question 3). Containers on lab hosts therefore get `sh -c` capture and `exec` context only. A uprobe attached through a container path fires in every container sharing that image layer (overlayfs maps them to one inode; M0), so any future container attach needs a per-event cgroup check. `docker exec` sessions have `loginuid` unset.
 - **TTY is not a human signal.** Harnesses that drive an interactive bash on a pty (tmux `send-keys`, pexpect) give `typed_line` with `has_tty=true`. That is one more reason TTY never enters the model.
-- **Back-pressure.** Two ring buffers: `units` (readline, boundaries, shell execs) and `context` (other execs). Context execs are rate-limited per session and counted; scored units are never sampled. Drops are counted per CPU and shipped as `capture_stats`.
+- **Back-pressure.** There are two ring buffers: `exec` (8 MiB: execs and exits) and `line` (2 MiB: readline lines and boundaries), so an exec flood cannot crowd out typed lines. Capture cannot tell a shell exec from any other exec, because shell identity is learnt in the agent, so a flood of execs can crowd out `shell_c` execs too. Context execs are rate-limited per session in the agent; scored units are never sampled. Ring drops are counted per CPU, and send-queue drops are counted too ([capture-proto.md](capture-proto.md) counters). The agent ships them as `capture_stats`.
 
 **Gaps.** They are documented and counted, never silently scored.
 
@@ -157,12 +157,17 @@ flowchart LR
 ### Packaging
 
 - Repo: `sensor/` (BPF C and Go, amd64 and arm64 static binary), `src/rogue_sensor/` (agent, replay client, selftest). The agent imports `rogue_data.scrub` only (no pandas, no torch).
-- systemd: `rogue-agent.service` (`User=rogue`) creates `/run/rogue/capture.sock`; `rogue-capture.service` (`User=rogue-capture`) requires it. Both users are in group `rogue-ipc`; the runtime directory is 0750 and the socket 0660 in that group, so `rogue-capture` connects without `CAP_DAC_OVERRIDE`. The agent checks the peer's `SO_PEERCRED` uid and drops any connection that is not `rogue-capture`, so no other local process can inject `typed_line`s. Both units are hardened (section 9).
+- systemd: `rogue-capture.service` (`User=rogue-capture`, `RuntimeDirectory=rogue`, mode 0750) listens on `/run/rogue/capture.sock`. The socket is mode 0660 in group `rogue`, and `rogue-capture` is a member of that group. `rogue-agent.service` (`User=rogue`) runs after it and connects; it reconnects with backoff. Capture serves one connection at a time and only to the `SO_PEERCRED` uid given by `--agent-uid rogue`. Only root or `rogue-capture` can bind in that directory, so no other local process can pose as capture and inject `typed_line`s. While no agent is connected, capture keeps capturing into a bounded queue. Wire format: [capture-proto.md](capture-proto.md). Both units are hardened (section 9).
+- **Scope and self-exclusion** are enforced in the kernel by every program (details in [capture-proto.md](capture-proto.md#scope-and-self-exclusion-in-kernel)):
+  - The scope is a cgroup v2 subtree: `--scope self` (the default, capture's own cgroup) or `--scope cgroup:<path>`.
+  - Host-wide capture on a lab VM needs `--lab-host`, the only flag that allows the root cgroup.
+  - A BPF tgid set excludes capture itself and the connected agent, matched in capture's pid namespace, so the agent's activity never loops back.
+  - `--dump-json` (debug, lab only) prints records instead and needs an explicit non-root `--scope`.
 - Token storage: the host token and the cached `/ingest/config` live in `/var/lib/rogue/` (the agent's state directory, with the spool): directory 0700, files 0600, owned by `rogue`, so the agent can rewrite them on rotation. Accepted for the lab: the threat is other non-root users, and root can read anything anyway. systemd `LoadCredential=` with a root-run rotation is a later hardening option (section 14, question 4).
 - An optional container image for lab VMs runs with `--pid=host`, `--cap-add BPF --cap-add PERFMON` and a custom seccomp profile.
 - Lab provisioning (`deploy/lab/`, Vagrant for libvirt or cloud-init for multipass): Ubuntu 24.04 and Debian 12 VMs, chrony and no swap, copy `ca.pem`, install `/opt/rogue` (uv venv, `--no-deps` wheel) and the binary, create users, `rogue-agent enroll` (token on stdin), `rogue-agent selftest`, enable units. Kernel floor 6.6 with BTF (`uprobe_multi`, so uprobes need no `perf_event_open`; M0); Debian 12 VMs use the bookworm-backports kernel.
 - Developer-machine testing: `deploy/lab/` also has systemd lab-host containers (`just lab-host-up [ubuntu|debian]`, `lab-shell`, `lab-host-down`) with `CAP_BPF` + `CAP_PERFMON` only; capture there is scoped in-kernel to the container's cgroup (`bpf_current_task_under_cgroup`), a capture flag that stays off on lab VMs.
-- `just` recipes: `sensor-build`, `lab-up`, `lab-enroll`, `lab-fidelity`, `replay`; for the developer machine `lab-host-up`, `lab-host-down`, `lab-shell` and `sensor-spike`.
+- `just` recipes: `sensor-build`, `sensor-test`, `sensor-lint`, `lab-up`, `lab-enroll`, `lab-fidelity`, `replay`. For the developer machine there are also `lab-host-up`, `lab-host-down`, `lab-shell`, `lab-capture` (run `rogue-capture` in a lab host) and `lab-capture-check` (the M0 capture matrix against `rogue-capture`, in and out of scope and through the socket).
 
 ## 4. Ingest contract (v1)
 
@@ -582,7 +587,7 @@ Unchanged in the cloud: images, env names, ports, health paths, one-shot command
 
 | Threat | Example | Controls and residual risk |
 |---|---|---|
-| Privilege | compromised capture or agent; a local process posing as capture | split by privilege: capture runs as `rogue-capture` with `CAP_BPF` + `CAP_PERFMON` only, no network, no token; the agent runs as `rogue`, holds token and network, no capabilities, and accepts only the capture uid on the socket (`SO_PEERCRED`). Both units sandboxed (below); no `CAP_SYS_ADMIN`, no `CAP_SYS_PTRACE` in v1 |
+| Privilege | compromised capture or agent; a local process posing as capture | split by privilege: capture runs as `rogue-capture` with `CAP_BPF` + `CAP_PERFMON` only, no network, no token; the agent runs as `rogue`, holds token and network, no capabilities. Capture owns the socket in a 0750 runtime directory, so only root or `rogue-capture` can pose as capture, and serves only the agent uid (`SO_PEERCRED`), so no other local user can read raw text. Both units sandboxed (below); no `CAP_SYS_ADMIN`, no `CAP_SYS_PTRACE` in v1 |
 | Tampering | root on the host unloads probes, stops units, edits the spool | root wins. Mitigations: 60 s heartbeat and a "sensor silent" warning after 3 misses; capture re-checks its links and reports `lost`; spool HMAC chain is v2. A sandbox-escaped agent gaining root is the lab threat, so silence itself is a signal |
 | Evasion | direct `execve`, `python -c`, scripts, copied bash, `busybox sh -c`, `exec -a`, `prctl` rename, symlinked bash, fish, interactive zsh, `--noediting`, stdin bash, `LD_PRELOAD` shims, event flooding, an attacker-controlled container rootfs | surfaces as context, gap counters or `dropped`, never as a score (gap table in section 3). `exec -a`, `prctl` and a symlink, hardlink or rename of a known shell do not defeat shell detection, which is `(mnt_ns, dev, ino)` learnt from a canonical shell path. **Residual:** a copied shell at a non-canonical path hides a `-c` string (it shows as `exec` only); in a container whose image makes `/bin/bash` another program, that program counts as a shell, so the `bash -c` units it spawns are nested and skipped (the `skipped` rows stay visible per session); dropped or rate-limited parent execs only cause extra scoring (counted as unresolved causes, section 4). Human-styled text is a model limitation, not a sensor one |
 | Scrub evasion | an agent on the host precedes its real commands with slow-to-scrub text (about 10-20 lines of 250 ms plus a respawn each) so that, on the last retry of a batch, the server's 5 s budget is spent and the events after it are quarantined as `scrub_budget` and never scored. The original text never leaves the host unredacted or is stored, but the commands go unscored | the gap is a per-session signal: `sessions.scrub_quarantined` counts such events, and the phase 3 `scrub_evasion` alert fires for any session above 0 regardless of score (section 5). Residual until phase 3: it is visible only in the database and in the host counters `scrub_timeouts` and `scrub_budget_refusals` |

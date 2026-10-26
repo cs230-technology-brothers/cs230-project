@@ -1,0 +1,179 @@
+package main
+
+import (
+	"bytes"
+	"encoding/binary"
+	"io"
+	"strings"
+	"testing"
+
+	"rogue/sensor/internal/proto"
+)
+
+func TestParseFlags(t *testing.T) {
+	ok := [][]string{
+		{"--agent-uid", "rogue"},
+		{"--dump-json", "--scope", "cgroup:/"},
+		{"--dump-json", "--scope", "cgroup:/lab", "--bash", "/bin/bash", "--bash", "/usr/local/bin/bash"},
+		{"--lab-host", "--agent-uid", "998"},
+	}
+	for _, a := range ok {
+		if _, err := parseFlags(a, io.Discard); err != nil {
+			t.Errorf("%q: %v", a, err)
+		}
+	}
+	bad := [][]string{
+		{},                                 // no agent uid
+		{"--dump-json"},                    // no explicit scope
+		{"--dump-json", "--scope", "self"}, // not cgroup:
+		{"--dump-json", "--scope", "cgroup:/", "--lab-host"},
+		{"--agent-uid", "1", "--stats-interval", "10ms"},
+		{"--agent-uid", "1", "extra"},
+	}
+	for _, a := range bad {
+		if _, err := parseFlags(a, io.Discard); err == nil {
+			t.Errorf("%q: no error", a)
+		}
+	}
+	c, _ := parseFlags([]string{"--agent-uid", "1"}, io.Discard)
+	if len(c.bash) != 1 || c.bash[0] != "/usr/bin/bash" {
+		t.Errorf("default bash %q", c.bash)
+	}
+}
+
+func TestScopeDir(t *testing.T) {
+	cases := []struct {
+		spec    string
+		labHost bool
+		want    string
+	}{
+		{"", false, "/cg/system.slice/x.service"},
+		{"self", false, "/cg/system.slice/x.service"},
+		{"", true, "/cg"},
+		{"cgroup:/", false, "/cg"},
+		{"cgroup:/lab/a", false, "/cg/lab/a"},
+	}
+	for _, c := range cases {
+		got, err := scopeDir(c.spec, c.labHost, "/cg", "/system.slice/x.service")
+		if err != nil || got != c.want {
+			t.Errorf("scopeDir(%q, %v) = %q, %v; want %q", c.spec, c.labHost, got, err, c.want)
+		}
+	}
+	for _, spec := range []string{"cgroup:lab", "cgroup:/a/../..", "cgroup:/a/", "host", "cgroup:"} {
+		if _, err := scopeDir(spec, false, "/cg", "/"); err == nil {
+			t.Errorf("scopeDir(%q): no error", spec)
+		}
+	}
+}
+
+func TestSelfCgroup(t *testing.T) {
+	p, err := selfCgroup(strings.NewReader("1:name=systemd:/x\n0::/user.slice/a.scope\n"))
+	if err != nil || p != "/user.slice/a.scope" {
+		t.Errorf("selfCgroup = %q, %v", p, err)
+	}
+	if _, err := selfCgroup(strings.NewReader("1:cpu:/x\n")); err == nil {
+		t.Error("cgroup v1 only: no error")
+	}
+}
+
+func TestQueueDropsOldest(t *testing.T) {
+	q := newQueue(10)
+	for _, f := range []string{"aaaa", "bbbb", "cccc", "dddddddddddd"} {
+		q.push([]byte(f))
+	}
+	dropped, n := q.stats()
+	if dropped != 2 || n != 8 {
+		t.Fatalf("dropped %d bytes %d", dropped, n)
+	}
+	q.push([]byte("ee"))
+	q.close()
+	var got []string
+	for {
+		f, ok := q.pop()
+		if !ok {
+			break
+		}
+		got = append(got, string(f))
+	}
+	if strings.Join(got, ",") != "bbbb,cccc,ee" {
+		t.Fatalf("got %q", got)
+	}
+}
+
+func fixed(s string, n int) []byte {
+	b := make([]byte, n)
+	copy(b, s)
+	return b
+}
+
+func TestDecodeExecRing(t *testing.T) {
+	argv := []byte("bash\x00-c\x00echo hi\x00")
+	h := captureExecHdr{Type: recExec, Flags: 1<<0 | 1<<4, Ts: 9, StartNs: 8, ParentStartNs: 7, CgroupId: 6, Ino: 5,
+		Pid: 100, Tgid: 100, Ppid: 1, NsTgid: 10, NsSid: 11, Uid: 1000, Loginuid: 4294967295, MntNs: 4026531841,
+		Dev: 108 | 3<<20, Argc: 3, ArgvLen: uint32(len(argv))}
+	var raw bytes.Buffer
+	if err := binary.Write(&raw, binary.LittleEndian, &h); err != nil {
+		t.Fatal(err)
+	}
+	raw.Write(fixed("/usr/bin/bash", pathLen))
+	raw.Write(fixed("/bin/bash", pathLen))
+	raw.Write(fixed("", pathLen))
+	raw.Write(fixed("bash", nameLen))
+	raw.Write(argv)
+	rec, err := decodeExecRing(raw.Bytes())
+	if err != nil {
+		t.Fatal(err)
+	}
+	e := rec.(*proto.Exec)
+	if e.Path != "/usr/bin/bash" || e.Filename != "/bin/bash" || e.Dentry != "bash" || e.Interp != "" ||
+		!e.HasTTY || !e.FilenameTruncated || e.ArgvTruncated || e.DevMajor != 3 || e.DevMinor != 108 ||
+		!bytes.Equal(e.Argv, argv) || e.LoginUID != 4294967295 || e.NsSid != 11 {
+		t.Fatalf("got %+v", e)
+	}
+	if _, err := decodeExecRing(raw.Bytes()[:raw.Len()-1]); err == nil {
+		t.Fatal("short argv: no error")
+	}
+
+	x := captureExitEvent{Type: recExit, Ts: 1, Pid: 5, Tgid: 5, ExitCode: 7<<8 | 0x80 | 6}
+	raw.Reset()
+	_ = binary.Write(&raw, binary.LittleEndian, &x)
+	rec, err = decodeExecRing(raw.Bytes())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if ex := rec.(*proto.Exit); ex.Code != 7 || ex.Signal != 6 || !ex.CoreDumped {
+		t.Fatalf("got %+v", ex)
+	}
+}
+
+func TestDecodeLineRing(t *testing.T) {
+	text := "echo cont \\"
+	h := captureLineHdr{Type: recLine, Flags: 3, Ts: 1, Pid: 7, Tgid: 7, Len: uint32(len(text))}
+	var raw bytes.Buffer
+	_ = binary.Write(&raw, binary.LittleEndian, &h)
+	raw.WriteString(text)
+	rec, err := decodeLineRing(raw.Bytes())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if l := rec.(*proto.Line); string(l.Text) != text || !l.HasTTY || !l.Truncated {
+		t.Fatalf("got %+v", l)
+	}
+	h = captureLineHdr{Type: recBoundary, Ret: -1, Pid: 7, Tgid: 7}
+	raw.Reset()
+	_ = binary.Write(&raw, binary.LittleEndian, &h)
+	rec, err = decodeLineRing(raw.Bytes())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if b := rec.(*proto.Boundary); b.Ret != -1 {
+		t.Fatalf("got %+v", b)
+	}
+	h = captureLineHdr{Type: recLine, Len: 5}
+	raw.Reset()
+	_ = binary.Write(&raw, binary.LittleEndian, &h)
+	raw.WriteString("abc")
+	if _, err := decodeLineRing(raw.Bytes()); err == nil {
+		t.Fatal("short line: no error")
+	}
+}

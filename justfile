@@ -8,16 +8,19 @@ setup-ml:
 format:
     uv run ruff format
     just _web-if-docker web-format
+    just _sensor-if-docker sensor-format
 
 lint:
     uv run ruff format --check
     uv run ruff check
     uv run ty check
     just _web-if-docker web-lint
+    just _sensor-if-docker sensor-lint
 
 test:
     uv run pytest
     just _web-if-docker web-test
+    just _sensor-if-docker sensor-test
 
 # Download the pinned raw files for the given sources (default: all) into data/raw/
 data-fetch *ids:
@@ -221,18 +224,39 @@ server-calibrate *args:
 api-schema:
     uv run python -m rogue_server.api.openapi web/openapi.json
 
-# Build the sensor in the toolchain container (Go, bpf2go, clang, bpftool): vmlinux.h from this kernel's BTF, go vet,
-# and a static binary for this machine's arch in sensor/bin/. Nothing is installed on the host.
+# --- sensor/ (Go + eBPF). Every Go/clang command runs in the toolchain container (sensor/scripts/toolchain.sh); `just
+# format`, `lint` and `test` run the sensor recipes when a Docker daemon is reachable (ROGUE_SENSOR_REQUIRED=1 makes a
+# skip an error). None of them loads BPF: that happens only in the lab-host checks.
+
+[private]
+_sensor-if-docker recipe:
+    #!/usr/bin/env bash
+    set -euo pipefail
+    if docker info >/dev/null 2>&1; then exec just {{recipe}}; fi
+    echo "skipping {{recipe}}: no reachable Docker daemon (sensor/ builds only in containers)" >&2
+    [[ -z "${ROGUE_SENSOR_REQUIRED:-}" ]]
+
+# Build static binaries for this machine's arch into sensor/bin/: rogue-capture and the capture-peek debug reader
 sensor-build:
     #!/usr/bin/env bash
     set -euo pipefail
-    docker build -q -t rogue-sensor-build -f sensor/build.Dockerfile sensor >/dev/null
-    docker run --rm --user "$(id -u):$(id -g)" -e HOME=/tmp -e GOCACHE=/src/.cache/build -e GOMODCACHE=/src/.cache/mod \
-        -e CGO_ENABLED=0 -v "$PWD/sensor:/src" -v /sys/kernel/btf:/sys/kernel/btf:ro -w /src rogue-sensor-build sh -euc '
-            [ -s bpf/vmlinux.h ] || bpftool btf dump file /sys/kernel/btf/vmlinux format c > bpf/vmlinux.h
-            go generate ./...
-            go vet ./...
-            go build -trimpath -ldflags "-s -w" -o bin/m0spike ./cmd/m0spike'
+    version=$(git describe --always --dirty 2>/dev/null || echo dev)
+    sensor/scripts/toolchain.sh sh -euc '
+        go vet ./...
+        go build -trimpath -ldflags "-s -w -X main.version='"$version"'" -o bin/rogue-capture ./cmd/rogue-capture
+        go build -trimpath -ldflags "-s -w" -o bin/capture-peek ./cmd/capture-peek'
+
+# Go unit tests (protocol golden fixtures, decoding, flags, queue); no BPF privileges. -update rewrites the fixtures:
+#   sensor/scripts/toolchain.sh go test ./internal/proto -update
+sensor-test:
+    sensor/scripts/toolchain.sh go test ./...
+
+# gofmt check and go vet
+sensor-lint:
+    sensor/scripts/toolchain.sh sh -euc 'out=$(gofmt -l cmd internal); [ -z "$out" ] || { echo "gofmt: $out" >&2; exit 1; }; go vet ./...'
+
+sensor-format:
+    sensor/scripts/toolchain.sh gofmt -w cmd internal
 
 # Development only: start a disposable lab host container rogue-lab-<distro> (systemd as PID 1, private cgroupns) on
 # the stack's `front` network. It gets CAP_BPF and CAP_PERFMON on top of Docker's defaults (override with
@@ -268,10 +292,18 @@ lab-host-down distro="":
 lab-shell distro="ubuntu":
     docker exec -it rogue-lab-{{distro}} bash -l
 
-# Development only: copy the spike into a lab host and run it there (JSON lines on stdout; see -h for flags)
+# Development only: copy rogue-capture and capture-peek into a lab host and run rogue-capture there with the given
+# flags, e.g. `just lab-capture ubuntu --dump-json --scope cgroup:/` (see --help)
 [positional-arguments]
-sensor-spike distro="ubuntu" *args:
+lab-capture distro="ubuntu" *args:
     #!/usr/bin/env bash
     set -euo pipefail
-    docker cp -q sensor/bin/m0spike rogue-lab-{{distro}}:/usr/local/sbin/m0spike
-    docker exec -i rogue-lab-{{distro}} /usr/local/sbin/m0spike "${@:2}"
+    docker cp -q sensor/bin/rogue-capture rogue-lab-{{distro}}:/usr/local/sbin/rogue-capture
+    docker cp -q sensor/bin/capture-peek rogue-lab-{{distro}}:/usr/local/sbin/capture-peek
+    docker exec -i rogue-lab-{{distro}} /usr/local/sbin/rogue-capture "${@:2}"
+
+# Development only: build, then run rogue-capture in lab host rogue-lab-<distro> (`just lab-host-up <distro>` first)
+# against the capture matrix, in and out of scope, and through the socket; fails on a missing record, an out-of-scope
+# marker or a drop. Output in /tmp/capture-<distro>.*
+lab-capture-check distro="ubuntu": sensor-build
+    deploy/lab/capture-check.sh {{distro}}

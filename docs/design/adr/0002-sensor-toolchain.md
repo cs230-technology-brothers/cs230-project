@@ -1,6 +1,6 @@
 # ADR 0002: Sensor toolchain
 
-Status: Proposed (2026-10-25, endpoint-engineer); updated 2026-10-26 with the M0 spike results (`spikes/m0.md`: `uprobe_multi`, kernel floor 6.6, path hook, busybox applet). Related: 0003 (redaction), 0005 (tokens); ingest contract in `architecture.md` section 4.
+Status: Proposed (2026-10-25, endpoint-engineer). Updated 2026-10-26 with the M0 spike results (`spikes/m0.md`: `uprobe_multi`, kernel floor 6.6, path hook, busybox applet) and with M2a: capture listens on the socket, self-exclusion and scope flags, `capture-proto.md`. Related: 0003 (redaction), 0005 (tokens); ingest contract in `architecture.md` section 4.
 
 ## Context
 
@@ -25,10 +25,17 @@ A **hybrid, split by privilege**:
    - eBPF programs in C, compiled once with clang and loaded with libbpf CO-RE semantics through Go [`cilium/ebpf`](https://github.com/cilium/ebpf). [`bpf2go`](https://pkg.go.dev/github.com/cilium/ebpf/cmd/bpf2go) embeds the object in one static binary.
    - Programs: `tp_btf/sched_process_exec`, `sched_process_exit`, `fentry/security_file_open` (resolved exec path through `bpf_d_path`), and uretprobes on bash `readline` (the line) and `read_command` (the command boundary; both exported by Ubuntu's bash 5.2.21 and Debian 12's 5.2.15), attached as `uprobe_multi` links. Events go out over a ring buffer.
    - Identifies shells per mount namespace, never by `argv[0]` or `comm`, which `exec -a` and `prctl` change. Each exec record carries `mnt_ns`, the file's `dev` and `ino`, its resolved `path` in that namespace and argv. The agent learns a shell when `path` is `bash`, `dash`, `sh` or `zsh` under `/bin`, `/usr/bin` or `/usr/local/bin`, caches the verdict per `(mnt_ns, dev, ino)`, and marks `is_shell`, so container shells are recognized and a renamed, linked or `exec -a` shell still is; a copy has a new inode. A busybox exec (resolved path `busybox`) is a shell only when its applet is `sh`, `ash` or `bash`; the applet is `basename(argv[0])`, or `argv[1]` when that is `busybox`, as busybox itself decides. The hooks were settled by the M0 spike (`spikes/m0.md`, question 27).
-   - Runs as `User=rogue-capture` with `CapabilityBoundingSet=CAP_BPF CAP_PERFMON` only. It does no parsing beyond fixed-size structs. It writes length-prefixed records to a local Unix socket and never opens a network socket (`IPAddressDeny=any`), writes files or logs command text.
+   - Runs as `User=rogue-capture` with `CapabilityBoundingSet=CAP_BPF CAP_PERFMON` only. It does no parsing beyond fixed-size structs. It never opens a network socket (`IPAddressDeny=any`), never writes files other than its socket, and never logs command text.
+   - Owns the socket (changed in M2a, 2026-10-26). Capture listens on `/run/rogue/capture.sock`: mode 0660 in group `rogue`, directory 0750. It accepts one peer at a time and only if the peer's `SO_PEERCRED` uid is `--agent-uid`. After a `hello`/`ack` handshake it sends [capture_proto v1](../capture-proto.md) records one way. Capture is the side that holds unredacted text and stays up across agent restarts, so it owns the socket, and while no agent is connected it buffers in a bounded queue (16 MiB, oldest dropped and counted).
+   - Scope and self-exclusion are in the kernel. Every program checks `bpf_current_task_under_cgroup` against the scope:
+     - `--scope self` is the default (capture's own cgroup);
+     - `--scope cgroup:<path>` picks another cgroup;
+     - `--lab-host` allows the host root cgroup, and only with that flag.
+
+     A BPF hash excludes capture's own tgid and, while connected, the agent's tgid from `SO_PEERCRED`. Those tgids are matched at capture's pid-namespace level, so the agent's own execs (and the `/proc` reads they cause) never feed back into the stream.
    - Target size: a few hundred lines of Go plus about 300 lines of BPF C.
 2. **`rogue-agent`** (unprivileged Python ≥ 3.13, stdlib only, in `src/rogue_sensor/`, `User=rogue`, empty capability set):
-   - reads the socket, which it creates (directory 0750, socket 0660, group `rogue-ipc` shared with `rogue-capture`), and accepts only a peer whose `SO_PEERCRED` uid is `rogue-capture`'s, so no other local process can inject lines; detects `sh -c`; joins continuation lines; sessionizes;
+   - connects to capture's socket (it is in group `rogue`, so it needs no capability), checks the `hello`, acks it and reads records. Only root or `rogue-capture` could have bound the socket path in the 0750 runtime directory, so no other local process can inject lines. The agent detects `sh -c`, joins continuation lines and sessionizes;
    - redacts with `rogue_data.scrub.scrub`, spools to SQLite and ships over HTTPS with a Bearer host token (`rgh_…`, ADR 0005), reporting `capture_stats` in each batch.
    - The **replay client** is the same package minus the socket reader.
 
@@ -53,5 +60,5 @@ A **hybrid, split by privilege**:
   - The Go side is tested with fixed-struct decode tests.
   - The C side gets a verifier load test on a lab VM only (or optionally `vimto`/virtme-ng in CI with KVM). On the developer machine it runs only in the lab-host containers of `deploy/lab/`, scoped in-kernel to their cgroup (M0).
   - The Python side is fully unit-testable without root, with the same pytest as the rest of the repo.
-- **Record format:** the capture-to-agent format is internal and versioned (`capture_proto: 1`). It is not the ingest contract.
+- **Record format:** the capture-to-agent format is internal and versioned. It is specified in [capture-proto.md](../capture-proto.md) (v1) and pinned by the golden frames in `sensor/testdata/proto/`. It is not the ingest contract.
 - **Upgrades:** scrubber or session changes ship as a Python package upgrade; the privileged binary is untouched.
