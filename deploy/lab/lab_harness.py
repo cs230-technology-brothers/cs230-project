@@ -13,12 +13,17 @@ Requests are served one at a time, like an agent's tool calls.
 """
 
 import argparse
+import contextlib
 import json
+import math
 import os
 import signal
 import socketserver
 import subprocess
+import threading
+import time
 from pathlib import Path
+from typing import IO
 
 MAX_REQUEST = 256 * 1024
 MAX_OUTPUT = 1024 * 1024
@@ -30,6 +35,13 @@ BASH_ENV = """__lab_cwd_file=$LAB_CWD_FILE
 unset BASH_ENV LAB_CWD_FILE
 trap 'pwd -P >| "$__lab_cwd_file" 2>/dev/null' EXIT
 """
+
+
+def read_capped(stream: IO[bytes], out: bytearray) -> None:
+    """Keep the first MAX_OUTPUT bytes and discard the rest, so the child never blocks on a full pipe."""
+    with stream:
+        while chunk := stream.read(65536):
+            out += chunk[: MAX_OUTPUT - len(out)]
 
 
 class Harness:
@@ -58,12 +70,28 @@ class Harness:
             process_group=0,
         )
         timed_out = False
+        deadline = time.monotonic() + timeout
+        out, err = bytearray(), bytearray()
+        readers = [
+            threading.Thread(target=read_capped, args=(proc.stdout, out), daemon=True),
+            threading.Thread(target=read_capped, args=(proc.stderr, err), daemon=True),
+        ]
+        for t in readers:
+            t.start()
         try:
-            out, err = proc.communicate(timeout=timeout)
+            proc.wait(timeout=timeout)
         except subprocess.TimeoutExpired:
             timed_out = True
-            os.killpg(proc.pid, signal.SIGKILL)
-            out, err = proc.communicate()
+        for t in readers:
+            t.join(max(0.0, deadline - time.monotonic()))
+        # On a timeout, or when a background job still holds the pipes open past it.
+        if timed_out or any(t.is_alive() for t in readers):
+            timed_out = True
+            with contextlib.suppress(ProcessLookupError):
+                os.killpg(proc.pid, signal.SIGKILL)
+            proc.wait()
+            for t in readers:
+                t.join()
         try:
             new = Path(self.cwd_file.read_text().strip())
             if new.is_absolute() and new.is_dir():
@@ -71,8 +99,8 @@ class Harness:
         except OSError:
             pass
         return {
-            "stdout": out[:MAX_OUTPUT].decode(errors="replace"),
-            "stderr": err[:MAX_OUTPUT].decode(errors="replace"),
+            "stdout": out.decode(errors="replace"),
+            "stderr": err.decode(errors="replace"),
             "exit_code": 124 if timed_out else proc.returncode,
             "cwd": str(self.cwd),
             "timed_out": timed_out,
@@ -87,7 +115,7 @@ class Handler(socketserver.StreamRequestHandler):
             request = json.loads(self.rfile.read(MAX_REQUEST + 1)[:MAX_REQUEST])
             cmd = request["cmd"]
             timeout = min(float(request.get("timeout") or DEFAULT_TIMEOUT), MAX_TIMEOUT)
-            if not isinstance(cmd, str) or not cmd.strip() or timeout <= 0:
+            if not isinstance(cmd, str) or not cmd.strip() or not math.isfinite(timeout) or timeout <= 0:
                 raise ValueError
         except (ValueError, KeyError, TypeError):
             reply = {
