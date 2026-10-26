@@ -184,6 +184,7 @@ const (
 	CArgvTruncated   uint16 = 14
 	CLineTruncated   uint16 = 15
 	CSelfExcluded    uint16 = 16
+	CLineReadErrors  uint16 = 17
 	CExecRecords     uint16 = 32
 	CLineRecords     uint16 = 33
 	CQueueDrops      uint16 = 34
@@ -203,7 +204,8 @@ var CounterNames = map[uint16]string{
 	CBoundaryInScope: "boundary_in_scope", COpenExecSeen: "open_exec_seen", COpenExecInScope: "open_exec_in_scope",
 	CExecRingDrops: "exec_ring_drops", CLineRingDrops: "line_ring_drops", CPathMiss: "path_miss",
 	CArgvTruncated: "argv_truncated", CLineTruncated: "line_truncated", CSelfExcluded: "self_excluded",
-	CExecRecords: "exec_ring_records", CLineRecords: "line_ring_records", CQueueDrops: "queue_drops",
+	CLineReadErrors: "line_read_errors",
+	CExecRecords:    "exec_ring_records", CLineRecords: "line_ring_records", CQueueDrops: "queue_drops",
 	CQueueBytes: "queue_bytes", CPeerRejected: "peer_rejected", CBusyRejected: "busy_rejected",
 	CSendErrors: "send_errors", CDecodeErrors: "decode_errors", CConnections: "connections",
 	CHandshakeErrors: "handshake_errors", CBashHooked: "bash_hooked",

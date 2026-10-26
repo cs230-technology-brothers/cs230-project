@@ -29,8 +29,8 @@ const (
 	pathLen = 512
 	nameLen = 256
 	noUID   = 0xffffffff
-	// BPF stats indices 0..15 are proto counter ids 1..16.
-	bpfStats = 16
+	// BPF stats indices 0..16 are proto counter ids 1..17.
+	bpfStats = 17
 )
 
 var (
@@ -166,7 +166,7 @@ func (p *probes) exclude(tgid uint32, on bool) error {
 	return err
 }
 
-// counters sums the per-CPU BPF counters, as proto counters 1..16.
+// counters sums the per-CPU BPF counters, as proto counters 1..17.
 func (p *probes) counters() ([]proto.Counter, error) {
 	out := make([]proto.Counter, 0, bpfStats)
 	var perCPU []uint64

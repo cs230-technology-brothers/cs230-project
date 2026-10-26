@@ -219,7 +219,7 @@ Cumulative counters since capture started. Kernel counters are per-CPU maps summ
 
 Readers keep unknown ids and name them `counter<id>`.
 
-Counters 1-16 are kernel counters, summed per-CPU. A `_seen` counter counts calls of a program before the scope filter, host-wide for exec, exit and open, and in every hooked bash for line and boundary. An `_in_scope` counter counts calls that passed the scope filter and self-exclusion.
+Counters 1-17 are kernel counters, summed per-CPU. A `_seen` counter counts calls of a program before the scope filter, host-wide for exec, exit and open, and in every hooked bash for line and boundary. An `_in_scope` counter counts calls that passed the scope filter and self-exclusion.
 
 | id | name | meaning |
 |---|---|---|
@@ -239,6 +239,7 @@ Counters 1-16 are kernel counters, summed per-CPU. A `_seen` counter counts call
 | 14 | `argv_truncated` | `exec` records with `argv_truncated` |
 | 15 | `line_truncated` | `line` records with `truncated` |
 | 16 | `self_excluded` | program calls dropped because the task is capture or the connected agent |
+| 17 | `line_read_errors` | in-scope `readline` returns whose string could not be read (`bpf_probe_read_user_str` failed); no record is sent |
 
 Counters 32-42 come from user space:
 

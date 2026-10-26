@@ -38,6 +38,7 @@ COUNTER_NAMES = {
     14: "argv_truncated",
     15: "line_truncated",
     16: "self_excluded",
+    17: "line_read_errors",
     32: "exec_ring_records",
     33: "line_ring_records",
     34: "queue_drops",

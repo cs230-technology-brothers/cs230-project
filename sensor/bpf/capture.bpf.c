@@ -32,7 +32,7 @@ enum exec_flag {
 
 enum line_flag { LF_HAS_TTY = 1 << 0, LF_TRUNC = 1 << 1 };
 
-// Order matches the capture_proto counter ids 1..16.
+// Order matches the capture_proto counter ids 1..17.
 enum stat_idx {
 	ST_EXEC_SEEN,
 	ST_EXEC_IN,
@@ -50,6 +50,7 @@ enum stat_idx {
 	ST_ARGV_TRUNC,
 	ST_LINE_TRUNC,
 	ST_SELF_EXCLUDED,
+	ST_LINE_READ_ERRORS,
 	ST_MAX,
 };
 
@@ -112,7 +113,8 @@ struct line_hdr {
 
 struct line_event {
 	struct line_hdr h;
-	char line[LINE_MAX + 1];
+	// One byte past LINE_MAX and the NUL: a line of exactly LINE_MAX bytes is not truncated.
+	char line[LINE_MAX + 2];
 };
 
 struct path_val {
@@ -434,8 +436,12 @@ int BPF_URETPROBE(on_readline, const char *ret)
 		return 0;
 	fill_line_hdr(&e->h, task, REC_LINE);
 	n = bpf_probe_read_user_str(e->line, sizeof(e->line), ret);
-	len = n > 0 ? n - 1 : 0;
-	if (len >= LINE_MAX) {
+	if (n <= 0) {
+		count(ST_LINE_READ_ERRORS);
+		return 0;
+	}
+	len = n - 1;
+	if (len > LINE_MAX) {
 		len = LINE_MAX;
 		e->h.flags |= LF_TRUNC;
 		count(ST_LINE_TRUNC);
