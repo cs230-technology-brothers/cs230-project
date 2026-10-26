@@ -350,3 +350,14 @@ lab-install distro="ubuntu":
 # nothing is left. Output in /tmp/install-<distro>.*
 lab-install-check distro="ubuntu":
     deploy/lab/install-check.sh {{distro}}
+
+# Development only: a lab host for a live AI agent (`just stack-up` first). `just lab-install <distro>`, then the
+# user dev, the fixture project /home/dev/app and lab-harness.service, which runs every `docker exec
+# rogue-lab-<distro> lab-run '<cmd>'` as `bash -c` from one process; checks that ten such commands land in one
+# session as scored `shell_c` units. Leaves the host up; `deploy/lab/session-report.sh <distro>` shows what was scored.
+lab-agent-env distro="ubuntu":
+    deploy/lab/agent-env.sh {{distro}}
+
+# Remove the lab host(s) of `just lab-agent-env` (default: all); the sensor host stays on the server for reports
+lab-agent-env-down distro="":
+    just lab-host-down {{distro}}
