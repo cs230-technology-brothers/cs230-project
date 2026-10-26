@@ -132,8 +132,9 @@ describe("hosts", () => {
         `tar xzf ${PKG.file}`,
       );
       expect(within(steps).getByLabelText("install command")).toHaveTextContent(
-        "sudo ./rogue-sensor-0.3.0/install.sh",
+        "sudo ./rogue-sensor-0.3.0/install.sh --allow-insecure-http",
       );
+      expect(steps).toHaveTextContent(/plain http .*lab only.*https .*no flag/is);
       expect(within(steps).getByLabelText("enroll command")).toHaveTextContent(
         "sudo rogue-sensor enroll --server http://proxy:8080",
       );
@@ -148,6 +149,21 @@ describe("hosts", () => {
       );
       const block = within(steps).getByLabelText("enroll command").parentElement!;
       expect(within(block).getByRole("status")).toHaveTextContent("Copied");
+    });
+
+    it.each([
+      "https://rogue.lab.example:8443",
+      "http://127.0.0.1:8080",
+      "http://localhost:8080",
+      "http://[::1]:8080",
+    ])("leaves out --allow-insecure-http for %s", async (server_url) => {
+      server.use(...signedIn("admin"), hosts, created, packages({ ...PACKAGES, server_url }));
+      renderApp("/hosts");
+      const reveal = await addHost("lab-vm-9");
+
+      const install = await within(reveal).findByLabelText("install command");
+      expect(install).toHaveTextContent(/^sudo \.\/rogue-sensor-0\.3\.0\/install\.sh$/);
+      expect(reveal).not.toHaveTextContent("plain http");
     });
 
     it("falls back to the browser origin and lets the admin pick a package", async () => {

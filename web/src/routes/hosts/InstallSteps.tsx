@@ -8,14 +8,27 @@ type Pkg = S["SensorPackage"];
 
 const optionLabel = (p: Pkg) => `${p.version} · ${p.arch} · built ${utc(p.built_at)}`;
 
+const LOOPBACK = new Set(["127.0.0.1", "[::1]", "::1", "localhost"]);
+
+/** The sensor refuses plain http to a non-loopback server unless install.sh is run with --allow-insecure-http. */
+export function needsInsecureHttpFlag(server: string) {
+  try {
+    const u = new URL(server);
+    return u.protocol === "http:" && !LOOPBACK.has(u.hostname.toLowerCase());
+  } catch {
+    return false;
+  }
+}
+
 /** The install commands for one package. The enrollment token is not in them: `rogue-sensor enroll` prompts for it. */
 export function installCommands(server: string, p: Pkg, checksums: string) {
   const base = `${server}/downloads/sensor`;
+  const flag = needsInsecureHttpFlag(server) ? " --allow-insecure-http" : "";
   return {
     download: `curl -fsSLO ${base}/${p.file}\ncurl -fsSLO ${base}/${checksums}`,
     verify: `sha256sum -c --ignore-missing ${checksums}`,
     unpack: `tar xzf ${p.file}`,
-    install: `sudo ./rogue-sensor-${p.version}/install.sh`,
+    install: `sudo ./rogue-sensor-${p.version}/install.sh${flag}`,
     enroll: `sudo rogue-sensor enroll --server ${server}`,
   };
 }
@@ -115,6 +128,12 @@ function Steps({ server, pkg, checksums }: { server: string; pkg: Pkg; checksums
       <li>
         <p>Install it.</p>
         <CodeBlock label="install command" text={c.install} />
+        {needsInsecureHttpFlag(server) && (
+          <p className="steps__aside">
+            The flag allows plain http to this server. Use it in the lab only; an https server URL
+            needs no flag.
+          </p>
+        )}
       </li>
       <li>
         <p>Enroll the host. Paste the enrollment token above when the command asks for it.</p>
