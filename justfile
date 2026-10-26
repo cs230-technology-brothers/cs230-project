@@ -258,6 +258,31 @@ sensor-lint:
 sensor-format:
     sensor/scripts/toolchain.sh gofmt -w cmd internal
 
+# The sensor package version: pyproject's version, the short commit, and .dirty when the package inputs have changes
+[private]
+_sensor-version:
+    #!/usr/bin/env bash
+    set -euo pipefail
+    base=$(sed -n 's/^version = "\(.*\)"$/\1/p' pyproject.toml | head -n 1)
+    dirty=""
+    if [[ -n "$(git status --porcelain -- sensor src/rogue_sensor src/rogue_data/__init__.py 'src/rogue_data/scrub*.py')" ]]; then dirty=.dirty; fi
+    echo "$base+g$(git rev-parse --short=7 HEAD)$dirty"
+
+# Build the installable sensor package in Docker: dist/sensor/rogue-sensor-<version>-linux-arm64.tar.gz (rogue-capture,
+# a pinned python-build-standalone runtime, the agent, systemd units, install.sh and uninstall.sh) and
+# dist/sensor/SHA256SUMS. Deterministic for a given commit (sensor/package/build.sh). arm64 only for now.
+sensor-package:
+    #!/usr/bin/env bash
+    set -euo pipefail
+    case "$(uname -m)" in aarch64|arm64) arch=arm64 ;; *) echo "only linux-arm64 builds for now (bpf/vmlinux.h is this machine's)" >&2; exit 1 ;; esac
+    version=$(just _sensor-version)
+    sensor/scripts/toolchain.sh go build -trimpath -ldflags "-s -w -X main.version=$version" -o bin/rogue-capture ./cmd/rogue-capture
+    mkdir -p dist/sensor sensor/.cache/python
+    docker run --rm --user "$(id -u):$(id -g)" -e HOME=/tmp -e VERSION="$version" -e ARCH="$arch" \
+        -e SOURCE_DATE_EPOCH="$(git log -1 --format=%ct)" -e COMMIT="$(git rev-parse HEAD)" \
+        -v "$PWD:/src:ro" -v "$PWD/sensor/.cache/python:/cache" -v "$PWD/dist/sensor:/out" \
+        rogue-sensor-build sh /src/sensor/package/build.sh
+
 # Development only: start a disposable lab host container rogue-lab-<distro> (systemd as PID 1, private cgroupns) on
 # the stack's `front` network. It gets CAP_BPF and CAP_PERFMON on top of Docker's defaults (override with
 # ROGUE_LAB_CAPS="BPF PERFMON ..." for diagnostics); the sensor inside captures only this container's cgroup subtree.
@@ -313,3 +338,15 @@ lab-capture-check distro="ubuntu": sensor-build
 # commands and checks sessions, events, scores, quarantine and a redaction canary. Output in /tmp/agent-<distro>.*
 lab-agent-check distro="ubuntu": sensor-build
     deploy/lab/agent-check.sh {{distro}}
+
+# Development only: the user's install flow in a fresh lab host rogue-lab-<distro> against the dev stack (`just
+# stack-up` first): package, download (or docker cp), sha256sum -c, tar xzf, install.sh, enroll with a new
+# host's token on stdin, status
+lab-install distro="ubuntu":
+    deploy/lab/lab-install.sh {{distro}}
+
+# Development only, after `just lab-install <distro>`: drive typed and `bash -c` commands with a redaction canary,
+# check the server, the uid exclusion and a restart of both units, then `rogue-sensor uninstall --yes` and check that
+# nothing is left. Output in /tmp/install-<distro>.*
+lab-install-check distro="ubuntu":
+    deploy/lab/install-check.sh {{distro}}

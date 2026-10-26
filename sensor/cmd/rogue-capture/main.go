@@ -92,11 +92,16 @@ func run(cfg config) error {
 
 	// A socket problem should stop us before any probe is attached.
 	var srv *server
+	excludeUID := uint32(noUID)
 	if !cfg.dumpJSON {
 		uid, err := lookupUID(cfg.agentUID)
 		if err != nil {
 			return fmt.Errorf("--agent-uid: %w", err)
 		}
+		if uid == 0 {
+			return errors.New("--agent-uid must not be root: every task of the agent's uid is excluded from capture")
+		}
+		excludeUID = uid
 		gid, err := lookupGID(cfg.socketGroup)
 		if err != nil {
 			return fmt.Errorf("--socket-group: %w", err)
@@ -112,7 +117,7 @@ func run(cfg config) error {
 	if err := rlimit.RemoveMemlock(); err != nil {
 		slog.Warn("memlock", "err", err)
 	}
-	p, err := load(scope, uint32(nsSt.Ino), cfg.bash)
+	p, err := load(scope, uint32(nsSt.Ino), excludeUID, cfg.bash)
 	if err != nil {
 		return err
 	}
@@ -158,7 +163,7 @@ func run(cfg config) error {
 		bashLog = append(bashLog, map[string]any{"path": b.Path, "resolved": b.Resolved, "status": b.Status, "error": b.Error})
 	}
 	slog.Info("started", "version", version, "scope", dir, "scope_cgroup_id", scopeID, "lab_host", cfg.labHost,
-		"dump_json", cfg.dumpJSON, "bash", bashLog)
+		"excluded_uid", excludeUID, "dump_json", cfg.dumpJSON, "bash", bashLog)
 
 	execRd, err := ringbuf.NewReader(p.coll.Maps["exec_rb"])
 	if err != nil {

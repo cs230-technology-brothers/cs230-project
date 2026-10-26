@@ -228,8 +228,35 @@ def test_agent_refuses_a_plain_http_server_from_config(tmp_path: Path) -> None:
 
 def test_enroll_refuses_http_before_reading_a_token(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setattr("sys.stdin", io.StringIO(ENROLL_TOKEN + "\n"))
-    code = cli.main(["enroll", "--server", "http://10.0.0.5:8080", "--token-stdin", "--state-dir", str(tmp_path / "s")])
+    code = cli.main(
+        [
+            "enroll",
+            "--no-service",
+            "--server",
+            "http://10.0.0.5:8080",
+            "--token-stdin",
+            "--state-dir",
+            str(tmp_path / "s"),
+        ]
+    )
     assert code == cli.EXIT_ERROR
+    assert not (tmp_path / "s").exists()
+
+
+def test_service_commands_ask_for_root(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    monkeypatch.setattr(cli, "is_root", lambda: False)
+    monkeypatch.setattr("sys.stdin", io.StringIO(ENROLL_TOKEN + "\n"))
+    for argv in (
+        ["enroll", "--server", "http://proxy:8080", "--token-stdin", "--state-dir", str(tmp_path / "s")],
+        ["start"],
+        ["restart"],
+        ["stop"],
+        ["uninstall", "--yes"],
+    ):
+        assert cli.main(argv) == cli.EXIT_ERROR
+        assert "sudo rogue-sensor" in capsys.readouterr().err
     assert not (tmp_path / "s").exists()
 
 
@@ -242,7 +269,7 @@ def test_enroll_from_stdin_stores_the_token_privately(
     monkeypatch.setattr(cli, "UrllibTransport", lambda **_kwargs: server)
     monkeypatch.setattr("sys.stdin", io.StringIO(ENROLL_TOKEN + "\n"))
     state_dir = tmp_path / "state"
-    args = ["enroll", "--server", "http://proxy:8080", "--token-stdin", "--state-dir", str(state_dir)]
+    args = ["enroll", "--no-service", "--server", "http://proxy:8080", "--token-stdin", "--state-dir", str(state_dir)]
     assert cli.main([*args, "--config", str(tmp_path / "none.toml")]) == cli.EXIT_ERROR  # an explicit missing config
     assert cli.main(args) == cli.EXIT_OK
     assert server.calls[0][2]["Authorization"] == f"Bearer {ENROLL_TOKEN}"
@@ -260,16 +287,38 @@ def test_enroll_from_stdin_stores_the_token_privately(
     assert json.loads(out.out)["host"]["host_id"] == HOST
 
 
+def test_enroll_fails_on_a_scrubber_mismatch(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    issued = {"host_id": HOST, "host_token": HOST_TOKEN, "expires_at": "2099-01-01T00:00:00Z"}
+    issued["rotate_after"] = "2098-01-01T00:00:00Z"
+    other = {**config(), "scrubber_version": "scrub-000000000000"}
+    server = Server({"/api/v1/ingest/enroll": reply(200, issued), "/api/v1/ingest/config": reply(200, other)})
+    monkeypatch.setattr(cli, "UrllibTransport", lambda **_kwargs: server)
+    monkeypatch.setattr("sys.stdin", io.StringIO(ENROLL_TOKEN + "\n"))
+    args = ["enroll", "--no-service", "--server", "http://proxy:8080", "--token-stdin"]
+    assert cli.main([*args, "--state-dir", str(tmp_path / "s")]) == cli.EXIT_ERROR
+
+
 def test_enroll_rejects_a_host_token(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setattr("sys.stdin", io.StringIO(HOST_TOKEN + "\n"))
-    args = ["enroll", "--server", "http://localhost:8080", "--token-stdin", "--state-dir", str(tmp_path / "s")]
+    args = [
+        "enroll",
+        "--no-service",
+        "--server",
+        "http://localhost:8080",
+        "--token-stdin",
+        "--state-dir",
+        str(tmp_path / "s"),
+    ]
     assert cli.main(args) == cli.EXIT_ERROR
 
 
 def test_config_file_keys_are_checked(tmp_path: Path) -> None:
     path = tmp_path / "sensor.toml"
-    path.write_text('server = "https://x.lab"\nsocket = "/run/x.sock"\n')
+    path.write_text('server = "https://x.lab"\nsocket = "/run/x.sock"\nscope = "cgroup:/"\nlab_host = false\n')
     assert cli.load_config(path) == {"server": "https://x.lab", "socket": "/run/x.sock"}
+    path.write_text('lab_host = "yes"\n')
+    with pytest.raises(ClientError, match="lab_host"):
+        cli.load_config(path)
     path.write_text('token = "rge_x"\n')
     with pytest.raises(ClientError, match="unknown keys"):
         cli.load_config(path)

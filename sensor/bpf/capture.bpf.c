@@ -128,6 +128,9 @@ const struct line_hdr *unused_line_hdr __attribute__((unused));
 // cannot read its nesting level (NSpid only lists levels visible from the procfs mount), so the BPF side finds it.
 volatile const u32 cap_pidns_inum = 0;
 #define MAX_PIDNS_LEVEL 8
+// The agent's uid (init user namespace): every task with this real uid is excluded, not only the connected agent.
+#define NO_UID 0xffffffff
+volatile const u32 excluded_uid = NO_UID;
 
 struct {
 	__uint(type, BPF_MAP_TYPE_CGROUP_ARRAY);
@@ -215,13 +218,17 @@ static __always_inline u32 tgid_in_capture_ns(struct task_struct *task)
 	return 0;
 }
 
-// In the scope cgroup subtree, and not rogue-capture or its connected agent.
+// In the scope cgroup subtree, and not rogue-capture, its connected agent or the agent's user.
 static __always_inline bool in_scope(struct task_struct *task)
 {
 	u32 tgid;
 
 	if (bpf_current_task_under_cgroup(&scope, 0) != 1)
 		return false;
+	if (excluded_uid != NO_UID && (u32)bpf_get_current_uid_gid() == excluded_uid) {
+		count(ST_SELF_EXCLUDED);
+		return false;
+	}
 	tgid = tgid_in_capture_ns(task);
 	if (tgid && bpf_map_lookup_elem(&excluded, &tgid)) {
 		count(ST_SELF_EXCLUDED);

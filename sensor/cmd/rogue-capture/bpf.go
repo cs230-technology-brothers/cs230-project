@@ -28,6 +28,7 @@ const (
 const (
 	pathLen = 512
 	nameLen = 256
+	noUID   = 0xffffffff
 	// BPF stats indices 0..15 are proto counter ids 1..16.
 	bpfStats = 16
 )
@@ -51,13 +52,17 @@ func (p *probes) Close() {
 	p.coll.Close()
 }
 
-// load loads the programs with the scope cgroup and self-exclusion configured, and attaches them.
-func load(scope *os.File, pidnsInum uint32, bash []string) (*probes, error) {
+// load loads the programs with the scope cgroup and self-exclusion (this process, and every task of excludeUID unless
+// it is noUID) configured, and attaches them.
+func load(scope *os.File, pidnsInum uint32, excludeUID uint32, bash []string) (*probes, error) {
 	spec, err := loadCapture()
 	if err != nil {
 		return nil, fmt.Errorf("load spec: %w", err)
 	}
 	if err := spec.Variables["cap_pidns_inum"].Set(pidnsInum); err != nil {
+		return nil, err
+	}
+	if err := spec.Variables["excluded_uid"].Set(excludeUID); err != nil {
 		return nil, err
 	}
 	coll, err := ebpf.NewCollection(spec)

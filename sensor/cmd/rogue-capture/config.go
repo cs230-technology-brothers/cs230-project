@@ -38,8 +38,10 @@ func (s *stringList) Set(v string) error { *s = append(*s, v); return nil }
 func parseFlags(args []string, stderr io.Writer) (config, error) {
 	var c config
 	var bash stringList
+	var configPath string
 	fs := flag.NewFlagSet("rogue-capture", flag.ContinueOnError)
 	fs.SetOutput(stderr)
+	fs.StringVar(&configPath, "config", "", "settings file (sensor.toml): its scope and lab_host keys apply unless given as flags")
 	fs.StringVar(&c.scope, "scope", "", "cgroup v2 subtree to capture: self (default: this process's cgroup) or cgroup:<path> under "+cgroupRoot)
 	fs.BoolVar(&c.labHost, "lab-host", false, "allow host-wide capture (the root cgroup; the default scope becomes it). Lab VMs only")
 	fs.StringVar(&c.socket, "socket", "/run/rogue/capture.sock", "Unix socket the agent connects to")
@@ -53,6 +55,25 @@ func parseFlags(args []string, stderr io.Writer) (config, error) {
 	}
 	if fs.NArg() > 0 {
 		return c, fmt.Errorf("unexpected arguments: %q", fs.Args())
+	}
+	if configPath != "" {
+		set := map[string]bool{}
+		fs.Visit(func(f *flag.Flag) { set[f.Name] = true })
+		f, err := os.Open(configPath)
+		if err != nil {
+			return c, fmt.Errorf("--config: %w", err)
+		}
+		scope, labHost, err := readConfig(f)
+		f.Close()
+		if err != nil {
+			return c, fmt.Errorf("--config %s: %w", configPath, err)
+		}
+		if !set["scope"] {
+			c.scope = scope
+		}
+		if !set["lab-host"] {
+			c.labHost = labHost
+		}
 	}
 	c.bash = bash
 	if len(c.bash) == 0 {
@@ -69,6 +90,46 @@ func parseFlags(args []string, stderr io.Writer) (config, error) {
 		return c, errors.New("--agent-uid is required")
 	}
 	return c, nil
+}
+
+// readConfig reads the scope (a basic string) and lab_host (a boolean) keys of the flat sensor.toml that install.sh
+// writes. Other keys belong to the agent and are skipped; escapes, multi-line values and tables are not supported.
+func readConfig(r io.Reader) (scope string, labHost bool, err error) {
+	sc := bufio.NewScanner(r)
+	for n := 1; sc.Scan(); n++ {
+		line := strings.TrimSpace(sc.Text())
+		if line == "" || line[0] == '#' {
+			continue
+		}
+		key, value, ok := strings.Cut(line, "=")
+		if !ok {
+			return "", false, fmt.Errorf("line %d: want key = value", n)
+		}
+		key, value = strings.TrimSpace(key), strings.TrimSpace(value)
+		switch key {
+		case "scope":
+			rest, ok := strings.CutPrefix(value, `"`)
+			end := strings.IndexByte(rest, '"')
+			if !ok || end < 0 || strings.ContainsRune(rest[:end], '\\') {
+				return "", false, fmt.Errorf("line %d: scope must be a plain quoted string", n)
+			}
+			if tail := strings.TrimSpace(rest[end+1:]); tail != "" && tail[0] != '#' {
+				return "", false, fmt.Errorf("line %d: text after the scope value", n)
+			}
+			scope = rest[:end]
+		case "lab_host":
+			v, _, _ := strings.Cut(value, "#")
+			switch strings.TrimSpace(v) {
+			case "true":
+				labHost = true
+			case "false":
+				labHost = false
+			default:
+				return "", false, fmt.Errorf("line %d: lab_host must be true or false", n)
+			}
+		}
+	}
+	return scope, labHost, sc.Err()
 }
 
 // scopeDir maps a --scope value to a directory under root. self is the cgroup of this process (from

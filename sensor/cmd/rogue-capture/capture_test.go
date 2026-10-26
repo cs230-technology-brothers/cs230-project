@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"encoding/binary"
 	"io"
+	"os"
 	"strings"
 	"testing"
 
@@ -38,6 +39,34 @@ func TestParseFlags(t *testing.T) {
 	c, _ := parseFlags([]string{"--agent-uid", "1"}, io.Discard)
 	if len(c.bash) != 1 || c.bash[0] != "/usr/bin/bash" {
 		t.Errorf("default bash %q", c.bash)
+	}
+}
+
+func TestReadConfig(t *testing.T) {
+	scope, lab, err := readConfig(strings.NewReader("# x\nserver = \"http://proxy:8080\"\nscope = \"cgroup:/\"  # root\nlab_host = true\n"))
+	if err != nil || scope != "cgroup:/" || !lab {
+		t.Fatalf("got %q %v %v", scope, lab, err)
+	}
+	for _, s := range []string{"scope = cgroup:/\n", "scope = \"a\\\"b\"\n", "scope = \"/\" x\n", "lab_host = yes\n", "junk\n"} {
+		if _, _, err := readConfig(strings.NewReader(s)); err == nil {
+			t.Errorf("%q: no error", s)
+		}
+	}
+	dir := t.TempDir()
+	path := dir + "/sensor.toml"
+	if err := os.WriteFile(path, []byte("scope = \"cgroup:/lab\"\nlab_host = true\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	c, err := parseFlags([]string{"--config", path, "--agent-uid", "1"}, io.Discard)
+	if err != nil || c.scope != "cgroup:/lab" || !c.labHost {
+		t.Fatalf("config: %+v %v", c, err)
+	}
+	c, err = parseFlags([]string{"--config", path, "--agent-uid", "1", "--scope", "self", "--lab-host=false"}, io.Discard)
+	if err != nil || c.scope != "self" || c.labHost {
+		t.Fatalf("flags win: %+v %v", c, err)
+	}
+	if _, err := parseFlags([]string{"--config", dir + "/missing", "--agent-uid", "1"}, io.Discard); err == nil {
+		t.Error("missing config: no error")
 	}
 }
 

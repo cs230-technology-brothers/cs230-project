@@ -59,7 +59,7 @@ cap=$!
 wait_for "$out.capture.err" '"msg":"listening"'
 
 "${compose[@]}" exec -T api python -m rogue_server.admin create-host --name "$host" 2>/dev/null |
-    docker exec -i "$lab" "${as_agent[@]}" enroll --token-stdin >"$out.enroll" 2>&1
+    docker exec -i "$lab" "${as_agent[@]}" enroll --no-service --token-stdin >"$out.enroll" 2>&1
 in_lab "${as_agent[@]}" selftest >"$out.selftest" 2>&1
 
 in_lab "${as_agent[@]}" agent run 2>"$out.agent.err" &
