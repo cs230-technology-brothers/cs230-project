@@ -1,0 +1,422 @@
+import { test, type Page, type Route } from "@playwright/test";
+import type { components } from "../../src/api/schema";
+import { capture } from "./capture";
+
+// Opt-in screenshot pass (`just web-shots`): the built SPA from :8080 with the api mocked by page.route.
+type S = components["schemas"];
+const OUT = "test-results/ui-shots/mock";
+const T0 = Date.parse("2026-10-25T09:12:00Z");
+const at = (s: number) => new Date(T0 + s * 1000).toISOString();
+
+const CAL: S["CalibrationSummary"] = {
+  a_ref: 4,
+  alpha: 0.01,
+  calibration_hash: "c0ffee1234567890",
+  clip: 6,
+  created_at: at(-86400),
+  cusum_threshold: 8,
+  fa_count: 0,
+  fa_n: 12,
+  fa_upper95: 0.221,
+  k: 10,
+  kappa: 0.5,
+  n_min: 5,
+  provisional: true,
+  rolling_threshold: -0.892,
+};
+const THR = { alert: 0.9964, balanced: 0.5 };
+const RELEASE: S["ReleaseRef"] = {
+  activated_at: at(-86400),
+  calibration: CAL,
+  fake: false,
+  registered: true,
+  runtime: "onnx-cpu",
+  scrubber_version: "scrub-3",
+  tag: "authorship-20261024-131347",
+  thresholds: { commands: THR, windows: { alert: 0.95, balanced: 0.5 } },
+  unwrap_version: "unwrap-2",
+};
+const HEUR: S["Heuristic"] = {
+  anchor_comm: "node",
+  flagged: true,
+  harness_names: ["claude"],
+  kind: "heuristic",
+  no_tty: true,
+  parent_comms: ["node", "bash"],
+  summary: "no TTY · parent node",
+};
+const NOHEUR: S["Heuristic"] = {
+  anchor_comm: null,
+  flagged: false,
+  harness_names: [],
+  kind: "heuristic",
+  no_tty: false,
+  parent_comms: ["sshd"],
+  summary: null,
+};
+
+const LINES: [string, "typed_line" | "shell_c", number | null][] = [
+  ["cd ~/projects/inventory", "typed_line", 0.04],
+  ["git status", "typed_line", 0.08],
+  ["ls -la", "typed_line", 0.11],
+  ["vim config.yaml", "typed_line", 0.03],
+  ["make test", "typed_line", 0.2],
+  ['echo "<script>alert(1)</script>" > /tmp/x.html', "typed_line", 0.31],
+  ["git log --oneline -5", "shell_c", 0.9],
+  ["find . -name '*.py' -not -path './.venv/*' | head -50", "shell_c", 0.995],
+  ["cat src/inventory/db.py", "shell_c", 0.97],
+  [
+    "grep -rn \"def connect\" src/ --include='*.py' 2>/dev/null; python -c 'import sys; print(sys.version)'",
+    "shell_c",
+    0.9991,
+  ],
+  [
+    "curl -sS -H 'Authorization: <REDACTED:bearer_token>' https://api.example/v1/items",
+    "shell_c",
+    0.9987,
+  ],
+  ["export AWS_SECRET_ACCESS_KEY=<REDACTED:aws_secret>", "shell_c", null],
+  [
+    "cat > /tmp/patch.py <<'EOF'\nimport re\nprint(re.sub(r'x', 'y', open('a').read()))\nEOF",
+    "shell_c",
+    0.9993,
+  ],
+  ["python /tmp/patch.py && pytest -q tests/ 2>&1 | tail -20", "shell_c", 0.9978],
+  ["git diff --stat", "shell_c", 0.98],
+  ["ls", "typed_line", 0.15],
+];
+
+function events(): S["EventItem"][] {
+  const lo = (p: number) => Math.max(-6, Math.min(6, Math.log(p / (1 - p))));
+  const kept: number[] = [];
+  let cusum = 0;
+  return LINES.map(([text, kind, p], i) => {
+    const scored = p !== null;
+    if (scored) {
+      kept.push(lo(p));
+      cusum = Math.max(0, cusum + lo(p) - 0.5);
+    }
+    const win = kept.slice(-10);
+    const rolling = win.length ? win.reduce((a, b) => a + b, 0) / win.length : null;
+    return {
+      kind,
+      logodds: scored ? lo(p) : null,
+      nested_in_seq: null,
+      p_ai: p,
+      pieces: [],
+      reason: scored ? null : "masked",
+      redactions: text.includes("REDACTED") ? { x: 1 } : {},
+      scoring: scored ? "scored" : "not_scored",
+      seq: i + 1,
+      status: "ok",
+      text,
+      trace: { cusum: kept.length ? cusum : null, n_kept: kept.length, rolling },
+      truncated: false,
+      ts: at(i * 23),
+      verdict:
+        p === null ? null : p >= THR.alert ? "ai" : p >= THR.balanced ? "uncertain" : "human",
+    } as S["EventItem"];
+  });
+}
+
+const SCORE: S["SessionScore"] = {
+  calibration_hash: CAL.calibration_hash,
+  cusum: 24.1,
+  cusum_max: 24.1,
+  cusum_threshold: 8,
+  mean_logodds: 2.4,
+  n_kept: 15,
+  n_min: 5,
+  rolling: 1.9,
+  rolling_max: 2.5,
+  rolling_threshold: CAL.rolling_threshold,
+  trigger_seq: 8,
+  updated_at: at(400),
+};
+
+function summary(i: number, over: Partial<S["SessionSummary"]> = {}): S["SessionSummary"] {
+  return {
+    alert: null,
+    end_reason: null,
+    ended_at: null,
+    heuristic: NOHEUR,
+    host: {
+      id: `h000000${i % 3}-0000-4000-8000-000000000001`,
+      kind: "sensor",
+      name: `lab-vm-${(i % 3) + 1}`,
+    },
+    id: 40 + i,
+    last_event_at: at(400 - i * 300),
+    n_events: 16,
+    purged: false,
+    recent_logodds: [-3, -2.5, -2, -1.8, -2.2],
+    score: {
+      ...SCORE,
+      cusum: 0,
+      cusum_max: 0.4,
+      rolling: -2.1,
+      rolling_max: -1.6,
+      trigger_seq: null,
+    },
+    scrub_quarantined: 0,
+    session_id: `5e550000-0000-4000-8000-0000000000${String(40 + i).padStart(2, "0")}`,
+    started_at: at(-i * 900),
+    user: { name_hmac: "abcdef0123456789", uid: 1000 + i },
+    verdict: null,
+    ...over,
+  };
+}
+
+const ALERT_ID = "a1b2c3d4-0000-4000-8000-000000000001";
+const HOT = summary(0, {
+  heuristic: HEUR,
+  score: SCORE,
+  recent_logodds: [-3, -2.4, 2.2, 5.3, 3.5, 6, 6, 6, 4, -1.7],
+  alert: {
+    closed_at: null,
+    id: ALERT_ID,
+    opened_at: at(184),
+    severity: "high",
+    status: "new",
+    trigger: "rolling",
+    trigger_seq: 8,
+    updated_at: at(184),
+  },
+});
+const SESSIONS = [
+  HOT,
+  summary(1),
+  summary(2),
+  summary(3, { score: null, n_events: 0 }),
+  summary(4),
+];
+
+function alert(
+  s: S["SessionSummary"],
+  sev: S["AlertItem"]["severity"],
+  status: S["AlertItem"]["status"],
+  trig: S["AlertItem"]["trigger"],
+  id: string,
+): S["AlertItem"] {
+  return {
+    calibration_hash: CAL.calibration_hash,
+    closed_at: status === "closed" ? at(900) : null,
+    closed_severity: null,
+    id,
+    opened_at: s.started_at,
+    session: s,
+    severity: sev,
+    status,
+    trigger: trig,
+    trigger_seq: 8,
+    updated_at: s.started_at,
+  };
+}
+const ALERTS = [
+  alert(HOT, "high", "new", "rolling", ALERT_ID),
+  alert(
+    { ...summary(5), heuristic: HEUR, score: { ...SCORE, cusum_max: 11.2, rolling_max: -1.1 } },
+    "medium",
+    "triaged",
+    "cusum",
+    "a1b2c3d4-0000-4000-8000-000000000002",
+  ),
+  alert(
+    { ...summary(6), scrub_quarantined: 3 },
+    "low",
+    "new",
+    "scrub_evasion",
+    "a1b2c3d4-0000-4000-8000-000000000003",
+  ),
+  alert(summary(7), "low", "closed", "rolling", "a1b2c3d4-0000-4000-8000-000000000004"),
+];
+
+const MODEL: S["ModelStatus"] = {
+  alerts_enabled: true,
+  queue: { failed: 0, oldest_queued_age_s: 4, queued: 3, running: 1 },
+  release: RELEASE,
+  worker: {
+    heartbeat_age_s: 2,
+    matches_release: true,
+    model_loaded: true,
+    release_tag: RELEASE.tag,
+    runtime: "onnx-cpu",
+    status: "ok",
+    workers: 1,
+  },
+};
+
+function host(i: number, over: Partial<S["Host"]> = {}): S["Host"] {
+  return {
+    capture_stats: {},
+    clock_skew_s: null,
+    created_at: at(-86400 * 3),
+    enrollment_token: { status: "none" },
+    health: { conditions: [], status: "healthy" },
+    host_token: { status: "active" },
+    id: `h000000${i}-0000-4000-8000-000000000001`,
+    kind: "sensor",
+    last_seen_at: at(400),
+    last_session_at: at(0),
+    late_redactions: 0,
+    n_sessions: 12 - i,
+    name: `lab-vm-${i + 1}`,
+    open_alerts: i === 0 ? 2 : 0,
+    scrub_budget_refusals: 0,
+    scrub_timeouts: 0,
+    scrubber_version: "scrub-3",
+    sensor_version: "0.3.0",
+    status: "active",
+    unresolved_causes: 0,
+    ...over,
+  };
+}
+const HOSTS = [
+  host(0),
+  host(1, {
+    health: {
+      conditions: [{ code: "clock_skew", message: "Clock is 42 s ahead of the server" }],
+      status: "warning",
+    },
+    clock_skew_s: 42,
+  }),
+  host(2, {
+    last_seen_at: at(-7200),
+    health: {
+      conditions: [{ code: "silent", message: "No contact for 2 h" }],
+      status: "silent",
+    },
+  }),
+  host(3, { kind: "replay", name: "replay", enrollment_token: { status: "unused" } }),
+];
+
+async function mock(page: Page) {
+  const json = (r: Route, body: unknown) => r.fulfill({ json: body });
+  await page.route("**/api/v1/**", async (r) => {
+    const u = new URL(r.request().url());
+    const p = u.pathname;
+    if (p === "/api/v1/auth/session")
+      return json(r, {
+        user: { id: "u1", email: "ana@lab.example", role: "admin" },
+        must_change_password: false,
+        csrf_token: "csrf-1",
+        expires_at: at(86400),
+        idle_expires_at: at(7200),
+      });
+    if (p === "/api/v1/model") return json(r, MODEL);
+    if (p === "/api/v1/model/releases")
+      return json(r, {
+        items: [
+          {
+            active: true,
+            active_calibration_hash: CAL.calibration_hash,
+            calibrations: [CAL],
+            created_at: at(-86400),
+            scrubber_version: "scrub-3",
+            sha256: "ab".repeat(32),
+            tag: RELEASE.tag,
+            thresholds: RELEASE.thresholds,
+            unwrap_version: "unwrap-2",
+          },
+        ],
+      });
+    if (p === "/api/v1/alerts") {
+      const st = u.searchParams.getAll("status");
+      const items = st.length ? ALERTS.filter((a) => st.includes(a.status)) : ALERTS;
+      return json(r, { items, new_count: 2, next_cursor: null, release: RELEASE });
+    }
+    if (p.startsWith("/api/v1/alerts/")) {
+      const a = ALERTS.find((x) => p.endsWith(x.id)) ?? ALERTS[0]!;
+      return json(r, {
+        ...a,
+        history: [
+          {
+            actor_email: null,
+            created_at: a.opened_at,
+            data: { severity: a.severity },
+            id: 1,
+            kind: "opened",
+            note: null,
+          },
+        ],
+        snapshot: {
+          alpha: 0.01,
+          cusum_max: a.session.score?.cusum_max ?? null,
+          cusum_threshold: 8,
+          margin: 3.4,
+          provisional: true,
+          release_tag: RELEASE.tag,
+          rolling_max: a.session.score?.rolling_max ?? null,
+          rolling_threshold: CAL.rolling_threshold,
+          runtime: "onnx-cpu",
+        },
+      });
+    }
+    if (p === "/api/v1/sessions")
+      return json(r, { items: SESSIONS, next_cursor: null, release: RELEASE });
+    if (/\/api\/v1\/sessions\/[^/]+\/events$/.test(p))
+      return json(r, {
+        command_thresholds: THR,
+        items: events(),
+        next_after_seq: null,
+        release: RELEASE,
+      });
+    if (p.startsWith("/api/v1/sessions/"))
+      return json(r, {
+        ...HOT,
+        counts: {
+          exec: 61,
+          nested: 0,
+          pieces_failed: 0,
+          pieces_masked: 1,
+          pieces_scored: 15,
+          pieces_skipped: 0,
+          quarantined: 0,
+          shell_c: 9,
+          typed_line: 7,
+          unscored: 1,
+        },
+        parent_session_id: null,
+        release: RELEASE,
+        root_session_id: HOT.session_id,
+      });
+    if (p === "/api/v1/hosts") return json(r, { items: HOSTS, next_cursor: null });
+    return r.fulfill({ status: 404, json: { error: "not_found" } });
+  });
+}
+
+async function shoot(page: Page, name: string, path: string) {
+  for (const theme of ["dark", "light"]) {
+    await page.goto("/login");
+    await page.evaluate((t) => {
+      localStorage.setItem("rogue-theme", t);
+    }, theme);
+    await page.goto(path);
+    await page.waitForLoadState("networkidle");
+    await page.waitForTimeout(300);
+    await capture(page, `${OUT}/${name}-${theme}`);
+  }
+}
+
+test("mocked screens", async ({ page }) => {
+  test.setTimeout(120_000);
+  await mock(page);
+  await page.setViewportSize({ width: 1440, height: 900 });
+  for (const [name, path] of [
+    ["10-alerts", "/alerts?status=all"],
+    ["20-alert-detail", `/alerts/${ALERT_ID}`],
+    ["30-sessions", "/sessions"],
+    ["40-session-detail", `/sessions/${HOT.id}`],
+    ["50-hosts", "/hosts"],
+    ["60-model", "/model"],
+  ] as const) {
+    await shoot(page, name, path);
+  }
+  await page.setViewportSize({ width: 390, height: 844 });
+  for (const [name, path] of [
+    ["11-alerts-narrow", "/alerts?status=all"],
+    ["41-session-detail-narrow", `/sessions/${HOT.id}`],
+  ] as const) {
+    await shoot(page, name, path);
+  }
+});

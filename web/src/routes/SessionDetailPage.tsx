@@ -8,6 +8,7 @@ import { Timeline } from "./session/Timeline";
 
 export function SessionDetailPage() {
   const id = Number(useParams().id);
+  const valid = Number.isSafeInteger(id) && id > 0;
   const q = useSessionDetail(id);
   const s = q.data;
   usePageTitle(s ? `Session on ${s.host.name}` : "Session");
@@ -17,7 +18,7 @@ export function SessionDetailPage() {
       <div className="section-head">
         <h1 id="page-h">{s ? `Session on ${s.host.name}` : "Session"}</h1>
         <p className="meta">
-          {q.isPending ? "Loading…" : s ? `Started ${utc(s.started_at)}` : null}
+          {valid && q.isPending ? "Loading…" : s ? `Started ${utc(s.started_at)}` : null}
         </p>
         {s?.alert && (
           <Link className="btn head-action" to={`/alerts/${s.alert.id}`}>
@@ -25,7 +26,7 @@ export function SessionDetailPage() {
           </Link>
         )}
       </div>
-      {!Number.isSafeInteger(id) || id <= 0 ? (
+      {!valid ? (
         <p className="empty">This is not a session address.</p>
       ) : q.isError ? (
         <ErrorNotice what="the session" error={q.error} retry={() => void q.refetch()} />

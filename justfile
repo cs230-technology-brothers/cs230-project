@@ -193,8 +193,13 @@ web-e2e: web-install
         export ROGUE_E2E_EMAIL ROGUE_E2E_PASSWORD
     fi
     ROGUE_NODE_IMAGE="mcr.microsoft.com/playwright:v${version}-noble" \
-    ROGUE_NODE_DOCKER_ARGS="--network host --ipc=host -e ROGUE_E2E_EMAIL -e ROGUE_E2E_PASSWORD" \
+    ROGUE_NODE_DOCKER_ARGS="--network host --ipc=host -e ROGUE_E2E_EMAIL -e ROGUE_E2E_PASSWORD -e ROGUE_E2E_SHOTS" \
         web/scripts/node.sh npx playwright test
+
+# Screenshot every screen of the running stack (dark/light, 1440 and 390 wide) into web/test-results/ui-shots, plus a
+# mocked-api pass into ui-shots/mock. Not part of web-e2e.
+web-shots:
+    ROGUE_E2E_SHOTS=1 just web-e2e
 
 # Run the server tests against the throwaway Postgres of the `test` profile (127.0.0.1:55432); `just test` skips them
 [positional-arguments]
