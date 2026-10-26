@@ -220,3 +220,58 @@ server-calibrate *args:
 # Write web/openapi.json (the schema the web client is generated from) from the api app; keys sorted, no database needed
 api-schema:
     uv run python -m rogue_server.api.openapi web/openapi.json
+
+# Build the sensor in the toolchain container (Go, bpf2go, clang, bpftool): vmlinux.h from this kernel's BTF, go vet,
+# and a static binary for this machine's arch in sensor/bin/. Nothing is installed on the host.
+sensor-build:
+    #!/usr/bin/env bash
+    set -euo pipefail
+    docker build -q -t rogue-sensor-build -f sensor/build.Dockerfile sensor >/dev/null
+    docker run --rm --user "$(id -u):$(id -g)" -e HOME=/tmp -e GOCACHE=/src/.cache/build -e GOMODCACHE=/src/.cache/mod \
+        -e CGO_ENABLED=0 -v "$PWD/sensor:/src" -v /sys/kernel/btf:/sys/kernel/btf:ro -w /src rogue-sensor-build sh -euc '
+            [ -s bpf/vmlinux.h ] || bpftool btf dump file /sys/kernel/btf/vmlinux format c > bpf/vmlinux.h
+            go generate ./...
+            go vet ./...
+            go build -trimpath -ldflags "-s -w" -o bin/m0spike ./cmd/m0spike'
+
+# Development only: start a disposable lab host container rogue-lab-<distro> (systemd as PID 1, private cgroupns) on
+# the stack's `front` network. It gets CAP_BPF and CAP_PERFMON on top of Docker's defaults (override with
+# ROGUE_LAB_CAPS="BPF PERFMON ..." for diagnostics); the sensor inside captures only this container's cgroup subtree.
+lab-host-up distro="ubuntu":
+    #!/usr/bin/env bash
+    set -euo pipefail
+    case "{{distro}}" in ubuntu|debian) ;; *) echo "distro must be ubuntu or debian" >&2; exit 2 ;; esac
+    net="${COMPOSE_PROJECT_NAME:-rogue}_front"
+    if ! docker network inspect "$net" >/dev/null 2>&1; then echo "no network $net: run just stack-up first" >&2; exit 1; fi
+    docker build -q -t rogue-lab:{{distro}} -f deploy/lab/{{distro}}.Dockerfile deploy/lab >/dev/null
+    caps=()
+    for c in ${ROGUE_LAB_CAPS-BPF PERFMON}; do caps+=(--cap-add "$c"); done
+    docker run -d --name rogue-lab-{{distro}} --hostname rogue-lab-{{distro}} --label rogue.lab=1 --network "$net" \
+        --cgroupns private --security-opt writable-cgroups=true --tmpfs /run --tmpfs /run/lock --tmpfs /tmp \
+        -v /sys/kernel/btf:/sys/kernel/btf:ro "${caps[@]}" rogue-lab:{{distro}} >/dev/null
+    for _ in $(seq 30); do
+        state=$(docker exec rogue-lab-{{distro}} systemctl is-system-running --wait 2>/dev/null || true)
+        if [[ "$state" == running || "$state" == degraded ]]; then break; fi
+        sleep 1
+    done
+    echo "rogue-lab-{{distro}}: systemd ${state:-unknown}"
+
+# Remove the lab host container(s) and their anonymous volumes (default: all of them); their BPF programs go with them
+lab-host-down distro="":
+    #!/usr/bin/env bash
+    set -euo pipefail
+    if [[ -n "{{distro}}" ]]; then ids=$(docker ps -aq --filter name=^rogue-lab-{{distro}}$); else ids=$(docker ps -aq --filter label=rogue.lab=1); fi
+    if [[ -n "$ids" ]]; then docker rm -fv $ids >/dev/null; fi
+    echo "lab hosts left: $(docker ps -aq --filter label=rogue.lab=1 | wc -l)"
+
+# Interactive login shell in a lab host
+lab-shell distro="ubuntu":
+    docker exec -it rogue-lab-{{distro}} bash -l
+
+# Development only: copy the spike into a lab host and run it there (JSON lines on stdout; see -h for flags)
+[positional-arguments]
+sensor-spike distro="ubuntu" *args:
+    #!/usr/bin/env bash
+    set -euo pipefail
+    docker cp -q sensor/bin/m0spike rogue-lab-{{distro}}:/usr/local/sbin/m0spike
+    docker exec -i rogue-lab-{{distro}} /usr/local/sbin/m0spike "${@:2}"

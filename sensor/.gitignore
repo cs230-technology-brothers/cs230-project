@@ -1,0 +1,5 @@
+bin/
+.cache/
+bpf/vmlinux.h
+cmd/m0spike/m0_*_bpfel.go
+cmd/m0spike/m0_*_bpfel.o

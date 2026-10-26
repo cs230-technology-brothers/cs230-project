@@ -1,6 +1,6 @@
 # ADR 0002: Sensor toolchain
 
-Status: Proposed (2026-10-25, endpoint-engineer). Related: 0003 (redaction), 0005 (tokens); ingest contract in `architecture.md` section 4.
+Status: Proposed (2026-10-25, endpoint-engineer); updated 2026-10-26 with the M0 spike results (`spikes/m0.md`: `uprobe_multi`, kernel floor 6.6, path hook, busybox applet). Related: 0003 (redaction), 0005 (tokens); ingest contract in `architecture.md` section 4.
 
 ## Context
 
@@ -23,8 +23,8 @@ A **hybrid, split by privilege**:
 
 1. **`rogue-capture`** (privileged, small, rarely changes; lives in `sensor/`):
    - eBPF programs in C, compiled once with clang and loaded with libbpf CO-RE semantics through Go [`cilium/ebpf`](https://github.com/cilium/ebpf). [`bpf2go`](https://pkg.go.dev/github.com/cilium/ebpf/cmd/bpf2go) embeds the object in one static binary.
-   - Programs: `tp_btf/sched_process_exec`, `sched_process_exit`, and uretprobes on bash `readline` (the line) and `read_command` (the command boundary; both are exported by Ubuntu's bash 5.2, Debian 12 unverified). Events go out over a ring buffer.
-   - Identifies shells per mount namespace, never by `argv[0]` or `comm`, which `exec -a` and `prctl` change. Each exec record carries `mnt_ns`, the file's `dev` and `ino`, its resolved `path` in that namespace and the invoked name (`applet`, the basename of `bprm->filename`). The agent learns a shell when `path` is `bash`, `dash`, `sh` or `zsh` under `/bin`, `/usr/bin` or `/usr/local/bin`, caches the verdict per `(mnt_ns, dev, ino)`, and marks `is_shell`, so container shells are recognized and a renamed, linked or `exec -a` shell still is; a copy has a new inode. A busybox exec (resolved path `busybox`) is a shell only when `applet` is `sh`, `ash` or `bash`. Which hook yields these fields is open question 27 (`architecture.md`), which gates phase 5.
+   - Programs: `tp_btf/sched_process_exec`, `sched_process_exit`, `fentry/security_file_open` (resolved exec path through `bpf_d_path`), and uretprobes on bash `readline` (the line) and `read_command` (the command boundary; both exported by Ubuntu's bash 5.2.21 and Debian 12's 5.2.15), attached as `uprobe_multi` links. Events go out over a ring buffer.
+   - Identifies shells per mount namespace, never by `argv[0]` or `comm`, which `exec -a` and `prctl` change. Each exec record carries `mnt_ns`, the file's `dev` and `ino`, its resolved `path` in that namespace and argv. The agent learns a shell when `path` is `bash`, `dash`, `sh` or `zsh` under `/bin`, `/usr/bin` or `/usr/local/bin`, caches the verdict per `(mnt_ns, dev, ino)`, and marks `is_shell`, so container shells are recognized and a renamed, linked or `exec -a` shell still is; a copy has a new inode. A busybox exec (resolved path `busybox`) is a shell only when its applet is `sh`, `ash` or `bash`; the applet is `basename(argv[0])`, or `argv[1]` when that is `busybox`, as busybox itself decides. The hooks were settled by the M0 spike (`spikes/m0.md`, question 27).
    - Runs as `User=rogue-capture` with `CapabilityBoundingSet=CAP_BPF CAP_PERFMON` only. It does no parsing beyond fixed-size structs. It writes length-prefixed records to a local Unix socket and never opens a network socket (`IPAddressDeny=any`), writes files or logs command text.
    - Target size: a few hundred lines of Go plus about 300 lines of BPF C.
 2. **`rogue-agent`** (unprivileged Python ≥ 3.13, stdlib only, in `src/rogue_sensor/`, `User=rogue`, empty capability set):
@@ -44,14 +44,14 @@ A **hybrid, split by privilege**:
 
 ## Consequences
 
-- **Kernel floor:** ≥ 5.11 with `CONFIG_DEBUG_INFO_BTF=y`. 5.8 brings `CAP_BPF`/`CAP_PERFMON` and the ring buffer; 5.11 moves BPF memory to memcg accounting, so no `CAP_SYS_RESOURCE` is needed for memlock. Older kernels would need BTFHub ([aquasecurity/btfhub](https://github.com/aquasecurity/btfhub)); out of scope.
-- **Privilege split:** only `rogue-capture` holds `CAP_BPF` + `CAP_PERFMON`, and it has no network or token. `rogue-agent` holds the token and network but no capabilities. Unredacted text exists only in memory and on the 0660 Unix socket between the two (peer uid checked; `LimitCORE=0` keeps it out of core dumps). The full hardening list (`SystemCallFilter` allowing `bpf` and `perf_event_open` for capture, `IPAddressAllow` for the agent) is in `architecture.md` section 9.
+- **Kernel floor:** ≥ 6.6 with `CONFIG_DEBUG_INFO_BTF=y` (changed after M0, 2026-10-26). 5.8 brings `CAP_BPF`/`CAP_PERFMON` and the ring buffer; 5.11 moves BPF memory to memcg accounting, so no `CAP_SYS_RESOURCE` is needed for memlock; 6.6 brings `uprobe_multi` links, which attach uprobes without `perf_event_open`. Under Ubuntu's `perf_event_paranoid=4` a perf-event uprobe needs `CAP_SYS_ADMIN` (M0: `EACCES` with `CAP_BPF` + `CAP_PERFMON`, independent of seccomp and AppArmor), while `uprobe_multi` works with `CAP_BPF` + `CAP_PERFMON`. Debian 12 lab VMs therefore use the bookworm-backports kernel; its stock 6.1 is untested. Older kernels would need BTFHub ([aquasecurity/btfhub](https://github.com/aquasecurity/btfhub)); out of scope.
+- **Privilege split:** only `rogue-capture` holds `CAP_BPF` + `CAP_PERFMON`, and it has no network or token. `rogue-agent` holds the token and network but no capabilities. Unredacted text exists only in memory and on the 0660 Unix socket between the two (peer uid checked; `LimitCORE=0` keeps it out of core dumps). The full hardening list (`SystemCallFilter` allowing `bpf` for capture, `IPAddressAllow` for the agent) is in `architecture.md` section 9.
 - **Containers and ptrace (decided 2026-10-25):** the sensor does not take `CAP_SYS_PTRACE` in v1 and keeps `CAP_BPF` + `CAP_PERFMON` only. Typed lines inside containers are therefore not captured (the readline uprobe attaches to the host bash inode only); containers on lab hosts get `sh -c` capture and `exec` context only. `zsh -c` is captured and scored like `sh -c`; interactive zsh and bash fed on a stdin pipe are not scored in v1.
 - **Token storage (decided 2026-10-25):** the host token is owned by `rogue`, mode 0600, in a 0700 directory (`/var/lib/rogue/`), so the agent can rewrite it on rotation. Accepted for the lab: the threat is other non-root users, and root can read anything anyway. systemd `LoadCredential=` with a root-run rotation is a later hardening option.
 - **Two languages, two artifacts:** a Go binary (cross-built for amd64/arm64 in CI) and a Python package. Build needs clang + Go in CI only; hosts need neither.
 - **Testing:**
   - The Go side is tested with fixed-struct decode tests.
-  - The C side gets a verifier load test on a lab VM only (or optionally `vimto`/virtme-ng in CI with KVM).
+  - The C side gets a verifier load test on a lab VM only (or optionally `vimto`/virtme-ng in CI with KVM). On the developer machine it runs only in the lab-host containers of `deploy/lab/`, scoped in-kernel to their cgroup (M0).
   - The Python side is fully unit-testable without root, with the same pytest as the rest of the repo.
 - **Record format:** the capture-to-agent format is internal and versioned (`capture_proto: 1`). It is not the ingest contract.
 - **Upgrades:** scrubber or session changes ship as a Python package upgrade; the privileged binary is untouched.
