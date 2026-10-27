@@ -27,6 +27,7 @@ just data-fetch <source>   # download its pinned raw files into data/raw/ (never
 just data-build <source>   # normalize, write data/processed/<source>.parquet
 just data-table            # regenerate data/SOURCES.md
 just data                  # all three, for every source
+just data-snapshot <source>  # freeze the live API a source reads into data/snapshots/<source>/, to commit and pin
 ```
 
 Sources whose license does not allow redistribution build into `data/local/` instead, which stays on your machine.

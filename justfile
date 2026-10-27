@@ -20,6 +20,10 @@ data-fetch *ids:
 data-build *ids:
     uv run python -m rogue_data build {{ids}}
 
+# Freeze the live API a source reads into data/snapshots/<id>/, to commit and pin by sha256 in its module
+data-snapshot +ids:
+    uv run python -m rogue_data snapshot {{ids}}
+
 # Regenerate data/SOURCES.md from the source modules and data/index/
 data-table:
     uv run python -m rogue_data table
