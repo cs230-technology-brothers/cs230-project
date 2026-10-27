@@ -1327,3 +1327,35 @@ code.id {
     overflow-x: visible;
   }
 }
+
+/* Hosts: cause line and per-host disclosure */
+.cause {
+  display: block;
+  max-width: 34rem;
+  white-space: normal;
+}
+table.hosts .conditions {
+  display: block;
+  margin: var(--sp-1) 0 0;
+  max-width: 34rem;
+  white-space: normal;
+}
+table.hosts .conditions li {
+  display: block;
+}
+table.hosts .conditions li + li::before {
+  content: none;
+}
+.host-details {
+  margin-top: var(--sp-1);
+  font-weight: 400;
+  font-size: var(--fs-sm);
+}
+.host-details summary {
+  cursor: pointer;
+  color: var(--text-2);
+}
+.host-details .facts {
+  margin: var(--sp-1) 0 0;
+  white-space: normal;
+}

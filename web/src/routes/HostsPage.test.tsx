@@ -54,10 +54,91 @@ describe("hosts", () => {
     const { container } = renderApp("/hosts");
     const row = (await screen.findByRole("rowheader", { name: "lab-vm-2" })).closest("tr")!;
     expect(within(row).getByText("Silent")).toBeInTheDocument();
-    expect(within(row).getByText("No contact for 2 h")).toBeInTheDocument();
-    expect(screen.getByText(/1 need attention/)).toBeInTheDocument();
+    expect(
+      within(row).getByText(/Check that the sensor is running and can reach the server/),
+    ).toBeInTheDocument();
+    expect(screen.getByText(/1 needs attention/)).toBeInTheDocument();
     expect(screen.queryByRole("button", { name: "Add host" })).not.toBeInTheDocument();
     expect(await axe(container)).toHaveNoViolations();
+  });
+
+  it("splits pending into not enrolled, token revoked and test, each with a cause line", async () => {
+    const pending = { status: "pending" as const, conditions: [] };
+    server.use(
+      ...signedIn("analyst"),
+      http.get("/api/v1/hosts", () =>
+        HttpResponse.json({
+          items: [
+            {
+              ...HOST,
+              id: "n1",
+              name: "fresh-vm",
+              health: pending,
+              last_seen_at: null,
+              n_sessions: 0,
+              host_token: { status: "none" },
+            },
+            { ...HOST, id: "n2", name: "old-vm", health: pending, host_token: { status: "none" } },
+            {
+              ...HOST,
+              id: "n3",
+              name: "replay",
+              kind: "replay" as const,
+              health: pending,
+              host_token: { status: "none" },
+            },
+          ],
+          next_cursor: null,
+        }),
+      ),
+    );
+    renderApp("/hosts");
+    const row = async (name: string) =>
+      (await screen.findByRole("rowheader", { name: new RegExp(name) })).closest("tr")!;
+    const fresh = await row("fresh-vm");
+    expect(within(fresh).getByText("Not enrolled yet")).toBeInTheDocument();
+    expect(within(fresh).getByText(/Add a token and enroll the sensor/)).toBeInTheDocument();
+    const old = await row("old-vm");
+    expect(within(old).getByText("Token revoked")).toBeInTheDocument();
+    expect(within(old).getByText(/Issue a new token to re-enroll/)).toBeInTheDocument();
+    const test = await row("replay");
+    expect(within(test).getByText("Test (replay)")).toBeInTheDocument();
+    expect(within(test).getByText("Test")).toBeInTheDocument();
+    expect(screen.queryByText("Pending")).not.toBeInTheDocument();
+  });
+
+  it("gives a cause and fix per condition, one coarse unit of time, and details on demand", async () => {
+    const recent = new Date(Date.now() - 566 * 60_000).toISOString();
+    server.use(
+      ...signedIn("analyst"),
+      http.get("/api/v1/hosts", () =>
+        HttpResponse.json({
+          items: [
+            {
+              ...SILENT,
+              last_seen_at: recent,
+              health: {
+                status: "silent" as const,
+                conditions: [{ code: "silent" as const, message: "Nothing received for 566 min" }],
+              },
+            },
+          ],
+          next_cursor: null,
+        }),
+      ),
+    );
+    renderApp("/hosts");
+    const row = (await screen.findByRole("rowheader", { name: /lab-vm-2/ })).closest("tr")!;
+    expect(
+      within(row).getByText(/No report for 9 h\. Check that the sensor is running/),
+    ).toBeInTheDocument();
+    expect(row.querySelector(".cause, .conditions")).not.toHaveTextContent("566 min");
+    expect(screen.getByText(/1 needs attention/)).toBeInTheDocument();
+    const details = row.querySelector("details.host-details")!;
+    expect(details).not.toHaveAttribute("open");
+    expect(details).toHaveTextContent("0.3.0");
+    expect(details).toHaveTextContent("scrub-3");
+    expect(details).toHaveTextContent("Nothing received for 566 min");
   });
 
   it("lets an admin add a host and shows the enrollment token once", async () => {
@@ -139,7 +220,7 @@ describe("hosts", () => {
         "sudo rogue-sensor enroll --server http://proxy:8080",
       );
       expect(steps).toHaveTextContent(SHA);
-      expect(steps).toHaveTextContent("shows as Pending until the sensor enrolls");
+      expect(steps).toHaveTextContent("shows as Not enrolled yet until the sensor enrolls");
       expect(steps).not.toHaveTextContent(SECRET);
       expect(await axe(container)).toHaveNoViolations();
 
@@ -243,7 +324,9 @@ describe("hosts", () => {
     );
     renderApp("/hosts");
     expect(
-      await screen.findByText("No hosts enrolled yet. Add one to issue its enrollment token."),
+      await screen.findByText(
+        "No hosts yet. Add your first host to start monitoring shell activity.",
+      ),
     ).toBeInTheDocument();
   });
 

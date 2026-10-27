@@ -141,8 +141,8 @@ function Steps({ server, pkg, checksums }: { server: string; pkg: Pkg; checksums
       </li>
       <li>
         <p>
-          Check the host list below. The host shows as <strong>Pending</strong> until the sensor
-          enrolls, then as <strong>Healthy</strong> once it reports in.
+          Check the host list below. The host shows as <strong>Not enrolled yet</strong> until the
+          sensor enrolls, then as <strong>Healthy</strong> once it reports in.
         </p>
       </li>
     </ol>

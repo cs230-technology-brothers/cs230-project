@@ -1,21 +1,21 @@
 import { useEffect, useRef, useState, type FormEvent, type RefObject } from "react";
 import { useCreateHost, useHosts, useIssueEnrollment, useRevokeHost, type S } from "../api/queries";
 import { useSession } from "../auth/session";
-import { ErrorNotice, describeError } from "../components/bits";
+import { ErrorNotice, Fact, Facts, RelTime, TestBadge, describeError } from "../components/bits";
 import { Icon } from "../components/Icon";
-import { age, count, duration, utc } from "../lib/format";
+import { count, duration, utc } from "../lib/format";
 import { usePageTitle } from "../lib/title";
+import {
+  STATE_CAUSE,
+  STATE_LABEL,
+  conditionCause,
+  hostState,
+  needsAttention,
+} from "./hosts/health";
 import { InstallSteps } from "./hosts/InstallSteps";
 
 type Issued = S["EnrollmentIssued"] & { name: string };
 
-const HEALTH_LABEL: Record<S["HostHealth"]["status"], string> = {
-  healthy: "Healthy",
-  warning: "Warning",
-  silent: "Silent",
-  pending: "Pending",
-  disabled: "Disabled",
-};
 const TOKEN_LABEL: Record<S["TokenStatus"]["status"], string> = {
   none: "none",
   active: "active",
@@ -260,6 +260,35 @@ function HostActions({ h, onIssued }: { h: S["Host"]; onIssued: (i: Issued) => v
   );
 }
 
+function HostDetails({ h }: { h: S["Host"] }) {
+  const stats = Object.entries(h.capture_stats);
+  return (
+    <details className="host-details">
+      <summary>
+        Technical details<span className="sr-only"> for {h.name}</span>
+      </summary>
+      <Facts>
+        <Fact k="Sensor">{h.sensor_version ?? "—"}</Fact>
+        <Fact k="Scrubber">{h.scrubber_version ?? "—"}</Fact>
+        <Fact k="Host token">{TOKEN_LABEL[h.host_token.status]}</Fact>
+        <Fact k="Enrollment token">{TOKEN_LABEL[h.enrollment_token.status]}</Fact>
+        <Fact k="Added">{utc(h.created_at)}</Fact>
+        {h.last_seen_at && <Fact k="Last report">{utc(h.last_seen_at)}</Fact>}
+        {h.health.conditions.map((c) => (
+          <Fact key={c.code} k="Server note">
+            {c.message}
+          </Fact>
+        ))}
+        {stats.length > 0 && (
+          <Fact k="Capture stats">
+            {stats.map(([k, v]) => `${k} ${JSON.stringify(v)}`).join(" · ")}
+          </Fact>
+        )}
+      </Facts>
+    </details>
+  );
+}
+
 function HostRow({
   h,
   admin,
@@ -269,35 +298,36 @@ function HostRow({
   admin: boolean;
   onIssued: (i: Issued) => void;
 }) {
+  const state = hostState(h);
+  const causes = h.health.conditions.map((c) => ({ code: c.code, text: conditionCause(c, h) }));
+  const fixed = STATE_CAUSE[state];
   return (
     <tr className={h.status === "disabled" ? "is-closed" : undefined}>
-      <th scope="row">{h.name}</th>
-      <td>{h.kind === "replay" ? "Replay" : "Sensor"}</td>
-      <td>
-        <span className={`health health--${h.health.status}`}>{HEALTH_LABEL[h.health.status]}</span>
-        {h.health.conditions.length > 0 && (
+      <th scope="row">
+        {h.name}
+        {h.kind === "replay" && <TestBadge />}
+      </th>
+      <td data-label="Health">
+        <span className={`health health--${h.health.status}`}>{STATE_LABEL[state]}</span>
+        {fixed && <span className="cell-sub cause">{fixed}</span>}
+        {causes.length > 0 && (
           <ul className="conditions">
-            {h.health.conditions.map((c) => (
-              <li key={c.code}>{c.message}</li>
+            {causes.map((c) => (
+              <li key={c.code}>{c.text}</li>
             ))}
           </ul>
         )}
+        <HostDetails h={h} />
       </td>
-      <td title={utc(h.last_seen_at)}>{age(h.last_seen_at)}</td>
-      <td className="num">{h.n_sessions.toLocaleString("en-US")}</td>
-      <td className="num">{h.open_alerts.toLocaleString("en-US")}</td>
-      <td>
-        {h.sensor_version ?? "—"}
-        <span className="cell-sub"> · scrubber {h.scrubber_version ?? "—"}</span>
+      <td data-label="Last seen">{h.last_seen_at ? <RelTime iso={h.last_seen_at} /> : "never"}</td>
+      <td className="num" data-label="Sessions">
+        {h.n_sessions.toLocaleString("en-US")}
       </td>
-      <td>
-        {TOKEN_LABEL[h.host_token.status]}
-        {h.enrollment_token.status !== "none" && (
-          <span className="cell-sub"> · enrollment {TOKEN_LABEL[h.enrollment_token.status]}</span>
-        )}
+      <td className="num" data-label="Open alerts">
+        {h.open_alerts.toLocaleString("en-US")}
       </td>
       {admin && (
-        <td>
+        <td data-label="Actions">
           <HostActions h={h} onIssued={onIssued} />
         </td>
       )}
@@ -313,8 +343,8 @@ export function HostsPage() {
   const [issued, setIssued] = useState<Issued | null>(null);
   const opener = useRef<HTMLButtonElement>(null);
   const items = q.data?.items ?? [];
-  const cols = admin ? 9 : 8;
-  const warn = items.filter((h) => h.health.status === "warning" || h.health.status === "silent");
+  const cols = admin ? 6 : 5;
+  const warn = items.filter(needsAttention);
 
   return (
     <section aria-labelledby="page-h">
@@ -323,7 +353,7 @@ export function HostsPage() {
         <p className="meta">
           {q.isPending
             ? "Loading…"
-            : `${count(items.length, "host")}${warn.length ? ` · ${warn.length} need attention` : ""} · health warnings are not alerts`}
+            : `${count(items.length, "host")}${warn.length ? ` · ${warn.length} ${warn.length === 1 ? "needs" : "need"} attention` : ""}`}
         </p>
         {admin && <AddHost onIssued={setIssued} opener={opener} />}
       </div>
@@ -340,11 +370,12 @@ export function HostsPage() {
       {q.isError && <ErrorNotice what="hosts" error={q.error} retry={() => void q.refetch()} />}
       <div className="table-scroll panel" role="region" aria-label="Host list" tabIndex={0}>
         <table className="alerts hosts">
-          <caption className="sr-only">Hosts with their capture health and tokens.</caption>
+          <caption className="sr-only">
+            Hosts with their health, last report and open alerts.
+          </caption>
           <thead>
             <tr>
               <th scope="col">Host</th>
-              <th scope="col">Kind</th>
               <th scope="col">Health</th>
               <th scope="col">Last seen</th>
               <th scope="col" className="num">
@@ -353,8 +384,6 @@ export function HostsPage() {
               <th scope="col" className="num">
                 Open alerts
               </th>
-              <th scope="col">Sensor</th>
-              <th scope="col">Host token</th>
               {admin && <th scope="col">Actions</th>}
             </tr>
           </thead>
@@ -371,7 +400,10 @@ export function HostsPage() {
             {q.data && items.length === 0 && (
               <tr>
                 <td colSpan={cols} className="empty-row">
-                  No hosts enrolled yet.{admin ? " Add one to issue its enrollment token." : ""}
+                  No hosts yet.{" "}
+                  {admin
+                    ? "Add your first host to start monitoring shell activity."
+                    : "An admin can add the first host."}
                 </td>
               </tr>
             )}
