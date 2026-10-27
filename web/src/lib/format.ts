@@ -68,6 +68,15 @@ export function count(n: number, one: string, many = `${one}s`): string {
   return `${n.toLocaleString("en-US")} ${n === 1 ? one : many}`;
 }
 
+/** Analyst-facing severity names; the API's `info` reads as "Watch". */
+export const SEV_LABEL = { info: "Watch", low: "Low", medium: "Medium", high: "High" } as const;
+
 export function shortId(id: string): string {
   return id.slice(0, 8);
+}
+
+/** Plain version for a release tag (`authorship-20261024-131347` → `v2026-10-24`); other tags pass through. */
+export function modelVersion(tag: string): string {
+  const m = /-(\d{4})(\d{2})(\d{2})-\d{6}$/.exec(tag);
+  return m ? `v${m[1]}-${m[2]}-${m[3]}` : tag;
 }

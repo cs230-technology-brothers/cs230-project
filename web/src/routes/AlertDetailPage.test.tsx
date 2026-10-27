@@ -116,7 +116,7 @@ describe("alert detail", () => {
       }),
     );
     renderApp(PATH);
-    await userEvent.click(await screen.findByRole("button", { name: "Mark triaged" }));
+    await userEvent.click(await screen.findByRole("button", { name: "Mark in review" }));
     expect(await screen.findByText("Alert marked triaged.")).toBeInTheDocument();
 
     await userEvent.click(screen.getByRole("button", { name: "Mark agent" }));

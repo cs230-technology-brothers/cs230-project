@@ -1,12 +1,13 @@
 import type { ReactNode } from "react";
 import { Link, NavLink, Outlet } from "react-router";
 import { useSession } from "../auth/session";
-import { ThemeSwitch } from "../theme/ThemeSwitch";
-import { ModelChip } from "./ModelChip";
+import { ThemeToggle } from "../theme/ThemeToggle";
 import { UserMenu } from "./UserMenu";
 import { Wordmark } from "./Wordmark";
 
-const NAV = [
+// Primary nav. Planned order: Overview · Alerts · Activity · Hosts · Settings; add an entry when its
+// route exists. The header grid and the narrow-screen scroller take any number of entries.
+const NAV: { to: string; label: string }[] = [
   { to: "/alerts", label: "Alerts" },
   { to: "/sessions", label: "Sessions" },
   { to: "/hosts", label: "Hosts" },
@@ -45,8 +46,7 @@ export function Shell({
           </nav>
         )}
         <div className="header-end">
-          {nav && <ModelChip />}
-          <ThemeSwitch />
+          <ThemeToggle />
           {signedIn && session && <UserMenu session={session} />}
         </div>
       </header>

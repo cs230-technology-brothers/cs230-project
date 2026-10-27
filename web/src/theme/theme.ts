@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from "react";
+import { useSyncExternalStore } from "react";
 
 export type ThemePref = "system" | "light" | "dark";
 export const THEME_KEY = "rogue-theme";
@@ -25,31 +25,34 @@ function apply(pref: ThemePref): void {
   root.setAttribute("data-theme-pref", pref);
 }
 
+// One store for every control (header toggle, user-menu radios), so they never disagree either.
+// Storage is the source of truth; snapshots are primitives, so reading them each render is stable.
+const listeners = new Set<() => void>();
+
+function subscribe(listener: () => void): () => void {
+  listeners.add(listener);
+  const query = window.matchMedia(LIGHT_QUERY);
+  query.addEventListener("change", listener);
+  return () => {
+    listeners.delete(listener);
+    query.removeEventListener("change", listener);
+  };
+}
+
+export function setThemePref(next: ThemePref): void {
+  try {
+    if (next === "system") localStorage.removeItem(THEME_KEY);
+    else localStorage.setItem(THEME_KEY, next);
+  } catch {
+    // Storage may be blocked; the choice then lasts until reload.
+  }
+  apply(next);
+  for (const listener of listeners) listener();
+}
+
 export function useTheme() {
-  const [pref, setPrefState] = useState<ThemePref>(readPref);
-  const [system, setSystem] = useState(systemTheme);
-
-  useEffect(() => {
-    const query = window.matchMedia(LIGHT_QUERY);
-    const onChange = () => {
-      setSystem(systemTheme());
-    };
-    query.addEventListener("change", onChange);
-    return () => {
-      query.removeEventListener("change", onChange);
-    };
-  }, []);
-
-  const setPref = useCallback((next: ThemePref) => {
-    try {
-      if (next === "system") localStorage.removeItem(THEME_KEY);
-      else localStorage.setItem(THEME_KEY, next);
-    } catch {
-      // Storage may be blocked; the choice then lasts until reload.
-    }
-    apply(next);
-    setPrefState(next);
-  }, []);
-
-  return { pref, system, setPref };
+  const pref = useSyncExternalStore(subscribe, readPref);
+  const system = useSyncExternalStore(subscribe, systemTheme);
+  const resolved: "light" | "dark" = pref === "system" ? system : pref;
+  return { pref, system, resolved, setPref: setThemePref };
 }

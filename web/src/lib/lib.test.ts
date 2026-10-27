@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { crossings, cusumX, rollingX, RULE, traceScale } from "../components/Trace";
 import { CALIBRATION } from "../test/fixtures";
-import { prob } from "./format";
+import { modelVersion, prob } from "./format";
 import { splitRedactions } from "./redact";
 
 describe("splitRedactions", () => {
@@ -21,6 +21,13 @@ describe("prob", () => {
     expect(prob(0.99999)).toBe("> 0.9999");
     expect(prob(0.42)).toBe("0.42");
     expect(prob(0.00001)).toBe("< 0.0001");
+  });
+});
+
+describe("modelVersion", () => {
+  it("turns a timestamped release tag into a dated version and leaves other tags alone", () => {
+    expect(modelVersion("authorship-20261024-131347")).toBe("v2026-10-24");
+    expect(modelVersion("custom-tag")).toBe("custom-tag");
   });
 });
 

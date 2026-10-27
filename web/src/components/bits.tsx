@@ -1,11 +1,11 @@
 import { Fragment, type ReactNode } from "react";
 import { ApiError } from "../api/client";
 import type { S, Severity as Sev } from "../api/queries";
-import { prob } from "../lib/format";
+import { prob, SEV_LABEL } from "../lib/format";
 import { splitRedactions } from "../lib/redact";
+import { Icon, type IconName } from "./Icon";
 
 const SEV_LEVEL: Record<Sev, number> = { info: 1, low: 2, medium: 3, high: 4 };
-const SEV_LABEL: Record<Sev, string> = { info: "Info", low: "Low", medium: "Medium", high: "High" };
 
 /** Four pips plus the label; the label is the accessible value. */
 export function Severity({ value }: { value: Sev }) {
@@ -22,10 +22,20 @@ export function Severity({ value }: { value: Sev }) {
   );
 }
 
-const STATUS_LABEL = { new: "New", triaged: "Triaged", closed: "Closed" } as const;
+// "triaged" stays the API value; analysts see "In review".
+const STATUS: Record<"new" | "triaged" | "closed", { label: string; icon: IconName }> = {
+  new: { label: "New", icon: "dot-filled" },
+  triaged: { label: "In review", icon: "half-circle" },
+  closed: { label: "Closed", icon: "check" },
+};
 
-export function Status({ value }: { value: keyof typeof STATUS_LABEL }) {
-  return <span className={`status status--${value}`}>{STATUS_LABEL[value]}</span>;
+export function Status({ value }: { value: keyof typeof STATUS }) {
+  return (
+    <span className={`status status--${value}`}>
+      <Icon name={STATUS[value].icon} />
+      {STATUS[value].label}
+    </span>
+  );
 }
 
 export type Cls = "ai" | "unc" | "human";

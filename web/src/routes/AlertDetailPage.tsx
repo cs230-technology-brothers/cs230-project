@@ -62,7 +62,7 @@ function Triage({ a }: { a: S["AlertDetail"] }) {
               setStatus("triaged");
             }}
           >
-            Mark triaged
+            Mark in review
           </button>
         )}
         {a.status !== "closed" && (

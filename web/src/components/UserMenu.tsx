@@ -1,30 +1,71 @@
+import { useState } from "react";
 import { Link } from "react-router";
+import { useModel } from "../api/queries";
 import { useLogout, type Session } from "../auth/session";
+import { modelVersion } from "../lib/format";
+import { ThemeChoice } from "../theme/ThemeToggle";
+import { Icon } from "./Icon";
+
+/** One quiet line naming the detection model; details live on the Model page. Fetched only while open. */
+function MenuModel() {
+  const { data } = useModel();
+  if (!data) return null;
+  const release = data.release;
+  return (
+    <div className="menu-section">
+      <Link className="menu-model" to="/model">
+        <span className="menu-model__name">
+          Detection model {release ? modelVersion(release.tag) : "not active"}
+        </span>
+        {release?.calibration?.provisional && <span>Preliminary tuning</span>}
+        {data.worker.status === "none" && (
+          <span className="menu-model__warn">Not scoring right now</span>
+        )}
+      </Link>
+    </div>
+  );
+}
 
 // Email and role are server text: rendered as text nodes only.
 export function UserMenu({ session }: { session: Session }) {
   const logout = useLogout();
+  const [open, setOpen] = useState(false);
   return (
-    <details className="user-menu">
-      <summary aria-label={`Account menu, ${session.user.email}`}>{session.user.email}</summary>
+    <details
+      className="user-menu"
+      onToggle={(e) => {
+        setOpen(e.currentTarget.open);
+      }}
+    >
+      <summary aria-label={`Account menu, ${session.user.email}`}>
+        <Icon name="user" />
+        <span className="user-menu__email">{session.user.email}</span>
+        <Icon name="chevron-down" className="user-menu__chev" />
+      </summary>
       <div className="user-menu__panel">
-        <p className="user-menu__who">
+        <p className="menu-section user-menu__who">
           <span>{session.user.email}</span>
           <span className="user-menu__role">{session.user.role}</span>
         </p>
-        <Link className="btn" to="/password">
-          Change password
-        </Link>
-        <button
-          type="button"
-          className="btn"
-          disabled={logout.isPending}
-          onClick={() => {
-            logout.mutate();
-          }}
-        >
-          Sign out
-        </button>
+        <ThemeChoice />
+        {open && <MenuModel />}
+        <div className="menu-section">
+          <Link className="menu-item" to="/password">
+            <Icon name="key" />
+            Change password
+          </Link>
+          <button
+            type="button"
+            className="menu-item"
+            disabled={logout.isPending}
+            onClick={() => {
+              logout.mutate();
+            }}
+          >
+            <Icon name="log-out" />
+            Sign out
+          </button>
+        </div>
       </div>
     </details>
   );

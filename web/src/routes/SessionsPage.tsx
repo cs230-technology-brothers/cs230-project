@@ -8,7 +8,7 @@ import {
 } from "../api/queries";
 import { ErrorNotice, HeuristicChip, Severity, Status } from "../components/bits";
 import { SessionEvidence } from "../components/Evidence";
-import { count, utc } from "../lib/format";
+import { count, SEV_LABEL, utc } from "../lib/format";
 import { usePageTitle } from "../lib/title";
 import { verdictLabel } from "./session/panels";
 
@@ -169,10 +169,7 @@ export function SessionsPage() {
           id="f-sev"
           label="Severity at least"
           value={filters.min_severity ?? ""}
-          options={[
-            ["", "Any"],
-            ...SEVERITIES.map((s): [string, string] => [s, s[0]!.toUpperCase() + s.slice(1)]),
-          ]}
+          options={[["", "Any"], ...SEVERITIES.map((s): [string, string] => [s, SEV_LABEL[s]])]}
           onChange={(v) => {
             set("severity", v);
           }}

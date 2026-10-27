@@ -114,7 +114,7 @@ describe("route guard", () => {
       ...shell,
     );
     renderApp("/alerts");
-    await userEvent.click(await screen.findByText(SESSION.user.email, { selector: "summary" }));
+    await userEvent.click(await screen.findByLabelText(`Account menu, ${SESSION.user.email}`));
     await userEvent.click(screen.getByRole("button", { name: "Sign out" }));
     await waitFor(() => {
       expect(screen.getByRole("heading", { name: "Sign in" })).toBeInTheDocument();

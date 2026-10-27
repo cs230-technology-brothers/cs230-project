@@ -103,7 +103,7 @@ export function ChangePasswordPage() {
             Password changed.
           </p>
         )}
-        <button className="btn" type="submit" disabled={change.isPending}>
+        <button className="btn btn--primary" type="submit" disabled={change.isPending}>
           {change.isPending ? "Saving…" : "Change password"}
         </button>
       </form>

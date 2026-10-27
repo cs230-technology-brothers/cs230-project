@@ -52,7 +52,7 @@ export function LoginPage() {
             {loginMessage(login.error)}
           </p>
         )}
-        <button className="btn" type="submit" disabled={login.isPending}>
+        <button className="btn btn--primary" type="submit" disabled={login.isPending}>
           {login.isPending ? "Signing in…" : "Sign in"}
         </button>
       </form>

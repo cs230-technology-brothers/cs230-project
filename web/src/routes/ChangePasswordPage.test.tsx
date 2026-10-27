@@ -80,7 +80,7 @@ describe("password change page", () => {
     expect(token).toBe("csrf-1");
     expect(await screen.findByRole("heading", { name: "Alerts" })).toBeInTheDocument();
 
-    await userEvent.click(screen.getByText(SESSION.user.email, { selector: "summary" }));
+    await userEvent.click(screen.getByLabelText(`Account menu, ${SESSION.user.email}`));
     await userEvent.click(screen.getByRole("button", { name: "Sign out" }));
     await screen.findByRole("heading", { name: "Sign in" });
     expect(token).toBe("csrf-2");

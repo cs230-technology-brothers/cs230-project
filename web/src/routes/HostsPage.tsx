@@ -2,6 +2,7 @@ import { useEffect, useRef, useState, type FormEvent, type RefObject } from "rea
 import { useCreateHost, useHosts, useIssueEnrollment, useRevokeHost, type S } from "../api/queries";
 import { useSession } from "../auth/session";
 import { ErrorNotice, describeError } from "../components/bits";
+import { Icon } from "../components/Icon";
 import { age, count, duration, utc } from "../lib/format";
 import { usePageTitle } from "../lib/title";
 import { InstallSteps } from "./hosts/InstallSteps";
@@ -118,12 +119,13 @@ function AddHost({
     return (
       <button
         type="button"
-        className="btn head-action"
+        className="btn btn--primary head-action"
         ref={opener}
         onClick={() => {
           setOpen(true);
         }}
       >
+        <Icon name="plus" />
         Add host
       </button>
     );
@@ -162,12 +164,12 @@ function AddHost({
         </p>
       )}
       <div className="form-actions">
-        <button type="submit" className="btn" disabled={create.isPending}>
+        <button type="submit" className="btn btn--primary" disabled={create.isPending}>
           Add host and issue token
         </button>
         <button
           type="button"
-          className="btn"
+          className="btn btn--ghost"
           onClick={() => {
             cancelled.current = true;
             setOpen(false);
@@ -210,7 +212,7 @@ function HostActions({ h, onIssued }: { h: S["Host"]; onIssued: (i: Issued) => v
         <>
           <button
             type="button"
-            className="btn btn--sm"
+            className="btn btn--sm btn--danger"
             disabled={revoke.isPending}
             onClick={() => {
               revoke.mutate(h.id, {
@@ -226,11 +228,12 @@ function HostActions({ h, onIssued }: { h: S["Host"]; onIssued: (i: Issued) => v
               });
             }}
           >
+            <Icon name="unplug" />
             Confirm revoke<span className="sr-only"> of {h.name}</span>
           </button>
           <button
             type="button"
-            className="btn btn--sm"
+            className="btn btn--sm btn--ghost"
             onClick={() => {
               setConfirm(false);
             }}
@@ -241,11 +244,12 @@ function HostActions({ h, onIssued }: { h: S["Host"]; onIssued: (i: Issued) => v
       ) : (
         <button
           type="button"
-          className="btn btn--sm"
+          className="btn btn--sm btn--danger"
           onClick={() => {
             setConfirm(true);
           }}
         >
+          <Icon name="unplug" />
           Revoke<span className="sr-only"> {h.name}</span>
         </button>
       )}
