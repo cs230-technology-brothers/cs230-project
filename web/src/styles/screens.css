@@ -9,7 +9,7 @@ textarea {
   color: inherit;
 }
 sub {
-  font-size: 0.7em;
+  font-size: max(var(--fs-sm), 0.75em);
   line-height: 0;
 }
 

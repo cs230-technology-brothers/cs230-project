@@ -196,7 +196,7 @@ export function Timeline({
                 #
               </th>
               <th scope="col" className="col-time">
-                Time
+                Time (UTC)
               </th>
               <th
                 scope="col"
