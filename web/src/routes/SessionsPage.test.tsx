@@ -67,6 +67,26 @@ describe("sessions list", () => {
     expect(within(row).queryByText("Context signal")).toBeNull();
   });
 
+  it("leaves out the Alert and Review columns while nobody has data in them", async () => {
+    const plain: typeof SUMMARY = { ...SUMMARY, alert: null, verdict: null };
+    let rows: (typeof SUMMARY)[] = [plain];
+    server.use(
+      ...signedIn(),
+      http.get("/api/v1/sessions", () => HttpResponse.json(sessionPage(rows))),
+    );
+    const first = renderApp("/sessions");
+    await screen.findByRole("link", { name: "lab-vm-1" });
+    expect(screen.queryByRole("columnheader", { name: "Alert" })).toBeNull();
+    expect(screen.queryByRole("columnheader", { name: "Review" })).toBeNull();
+    first.unmount();
+
+    rows = [plain, { ...SUMMARY, id: 43, verdict: "agent" as const }];
+    renderApp("/sessions");
+    expect(await screen.findByRole("columnheader", { name: "Review" })).toBeInTheDocument();
+    expect(screen.getByRole("columnheader", { name: "Alert" })).toBeInTheDocument();
+    expect(screen.getByText("Not reviewed", { selector: "td" })).toBeInTheDocument();
+  });
+
   it("shows the error with a retry", async () => {
     server.use(
       ...signedIn(),

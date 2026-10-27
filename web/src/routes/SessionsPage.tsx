@@ -11,7 +11,6 @@ import { ContextBadge, LikelihoodCell } from "../components/Evidence";
 import { count, SEV_LABEL } from "../lib/format";
 import { usePageTitle } from "../lib/title";
 
-const COLS = 7;
 const VERDICTS = ["agent", "human", "mixed", "none"] as const;
 const SEVERITIES: Sev[] = ["info", "low", "medium", "high"];
 const REVIEW_LABEL = { agent: "AI agent", human: "Human (false alarm)", mixed: "Both" } as const;
@@ -30,7 +29,18 @@ function filtersFrom(p: URLSearchParams): SessionFilters {
   return f;
 }
 
-function SessionRow({ s, aRef }: { s: S["SessionSummary"]; aRef: number | null | undefined }) {
+/** A column nobody has data in is left out rather than filled with dashes. */
+type Cols = { alert: boolean; review: boolean };
+
+function SessionRow({
+  s,
+  aRef,
+  cols,
+}: {
+  s: S["SessionSummary"];
+  aRef: number | null | undefined;
+  cols: Cols;
+}) {
   const navigate = useNavigate();
   const to = `/sessions/${s.id}`;
   return (
@@ -67,18 +77,22 @@ function SessionRow({ s, aRef }: { s: S["SessionSummary"]; aRef: number | null |
           </span>
         )}
       </td>
-      <td data-label="Alert">
-        {s.alert ? (
-          <span className="cell-pair">
-            <Severity value={s.alert.severity} /> <Status value={s.alert.status} />
-          </span>
-        ) : (
-          <span className="none">—</span>
-        )}
-      </td>
-      <td data-label="Review" className={s.verdict ? undefined : "none"}>
-        {s.verdict ? REVIEW_LABEL[s.verdict] : "—"}
-      </td>
+      {cols.alert && (
+        <td data-label="Alert">
+          {s.alert ? (
+            <span className="cell-pair">
+              <Severity value={s.alert.severity} /> <Status value={s.alert.status} />
+            </span>
+          ) : (
+            <span className="none">—</span>
+          )}
+        </td>
+      )}
+      {cols.review && (
+        <td data-label="Review" className={s.verdict ? undefined : "none"}>
+          {s.verdict ? REVIEW_LABEL[s.verdict] : "Not reviewed"}
+        </td>
+      )}
       <td data-label="Started" className="col-started">
         <RelTime iso={s.started_at} />
       </td>
@@ -134,6 +148,11 @@ export function SessionsPage() {
     setParams(next, { replace: true });
   };
   const filtered = Object.keys(filters).length > 0;
+  const cols: Cols = {
+    alert: items.some((x) => x.alert !== null),
+    review: items.some((x) => x.verdict !== null),
+  };
+  const nCols = 5 + Number(cols.alert) + Number(cols.review);
 
   return (
     <section aria-labelledby="page-h">
@@ -229,8 +248,8 @@ export function SessionsPage() {
                 Commands
               </th>
               <th scope="col">AI likelihood</th>
-              <th scope="col">Alert</th>
-              <th scope="col">Review</th>
+              {cols.alert && <th scope="col">Alert</th>}
+              {cols.review && <th scope="col">Review</th>}
               <th scope="col" className="col-started">
                 Started
               </th>
@@ -240,15 +259,15 @@ export function SessionsPage() {
             {q.isPending &&
               [0, 1, 2].map((i) => (
                 <tr key={i} className="is-loading" aria-hidden="true">
-                  <td colSpan={COLS} />
+                  <td colSpan={nCols} />
                 </tr>
               ))}
             {items.map((s) => (
-              <SessionRow key={s.id} s={s} aRef={aRef} />
+              <SessionRow key={s.id} s={s} aRef={aRef} cols={cols} />
             ))}
             {q.data && items.length === 0 && (
               <tr>
-                <td colSpan={COLS} className="empty-row">
+                <td colSpan={nCols} className="empty-row">
                   {filtered ? (
                     "No sessions match these filters."
                   ) : (
