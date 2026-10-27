@@ -23,21 +23,24 @@ const RELEASES = {
 };
 
 describe("model page", () => {
-  it("shows release, thresholds, provisional calibration with its bound, and the queue", async () => {
+  it("shows the model in plain words with raw values under Technical details", async () => {
     server.use(
       ...signedIn(),
       http.get("/api/v1/model/releases", () => HttpResponse.json(RELEASES)),
     );
     const { container } = renderApp("/model");
-    const block = (await screen.findByRole("heading", { name: "Active release" })).parentElement!;
-    expect(block).toHaveTextContent(RELEASE.tag);
+    const block = (await screen.findByRole("heading", { name: "Active model" })).parentElement!;
+    expect(block).toHaveTextContent("v2026-10-24");
+    expect(block).toHaveTextContent("Preliminary tuning");
+    expect(block).toHaveTextContent("Sustained AI-like commands, or AI-like activity building up");
     expect(block).toHaveTextContent("alert ≥ 0.9964 · balanced ≥ 0.50");
     expect(block).toHaveTextContent("unwrap-2");
-    expect(block).toHaveTextContent("Provisional");
     expect(block).toHaveTextContent("0 of 120 human sessions · 95% upper bound 2.5%");
-    expect(screen.getByText("Running")).toBeInTheDocument();
+    expect(block.querySelector("details")).not.toHaveAttribute("open");
+    expect(screen.getByText("Detection running")).toBeInTheDocument();
+    expect(screen.getByText(/Last check 2 s ago · 3 commands waiting/)).toBeInTheDocument();
     expect(screen.getByText(/3 jobs queued · 1 running · 0 failed/)).toBeInTheDocument();
-    expect(await screen.findByRole("rowheader", { name: RELEASE.tag })).toBeInTheDocument();
+    expect(await screen.findByRole("rowheader", { name: "v2026-10-24" })).toBeInTheDocument();
     expect(await axe(container)).toHaveNoViolations();
   });
 
@@ -59,9 +62,9 @@ describe("model page", () => {
       http.get("/api/v1/model/releases", () => HttpResponse.json({ items: [] })),
     );
     renderApp("/model");
-    expect(await screen.findAllByText("No scoring worker")).not.toHaveLength(0);
+    expect(await screen.findByText("Detection stopped")).toBeInTheDocument();
     expect(screen.getByText(/Nothing is scoring/)).toBeInTheDocument();
-    expect(screen.getByText("No releases registered.")).toBeInTheDocument();
+    expect(screen.getByText(/No models registered yet/)).toBeInTheDocument();
   });
 
   it("shows the cause and a retry when the status call fails", async () => {
