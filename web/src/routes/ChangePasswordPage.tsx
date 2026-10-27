@@ -47,7 +47,7 @@ export function ChangePasswordPage() {
         {forced
           ? "This account was created with a temporary password. Set your own to continue."
           : "Other sessions of this account end when the password changes."}{" "}
-        Use at least {MIN_LENGTH} characters; there are no composition rules.
+        At least {MIN_LENGTH} characters. A long phrase works well.
       </p>
       <form className="form" onSubmit={submit}>
         <div className="field">

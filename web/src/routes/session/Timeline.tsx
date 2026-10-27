@@ -247,7 +247,8 @@ export function Timeline({
               <tr>
                 <td className="trace" />
                 <td colSpan={5} className="empty-row">
-                  No commands in this session{withExec ? "" : " (typed or sh -c)"}.
+                  No commands recorded in this session yet. Typed lines and sh -c commands appear
+                  here as they run.
                 </td>
               </tr>
             )}

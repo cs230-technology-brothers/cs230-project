@@ -138,9 +138,7 @@ describe("session detail", () => {
       ),
     );
     renderApp("/sessions/42");
-    expect(
-      await screen.findByText("No commands in this session (typed or sh -c)."),
-    ).toBeInTheDocument();
+    expect(await screen.findByText(/No commands recorded in this session yet/)).toBeInTheDocument();
   });
 
   it("rejects an address that is not a session id", async () => {

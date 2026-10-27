@@ -15,7 +15,7 @@ export function LoginPage() {
   return (
     <section className="auth panel" aria-labelledby="login-h">
       <h1 id="login-h">Sign in</h1>
-      <p>Analyst accounts are local to this deployment.</p>
+      <p>Use the account your administrator created for you.</p>
       <form className="form" onSubmit={submit}>
         <div className="field">
           <label htmlFor="email">Email</label>
