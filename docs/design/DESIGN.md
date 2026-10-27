@@ -4,47 +4,56 @@ description: Recognizing Operators vs. Generative agents on Unix Endpoints. Anal
 colors:
   bg-dark: "#1D1C19"
   surface-dark: "#242320"
-  elevated-dark: "#2E2D29"
-  hover-bg-dark: "#2E2D29"
+  hover-bg-dark: "#2A2925"
+  elevated-dark: "#302F2B"
   sel-bg-dark: "#373632"
-  text-dark: "#DAD7CB"
-  text-2-dark: "#B6B1A9"
+  text-dark: "#E3E0D5"
+  text-2-dark: "#B9B4AB"
   divider-dark: "#43423E"
-  control-dark: "#979694"
-  brand-dark: "#E78D98"
+  control-dark: "#9A9893"
+  brand-dark: "#F7A3A5"
+  primary-bg-dark: "#B9292A"
+  primary-hover-dark: "#A21F20"
+  danger-dark: "#FF8A7A"
+  ok-dark: "#5FC49A"
   ai-dark: "#F9A44A"
   human-dark: "#67AFD2"
   unc-dark: "#ABABA9"
-  sev-info-dark: "#B6B1A9"
+  sev-watch-dark: "#B9B4AB"
   sev-low-dark: "#A6B168"
   sev-medium-dark: "#FEC51D"
-  sev-high-dark: "#F48D2F"
+  sev-high-dark: "#FF8540"
   redact-bg-dark: "#43423E"
   redact-hatch-dark: "#4D4C48"
-  redact-border-dark: "#979694"
+  redact-border-dark: "#9A9893"
   track-dark: "#43423E"
   bg-light: "#F6F5F2"
   surface-light: "#FFFFFF"
+  hover-bg-light: "#F2F1EC"
   elevated-light: "#FFFFFF"
-  hover-bg-light: "#F4F4F4"
-  sel-bg-light: "#EEEDE8"
+  sel-bg-light: "#EAE8E1"
   text-light: "#2E2D29"
-  text-2-light: "#53565A"
+  text-2-light: "#55524C"
   divider-light: "#DAD7CB"
-  control-light: "#767674"
+  control-light: "#767470"
   brand-light: "#8C1515"
+  primary-bg-light: "#8C1515"
+  primary-hover-light: "#6C1010"
+  danger-light: "#B3261E"
+  ok-light: "#1B6B4A"
   ai-light: "#964D09"
   human-light: "#016895"
   unc-light: "#544948"
-  sev-info-light: "#53565A"
-  sev-low-light: "#666F36"
-  sev-medium-light: "#7D6724"
-  sev-high-light: "#8F4300"
+  sev-watch-light: "#5A5751"
+  sev-low-light: "#4B6A1C"
+  sev-medium-light: "#7A5A00"
+  sev-high-light: "#B33F00"
   redact-bg-light: "#EAEAEA"
   redact-hatch-light: "#D5D5D4"
   redact-border-light: "#6D6C69"
   track-light: "#D5D5D4"
   cardinal: "#8C1515"
+  on-primary: "#FFFFFF"
 typography:
   wordmark:
     fontFamily: "Source Serif 4 Wordmark, Source Serif 4, Georgia, serif"
@@ -75,7 +84,7 @@ typography:
     lineHeight: 1.5
   label:
     fontFamily: "Rogue Sans UI, Source Sans 3, system-ui, sans-serif"
-    fontSize: "0.75rem"
+    fontSize: "0.8125rem"
     fontWeight: 600
     lineHeight: 1.35
   mono:
@@ -113,17 +122,25 @@ components:
     backgroundColor: "{colors.hover-bg-dark}"
   button-active:
     backgroundColor: "{colors.sel-bg-dark}"
-  model-chip:
-    typography: "{typography.label}"
+  button-primary:
+    backgroundColor: "{colors.primary-bg-dark}"
+    textColor: "{colors.on-primary}"
     rounded: "{rounded.control}"
-    padding: "0.25rem 0.5rem"
+    height: "2rem"
+  button-danger:
+    textColor: "{colors.danger-dark}"
+    rounded: "{rounded.control}"
+    height: "2rem"
+  icon-button:
+    rounded: "{rounded.control}"
+    width: "2rem"
+    height: "2rem"
   chip-heuristic:
     textColor: "{colors.text-dark}"
     rounded: "{rounded.control}"
     padding: "0.25rem 0.5rem"
   status:
-    rounded: "{rounded.control}"
-    padding: "0.0625rem 0.375rem"
+    typography: "{typography.body-sm}"
   redaction-token:
     backgroundColor: "{colors.redact-bg-dark}"
     textColor: "{colors.text-dark}"
@@ -154,64 +171,125 @@ The analyst runs an interrogation and every session is a chart. The Polygraph wo
 
 **Trademark guardrails.** The palette and typefaces follow Stanford's public identity guide, but the product never shows the Stanford name, logo, seal, tree or Block S, and nothing may imply Stanford endorsement. Course attribution ("CS230 project") belongs in docs and the poster, not in the app chrome.
 
+**Audience (2026-10-27 redesign).** The UI now speaks to a commercial security admin, not to the model's authors. It reads like a security product: plain-language bands and reasons up front, raw statistics one click away in **Technical details**. The visual base stays Stanford-derived but is tuned for UI: a Cardinal ramp with a filled-Cardinal primary action, and neutrals stepped for surfaces, hover and selection.
+
 **Key Characteristics:**
-- Operate mode: scanability and convention first; brand lives in the wordmark, the Cardinal bar and the trace.
-- Dense: ≈28px alert rows, 13px mono commands, tabular figures everywhere.
-- Flat: borders and surface steps, no shadows.
-- Every score is shape + label + number + color, with its threshold and model release in reach.
+- Operate mode: scanability and convention first; brand lives in the wordmark, the Cardinal bar, the trace and the one primary action per view.
+- Dense but readable: rows ≥ 32px, 13px floor for any secondary text, 13px mono commands, tabular figures everywhere.
+- Flat surfaces; one shadow token, only for floating layers (menus, tooltips, drawers).
+- Every alert names the model and detection policy it fired under, in one line; every likelihood is shape + label + color; raw numbers live in Technical details.
+
+## Vocabulary
+
+Analyst-facing words. API field names and stored values do not change; only the UI label does. Use these everywhere (tables, filters, tooltips, docs shown in the app).
+
+| Today (API / old UI) | UI label |
+|---|---|
+| P(AI) | **AI likelihood**: Very likely / Likely / Unclear / Unlikely (bands below) |
+| Rolling mean (R) | "Sustained AI-like commands" |
+| CUSUM (S) | "AI-like activity building up" |
+| Scrub evasion | "Redaction blocked commands" |
+| Capture heuristic | "Context signals (not part of the AI score)" |
+| Provisional calibration | "Preliminary tuning ⓘ" (the ⓘ explains: thresholds set from few held-out sessions) |
+| Triaged (status) | "In review" (`triaged` stays the API value) |
+| Info (severity) | "Watch" (`info` stays the API value) |
+| Host kind `replay` | `Test` badge |
+| Release tag `authorship-20261024-131347` | "Detection model v2026-10-24" (`modelVersion()`); the full tag in Technical details |
+
+Raw R, S, `T_R`, h, margin, P(AI) and thresholds stay available under a **Technical details** disclosure on detail screens and on the Model page; they never lead a list row.
+
+### AI likelihood bands
+
+**Session / alert** (one band per session): from the severity margin the server already computes, `margin = (R_max − T_R) / (A_ref − T_R)` (`rogue_server.aggregate`), so a band and a severity never disagree.
+
+| Band | Margin | Server severity it lines up with |
+|---|---|---|
+| ▲ Very likely | ≥ 0.5 | Medium (< 1), High (≥ 1) |
+| ▲ Likely | 0.25 – < 0.5 | Low |
+| ◆ Unclear | 0 – < 0.25, or a CUSUM-only alert | Watch |
+| ● Unlikely | < 0 (never reached the alert level) | no alert |
+
+No calibration or fewer than `n_min` scored commands: no band, "Not enough commands yet".
+
+**Per command** (glyph in the timeline): from the release thresholds, the same split as the server's `verdict` (`api/release.py`). One command is weak evidence, so a single line never reads "Likely":
+
+| Band | P(AI) | API verdict |
+|---|---|---|
+| ▲ Very likely | ≥ alert threshold | `ai` |
+| ◆ Unclear | balanced ≤ P < alert | `lean_ai` |
+| ● Unlikely | < balanced threshold | `human` |
 
 ## Colors
 
-Warm graphite neutrals from Stanford Black and Fog; one brand hue (Cardinal) that never means risk; a risk family in Poppy/Illuminating; Sky for human-likely.
+Warm graphite neutrals from Stanford Black and Fog, tuned in UI steps; one brand hue (Cardinal) that never means risk; a risk family in Poppy/Illuminating; Sky for human-likely; separate `--ok` and `--danger` roles for system health and destructive actions.
 
-| Token | Role | Dark | Stanford source | Light | Stanford source |
-|---|---|---|---|---|---|
-| `--bg` | page ground | `#1D1C19` | Black at 62% | `#F6F5F2` | Fog 25% on white |
-| `--surface` | panels, header | `#242320` | Black at 78% | `#FFFFFF` | white |
-| `--elevated` | checked segment, skip link | `#2E2D29` | Stanford Black | `#FFFFFF` | white |
-| `--hover-bg` | row/control hover | `#2E2D29` | Stanford Black | `#F4F4F4` | Fog light |
-| `--sel-bg` | selected/targeted row | `#373632` | Black step | `#EEEDE8` | Fog 45% |
-| `--text` | primary text | `#DAD7CB` | Fog | `#2E2D29` | Stanford Black |
-| `--text-2` | secondary text, rules | `#B6B1A9` | Fog dark | `#53565A` | Cool Grey |
-| `--divider` | decorative dividers | `#43423E` | Black 90% | `#DAD7CB` | Fog |
-| `--control` | control borders (≥ 3:1) | `#979694` | Black 50% | `#767674` | Black 60% |
-| `--cardinal` | 4px header bar only | `#8C1515` | Cardinal red | `#8C1515` | Cardinal red |
-| `--brand` | wordmark, trace, focus, current/selected bars | `#E78D98` | Cardinal tint (OKLCH 0.74 0.11 12) | `#8C1515` | Cardinal red |
-| `--ai` | AI-likely ▲ | `#F9A44A` | Poppy light | `#964D09` | Poppy dark, deepened |
-| `--human` | Human-likely ● | `#67AFD2` | Sky light | `#016895` | Sky dark |
-| `--unc` | Uncertain ◆ | `#ABABA9` | Black 40% | `#544948` | Stone dark |
-| `--sev-info` | severity info | `#B6B1A9` | Fog dark | `#53565A` | Cool Grey |
-| `--sev-low` | severity low | `#A6B168` | Olive light | `#666F36` | Olive dark, deepened |
-| `--sev-medium` | severity medium | `#FEC51D` | Illuminating dark | `#7D6724` | Illuminating dark, deepened |
-| `--sev-high` | severity high | `#F48D2F` | Poppy tint | `#8F4300` | Poppy dark, deepened |
-| `--redact-bg` / `--redact-hatch` | redaction hatch | `#43423E` / `#4D4C48` | Black tints | `#EAEAEA` / `#D5D5D4` | Black 10% / 20% |
-| `--redact-border` | redaction dashed border | `#979694` | Black 50% | `#6D6C69` | Black 70% |
-| `--track` | score-bar track | `#43423E` | Black 90% | `#D5D5D4` | Black 20% |
+**Ramps (reference only; components use the semantic tokens):**
 
-Derived (both themes): `--focus: var(--brand)`; `--selection: color-mix(in srgb, var(--text) 26%, var(--surface))`; `--fresh: color-mix(in srgb, var(--text) 16%, var(--surface))`; `--wrap-mark: var(--text-2)`; trace gutter ground `color-mix(in srgb, var(--bg) 60%, var(--surface))`; timeline row dividers `color-mix(in srgb, var(--divider) 60%, transparent)`.
+| Ramp | 50 | 100 | 200 | 300 | 400 | 500 | 600 | 700 | 800 | 900 |
+|---|---|---|---|---|---|---|---|---|---|---|
+| Cardinal | `#FEF3F2` | `#FEE3E2` | `#FEC8C7` | `#F7A3A5` | `#EA797A` | `#D84D4D` | `#B9292A` | `#8C1515` | `#6C1010` | `#490D0B` |
+| Neutral | 0 `#FFFFFF` · 25 `#F6F5F2` · 50 `#F2F1EC` | `#EAE8E1` | `#DAD7CB` | `#BDBAB3` | `#9A9893` | `#767470` | `#55524C` | `#43423E` | `#373632` · 850 `#302F2B` · 875 `#2A2925` | `#242320` · 950 `#1D1C19` |
 
-**Contrast minimums** (worst case over bg / surface / elevated / hover / selected, from the CSS):
+Cardinal 700 is Stanford Cardinal; the rest of the ramp is interpolated in OKLCH around it.
 
-| Pair | Dark | Light |
+| Token | Role | Dark | Light |
+|---|---|---|---|
+| `--bg` | page ground | `#1D1C19` (n950) | `#F6F5F2` (n25) |
+| `--surface` | panels, header | `#242320` (n900) | `#FFFFFF` |
+| `--hover-bg` | row/control hover | `#2A2925` (n875) | `#F2F1EC` (n50) |
+| `--elevated` | menus, tooltips, checked segment | `#302F2B` (n850) | `#FFFFFF` + shadow |
+| `--sel-bg` | selected/targeted row | `#373632` (n800) | `#EAE8E1` (n100) |
+| `--text` | primary text | `#E3E0D5` | `#2E2D29` |
+| `--text-2` | secondary text | `#B9B4AB` | `#55524C` (n600) |
+| `--divider` | decorative dividers | `#43423E` (n700) | `#DAD7CB` (n200) |
+| `--control` | control borders (≥ 3:1) | `#9A9893` (n400) | `#767470` (n500) |
+| `--cardinal` | 4px header bar | `#8C1515` | `#8C1515` |
+| `--brand` | wordmark, trace, focus, nav underline | `#F7A3A5` (c300) | `#8C1515` (c700) |
+| `--primary-bg` / `--primary-hover` | filled primary button | `#B9292A` / `#A21F20` | `#8C1515` / `#6C1010` |
+| `--on-primary` | text on primary | `#FFFFFF` | `#FFFFFF` |
+| `--danger` | destructive actions (outline + text) | `#FF8A7A` | `#B3261E` |
+| `--ok` | healthy host, success | `#5FC49A` | `#1B6B4A` |
+| `--ai` | AI-likely ▲ | `#F9A44A` | `#964D09` |
+| `--human` | human-likely ● | `#67AFD2` | `#016895` |
+| `--unc` | unclear ◆ | `#ABABA9` | `#544948` |
+| `--sev-watch` | severity Watch | `#B9B4AB` (= text-2) | `#5A5751` |
+| `--sev-low` | severity Low | `#A6B168` | `#4B6A1C` |
+| `--sev-medium` | severity Medium | `#FEC51D` | `#7A5A00` |
+| `--sev-high` | severity High | `#FF8540` | `#B33F00` |
+| `--redact-bg` / `--redact-hatch` | redaction hatch | `#43423E` / `#4D4C48` | `#EAEAEA` / `#D5D5D4` |
+| `--redact-border` | redaction dashed border | `#9A9893` | `#6D6C69` |
+| `--track` | bar track | `#43423E` | `#D5D5D4` |
+| `--shadow-overlay` | floating layers only | `0 8px 24px rgb(0 0 0/.45), 0 1px 3px rgb(0 0 0/.35)` | `0 8px 24px rgb(46 45 41/.14), 0 1px 3px rgb(46 45 41/.1)` |
+
+Derived (both themes): `--focus: var(--brand)`; `--danger-tint: color-mix(in srgb, var(--danger) 12%, transparent)` (danger hover); `--selection: color-mix(in srgb, var(--text) 26%, var(--surface))`; `--fresh: color-mix(in srgb, var(--text) 16%, var(--surface))`; `--wrap-mark: var(--text-2)`.
+
+**Severity hues.** Light High moved from `#8F4300` (OKLCH hue 52°) to `#B33F00` (41°, redder and brighter) and Medium from `#7D6724` (91°) to `#7A5A00` (84°); High vs Medium is now ΔE<sub>OK</sub> 0.12 apart, and High vs `--ai` 0.06. The critique's `#9A4A00` for High was rejected: it is ΔE<sub>OK</sub> 0.009 from light `--ai` `#964D09`, i.e. the same colour. Dark High moved to `#FF8540` (47°) for the same spread against Medium `#FEC51D` (87°).
+
+**Contrast (WCAG 2.x, computed from the tokens):**
+
+| Token | Dark on bg / surface / elevated | Light on bg / surface |
 |---|---|---|
-| text / text-2 | 8.4 / 5.7 | 11.8 / 6.3 |
-| brand | 5.0 | 8.0 |
-| ai / human / unc | 6.0 / 5.0 / 5.3 | 5.3 / 5.2 / 7.4 |
-| severity (all four) | ≥ 5.0 | ≥ 4.6 |
-| control border (non-text, ≥ 3:1) | 4.1 | 3.9 |
-| redaction text on hatch / border | 6.0 / 4.1 | 9.4 / 4.5 |
+| text | 12.9 / 11.9 / 10.1 | 12.6 / 13.8 |
+| text-2 | 8.3 / 7.6 / 6.5 | 7.1 / 7.8 |
+| brand | 8.7 / 8.0 / 6.9 | 8.6 / 9.4 |
+| danger | 7.4 / 6.9 / 5.9 | 6.0 / 6.5 |
+| ok | 8.0 / 7.4 / 6.3 | 5.9 / 6.5 |
+| ai / human / unc | 8.5 / 7.0 / 7.4 (bg) | 5.7 / 5.6 / 8.0 (bg) |
+| sev watch / low / medium / high | 8.3 / 7.4 / 10.7 / 7.0 (bg) | 6.6 / 5.7 / 5.9 / 5.3 (bg) |
+| control (non-text, ≥ 3:1) | 5.9 / 5.5 / 4.7 | 4.3 / 4.7 |
+| on-primary on primary-bg / hover | 6.2 / 7.6 | 9.4 / 12.2 |
 
-`--divider` is decorative and intentionally below 3:1; never use it for a control boundary.
+All text pairs pass AA (4.5:1); all but `--control` pass AAA for body text in dark. The dark primary fill is 2.8:1 against `--bg`; the button is identified by its white label (6.2:1), which is the contrast that counts. `--divider` is decorative and below 3:1; never use it for a control boundary.
 
 ### Theme mechanics
 - `<html data-theme="dark">` is the no-JS default (dark first); `<meta name="color-scheme" content="dark light">`.
 - A synchronous script in `<head>`, before any stylesheet, resolves the preference and sets `data-theme` (`dark`|`light`) and `data-theme-pref` (`system`|`light`|`dark`) before first paint, so the page never flashes.
 - Preference: `localStorage["rogue-theme"]` = `light` | `dark`; absent means System, which follows `prefers-color-scheme` live (a `matchMedia` change listener). Storage errors fall back to System.
-- The switch: choosing System removes the key; Light/Dark write it. The System option shows the resolved theme, "System (dark)".
+- The control: one 32px icon button in the header cycles System → Light → Dark (monitor, sun, moon icons). Its accessible name states the current and next state ("Theme: System (dark). Switch to Light."); a tooltip shows the same on hover and keyboard focus, is hoverable and closes on Escape (WCAG 1.4.13); each change is announced in a polite live region ("Theme set to Light."). The user menu holds the full three-way radio choice. Both read one external store (`useSyncExternalStore` over storage + `matchMedia`), so they never disagree. Choosing System removes the key; Light/Dark write it.
 - `?theme=light|dark` overrides for screenshots without persisting (sample convenience; keep or drop deliberately).
 
 ### Named Rules
-**The Cardinal Is Not An Alarm Rule.** Cardinal (`--cardinal`, `--brand`) only draws the wordmark, the header bar, lines, rings and underlines: the trace, sparkline, focus ring, current-nav underline, selected-row bar. It never fills a badge, never colors a score, severity or status. Risk meaning appears only as glyphs, labels and pips in the Poppy/Illuminating family (OKLCH hue 52–64°); brand sits at 12° (dark) and 27° (light).
+**The Cardinal Is Not An Alarm Rule.** Cardinal (`--cardinal`, `--brand`) only draws the wordmark, the header bar, lines, rings and underlines: the trace, sparkline, focus ring, current-nav underline, selected-row bar. The one fill it may take is the **primary button** (`--primary-bg`, one per view): an action, never a state. It never fills a badge, never colors a score, severity or status. Destructive actions use `--danger` (its own red, outline + icon), never filled Cardinal. Risk meaning appears only as glyphs, labels and pips in the Poppy/Illuminating family.
 
 **The Neutral Selection Rule.** Selected and targeted rows get a neutral `--sel-bg` fill plus a 3px `--brand` left bar. "New" status is neutral too. Nothing about selection borrows a risk color.
 
@@ -250,7 +328,7 @@ All three are SIL OFL 1.1; each directory has its `OFL.txt`. Self-hosted, preloa
 | Body | 0.875rem | 400; 600 for links/labels | 1.35 | default, tables, side-block `h3` (700) |
 | Body small | 0.8125rem | 400 | 1.5 prose / 1.35 facts | side-block prose, facts list, score cell in timeline |
 | Mono | 0.8125rem | 400 | 1.45 | commands, release tag (0.75rem in the chip) |
-| Label / meta | 0.75rem | 400; 600 in table headers | 1.35 | meta lines, legend, chips, status, `#`, time, capture |
+| Label / meta | 0.8125rem | 400; 600 in table headers | 1.35 | meta lines, legend, chips, status, `#`, time, capture (13px floor) |
 
 `body` sets `font-variant-numeric: tabular-nums`; scores always show two decimals. Mono turns off ligatures and contextual alternates (`font-variant-ligatures: none; font-feature-settings: "liga" 0, "calt" 0`) so `--`, `->`, `>=` stay literal.
 
@@ -260,7 +338,7 @@ All three are SIL OFL 1.1; each directory has its `OFL.txt`. Self-hosted, preloa
 
 - **Frame:** header (flex, wraps; padding 0.5rem 1.25rem; gaps 0.5rem / 1.5rem), then `main` as a grid with 1.25rem gap and padding 0 1.25rem 2rem. Section heads: padding 1rem 0 0.5rem, baseline-aligned, meta and legend inline.
 - **Spacing scale** (rem values found in the CSS): 0.125 · 0.25 · 0.375 · 0.5 · 0.625 · 0.75 · 1 · 1.25 · 2. Use these steps only.
-- **Density:** controls and nav targets `min-height: 2rem` (32px). Alert rows ≈28px (cell padding 0.28rem 0.625rem). Timeline rows: cell padding 0.1875rem 0.5rem; `#`/time/capture cells use line-height 1.55rem, so a single-line row is ≈31px. Header cells: 0.5rem 0.625rem (alerts), 0.375rem 0.5rem (timeline).
+- **Density:** controls, nav targets and table rows ≥ 2rem (32px): `--control-h`, row cells `--row-pad-y` 0.4375rem. Secondary text never below 13px (`--fs-sm`). Timeline rows: cell padding 0.1875rem 0.5rem; `#`/time/capture cells use line-height 1.55rem, so a single-line row is ≈31px.
 - **Detail grid:** `minmax(16rem, 20rem)` side column + `minmax(0, 1fr)` timeline, gap 1.25rem. Side blocks gap 1rem. Facts: `max-content 1fr` grid, gaps 0.25rem 0.75rem, values `overflow-wrap: anywhere`.
 - **Breakpoints:**
   - `≤ 68rem`: the detail grid stacks to one column (facts above the timeline).
@@ -270,9 +348,11 @@ All three are SIL OFL 1.1; each directory has its `OFL.txt`. Self-hosted, preloa
 
 ## Elevation & Depth
 
-Flat. No drop shadows anywhere. Depth is surface steps (`--bg` → `--surface` → `--elevated`) plus 1px borders. The only `box-shadow`s are inset indicator bars, not elevation: 2px `--brand` underline (current nav, checked theme segment), 3px `--brand` left bar (selected alert row, targeted timeline row).
+Surfaces are flat: depth is surface steps (`--bg` → `--surface` → `--hover-bg` → `--elevated`) plus 1px borders. Indicator bars are inset `box-shadow`s, not elevation: 2px `--brand` underline (current nav, checked segment), 3px `--brand` left bar (selected row, targeted timeline row).
 
-**The Borders Not Shadows Rule.** Separate with a 1px `--divider` line or a surface step; never a shadow or glow.
+**Floating layers** (user menu panel, tooltips, and later drawers) sit on `--elevated` with a 1px `--divider` border and `--shadow-overlay`. That is the only shadow in the system.
+
+**The Borders Not Shadows Rule.** In-flow content separates with a 1px `--divider` line or a surface step; a shadow means "this floats above the page and will close".
 
 ## Shapes
 
@@ -283,10 +363,16 @@ Flat. No drop shadows anywhere. Depth is surface steps (`--bg` → `--surface` �
 ## Components
 
 ### App header
-Wordmark · primary nav (Alerts, Sessions, Hosts, Model) · header-end: model chip and theme switch. Skip link ("Skip to alerts") first in tab order, revealed on focus.
-- **Nav:** `--text-2`; hover `--text` on `--hover-bg`; current page `aria-current="page"`, `--text` 600, 2px inset `--brand` underline.
-- **Model chip:** 1px `--control`, 4px, padding 0.25rem 0.5rem, 0.75rem. "Model" (`--text-2`) · release tag in mono · "alert ≥ 0.80" (`--text-2`). Tooltip: "Every score on this page comes from this pinned release". Always visible; never truncate the tag.
-- **Theme switch:** `<fieldset>` with sr-only legend "Color theme"; three radio labels System (resolved) / Light / Dark, 2rem tall, 1px `--control` frame, `--divider` separators. Checked: `--text` on `--elevated` + 2px `--brand` underline. Focus ring on the label via `:has(input:focus-visible)`.
+Cardinal bar · wordmark · primary nav · header-end: theme button and user menu. Skip link first in tab order, revealed on focus.
+- **Wide (> 40rem):** one row, grid `brand nav end`.
+- **Narrow (≤ 40rem):** two rows. Row 1: wordmark + icon buttons (theme, account icon without the email). Row 2: the nav, full width, scrolling horizontally if it overflows. No hamburger, so the sections stay visible.
+- **Nav:** a data list in `Shell.tsx` (`NAV`); planned order Overview · Alerts · Activity · Hosts · Settings, each added with its route. Links are `--text-2`; hover `--text` on `--hover-bg`; current `aria-current="page"`, `--text` 600, 2px inset `--brand` underline.
+- **No model chip.** The model is named where it matters (each alert's one-line "fired under" statement) and in the user menu.
+- **Theme button:** see Theme mechanics.
+- **User menu:** `<details>`; summary = user icon + email (email hidden when narrow) + chevron, labelled "Account menu, {email}". Panel (floating layer, 17rem): who (email, role) · Theme radios · "Detection model v2026-10-24" link to the Model page (+ "Preliminary tuning", "Not scoring right now" lines when true; fetched only while open) · Change password · Sign out. Items are 32px rows with a 16px icon.
+
+### Icons
+`Icon` (`components/Icon.tsx`): in-house inline SVG, 24px grid, 1.75 stroke in `currentColor`, round caps, `aria-hidden`. 16px in buttons and menus. Add a glyph to the map instead of a dependency. The control that holds an icon carries the accessible name; icon-only buttons are 32 × 32px.
 
 ### Alert queue table
 Columns: Severity · Host · User · Session start (UTC) · Commands (right-aligned) · Session score (chip + bar) · Last 50 commands (sparkline) · Capture heuristic · Status. Newest first; sr-only caption explains selection.
@@ -297,7 +383,7 @@ Columns: Severity · Host · User · Session start (UTC) · Commands (right-alig
 - No heuristic: "None" in `--text-2`.
 
 ### Score chip
-`[shape] Label 0.00`, gap 0.375rem, colored by class: ▲ `--ai` "AI" (P ≥ 0.80, alert) · ◆ `--unc` "Uncertain" (0.50–0.79) · ● `--human` "Human" (< 0.50, balanced). Label 600; number tabular, two decimals. In the alert table the label has `min-width: 4.75rem` so numbers align. Tooltip carries the full statement: "P(AI) 0.93 · AI-likely · alert ≥ 0.80, balanced ≥ 0.50 · model authorship-20261024-131347". Shape is `aria-hidden`; label and number are read.
+*Technical details only from Phase 2 on; list rows and the timeline show the AI-likelihood band.* `[shape] Label 0.00`, gap 0.375rem, colored by class: ▲ `--ai` (P ≥ alert threshold) · ◆ `--unc` (balanced ≤ P < alert) · ● `--human` (< balanced). Label 600; number tabular. Shape is `aria-hidden`; label and number are read.
 
 ### Score bar
 64 × 6px, `--track`, 3px radius; fill `currentColor` at `--v`. Uncertain fill is a −45° 2px hatch with a 1px inset outline. Threshold tick: 2px `--text`, 3px overhang above and below, at `--t` (alert threshold). `aria-hidden`: the chip's number carries the value.
@@ -306,16 +392,22 @@ Columns: Severity · Host · User · Session start (UTC) · Commands (right-alig
 80 × 20 viewBox in 5rem × 1.25rem, last 50 commands. Dashed 1px `--text-2` threshold line at 0.80; 1.25px `--brand` line (non-scaling stroke); 2px end dot in the class color of the last value. `aria-hidden` plus sr-only "Peak 0.98, last 0.06".
 
 ### Severity pips
-Four 4px × 0.75rem pips, 2px gap, 1px `currentColor` border, filled when on, 1px radius, then the label. Info 1 · Low 2 · Medium 3 · High 4, colored by `--sev-*`. Pips are `aria-hidden`; the label is the accessible value.
+Four 4px × 0.75rem pips, 2px gap, 1px `currentColor` border, filled when on, 1px radius, then the label. Watch 1 · Low 2 · Medium 3 · High 4, colored by `--sev-*`. Pips are `aria-hidden`; the label is the accessible value. The API's `info` reads "Watch" (`SEV_LABEL` in `lib/format.ts`).
 
-### "Heuristic, not model" chip
-1px **dashed** `--control`, 4px, padding 0.25rem 0.5rem, 0.75rem, no fill, no score color. Key "Heuristic, not model" (`--text-2`) + value (`--text`), e.g. "no TTY · parent node". Lives in its own column and its own side block, never inside the score chip. Side-block copy: "Separate signal from capture metadata. It never enters the model and does not change the score."
+### Context signals chip (was "Heuristic, not model")
+1px **dashed** `--control`, 4px, padding 0.25rem 0.5rem, `--fs-sm`, no fill, no score color. Key "Context signals (not part of the AI score)" (`--text-2`) + value (`--text`), e.g. "no TTY · parent node". Lives in its own column and its own side block, never inside the AI-likelihood band. (The on-screen relabel lands with the Phase 2 copy pass; the code still says "Capture heuristic".)
 
 ### Status
-0.75rem, padding 0.0625rem 0.375rem, 4px, 1px border. New: `--text`, `--text` border, 600. Triaged: `--text`, `--control` border. Closed: `--text-2`, no visible border. Neutral by design: urgency is in severity, not status.
+Unbordered text plus a 14px glyph, `--fs-sm`: ● New (`--text`, 600) · ◐ In review (`--text`) · ✓ Closed (`--text-2`). Neutral by design: urgency is in severity, not status. The API value `triaged` reads "In review".
 
 ### Buttons
-`.btn`: 2rem tall, padding 0 0.75rem, 1px `--control`, 4px, transparent. Hover `--hover-bg`; active `--sel-bg`. Verdict actions: "Mark agent", "Mark human", "Close alert". Results announce in a `role="status"` line beneath (0.75rem `--text-2`).
+All 32px tall (`--control-h`; `.btn--sm` 28px inside table rows), 4px radius, 16px icon + label with 6px gap.
+- **Secondary** (`.btn`, default): transparent, 1px `--control`, `--text`. Hover `--hover-bg`, active `--sel-bg`.
+- **Primary** (`.btn--primary`): filled `--primary-bg`, `--on-primary` 600; hover `--primary-hover`. At most one per view (Sign in, Change password, Add host / Add host and issue token).
+- **Ghost** (`.btn--ghost`): no border; Cancel and low-emphasis toolbar actions.
+- **Danger** (`.btn--danger`): `--danger` text and 1px border, `--danger-tint` hover, always with an icon (Revoke, Confirm revoke). Never filled; destructive acts confirm in a second step.
+- Disabled: `--text-2` on transparent with a `--divider` border.
+Results announce in a `role="status"` line beneath (`--fs-sm`, `--text-2`).
 
 ### Session timeline / command row
 Columns: Trace · # (row header, right-aligned, `--text-2` 0.75rem) · Time · Capture (`tty` / `sh -c`; tooltip "How the line was captured. Shown for context; never model input.") · Command (100% width) · P(AI) (score chip, no bar). Rows have `id="cmd-N"`; hover `--hover-bg`; `:target` gets `--sel-bg` and the 3px `--brand` bar on `#`. Row dividers are 60% `--divider`. The heading meta states the line count. The facts list states what was scored ("25 of 25 lines (12 typed, 13 via `sh -c`)") and what was context only ("61 child `execve` argv, not scored").
@@ -367,14 +459,14 @@ In the sample:
 
 ### Do:
 - **Do** render command text as literal text (React text nodes / `textContent`), in `--font-mono`, with redaction tokens styled by splitting on the placeholder pattern, never by injecting markup.
-- **Do** show the threshold with every score (bar tick, trace rule, legend, tooltip) and the release tag in the header and in score tooltips.
-- **Do** keep the capture heuristic in its dashed "Heuristic, not model" chip and its own column/block.
+- **Do** state, on every alert, the model and detection policy it fired under in one line ("Detection model v2026-10-24 · default policy"); put thresholds and raw statistics in Technical details.
+- **Do** keep context signals (capture path) in their own dashed chip and block, labelled "Context signals (not part of the AI score)".
 - **Do** pair every color with a shape, pips or a label.
 - **Do** use only the tokens and spacing steps above; add a token here before using a new value.
 
 ### Don't:
 - **Don't** use Cardinal or `--brand` for risk, severity, status or score fills.
-- **Don't** add shadows, glows, gradients (other than the redaction and uncertain hatches) or grid-paper textures.
+- **Don't** add shadows outside floating layers, glows, gradients (other than the redaction and uncertain hatches) or grid-paper textures.
 - **Don't** use lie-detector kitsch: needles, wires, a red "LIE" stamp.
 - **Don't** put the Stanford name, logo, seal or Block S in the product.
 - **Don't** let `dangerouslySetInnerHTML`, `innerHTML` or a markdown renderer touch command text, hostnames, usernames or heuristic values.
@@ -382,32 +474,33 @@ In the sample:
 ### Content and copy
 - Sentence case, plain and factual, no exclamation marks. Separate facts with " · ". Numbers with units ("17 min 14 s", "8 alerts in the last 24 h").
 - Say what the model did and didn't see: "Scored 25 of 25 lines (12 typed, 13 via `sh -c`)", "Context only: 61 child `execve` argv, not scored".
-- Name thresholds by role: "alert ≥ 0.80", "balanced ≥ 0.50".
+- Use the Vocabulary table; statistic names (R, CUSUM, P(AI), margin) appear only in Technical details.
+- Name thresholds by role in Technical details: "alert ≥ 0.9964", "balanced ≥ 0.50".
 - Label invented data as such ("sample data"); never present it as measured.
 
 ## Motion
 
 | What | Duration / easing | Notes |
 |---|---|---|
-| Background and color on `.btn`, nav links, theme-switch labels | 140ms ease-out | only under `prefers-reduced-motion: no-preference` |
+| Background and color on `.btn`, `.icon-btn`, nav links, menu items | 140ms ease-out | only under `prefers-reduced-motion: no-preference` |
 | New alert row (`tr.is-fresh`) | 1s ease-out, 0.2s delay, `--fresh` → transparent, once | no pulse, no blink, no loop |
 
 Nothing else animates: no transforms, no layout motion, no chart drawing. Under `prefers-reduced-motion: reduce` all animations and transitions are disabled globally; no information is lost because motion never carries meaning.
 
 ## Implementation Notes (`web/`)
 
-- Ship the tokens as CSS custom properties in `src/styles/tokens.css` (`:root, :root[data-theme="dark"]` and `:root[data-theme="light"]` blocks, plus the shared `:root` block), copied from the design samples' `a-polygraph.css`. Components use `var(--…)` only.
+- Ship the tokens as CSS custom properties in `src/styles/tokens.css` (`:root, :root[data-theme="dark"]` and `:root[data-theme="light"]` blocks, plus the shared `:root` block and the reference ramps). Components use semantic `var(--…)` tokens only, never a ramp step.
 - Copy the three woff2 files and their `OFL.txt` from the design samples' `fonts/` into the app's static assets; keep the `@font-face` names and preloads. No external font CDNs.
 - Inline the theme script in `index.html` `<head>` before the stylesheet (the sample loads it as `samples.js`; inline it in the app, and allow it in the CSP by hash). Keep the `rogue-theme` key.
 - Keep this file in sync: token or component changes land here in the same PR.
 
 ## Known Issues (in the approved sample)
 
-1. **Light low vs. medium severity** (`#666F36` vs `#7D6724`) are close; only the pips and label separate them.
-2. **Thresholds live in `title` tooltips** on per-command chips, which keyboard and touch users can't open. The legend, header chip and facts list do show them; consider a visible threshold in the timeline P(AI) header.
+1. **Light low vs. medium severity** were close (`#666F36` vs `#7D6724`). Fixed 2026-10-27: `#4B6A1C` / `#7A5A00` / `#B33F00`.
+2. **Thresholds live in `title` tooltips** on per-command chips, which keyboard and touch users can't open. The legend and facts list do show them; Technical details will too.
 3. **Notch target size** is 12 × 10px, under WCAG 2.2's 24px target minimum; the linked "Trace crossings" list is the equivalent control that satisfies 2.5.8. Keep it.
 4. **Trace dot vs. row chip** can disagree by design (dot = rolling mean R against `T_R`, chip = this command's P(AI) against the alert threshold). The legend names the dot as the rolling mean; a separate line making the disagreement explicit is still open.
-5. **Dark `--hover-bg` equals `--elevated`** (`#2E2D29`): a hovered theme segment looks like the checked one except for the underline.
+5. **Dark `--hover-bg` equalled `--elevated`.** Fixed 2026-10-27: hover `#2A2925`, elevated `#302F2B`.
 6. **Off-scale value:** alert cell padding `0.28rem` is not on the spacing scale (nearest steps 0.25 / 0.375rem).
 7. **Dead hooks:** empty `.redact__icon` span (`display: none`) and unused `t--ai/t--unc/t--human` row classes.
 8. **Head script is external** (`samples.js`), not inline; and `?theme=` is a sample-only override.

@@ -14,8 +14,9 @@ Analyst UI: React + Vite + TypeScript (strict), in `web/`, wrapped by `just` rec
 
 ## Users
 
-- Security analysts in a lab SOC setting who watch Linux hosts for AI-agent activity. They triage an alert queue, read session timelines of shell commands with per-command AI scores, and decide whether a session was driven by a human or an agent.
-- Secondary: the CS230 course staff and poster/demo audience, who judge whether the model's claims are shown honestly *(inferred)*.
+- **Primary (from 2026-10-27):** a security admin or SOC analyst at a company that runs Linux hosts and wants to know when an AI agent is operating on them. Fluent in alerts, hosts and triage; not a data scientist. Expects a commercial security product's conventions and vocabulary, and needs to explain an alert to a colleague in one sentence.
+- They triage an alert queue, read session timelines of shell commands, decide whether a session was a human or an agent, and manage the sensors on their hosts.
+- Secondary: the CS230 course staff and poster/demo audience, who judge whether the model's claims are shown honestly. They find the raw numbers in Technical details and on the Model page.
 
 ## Product Purpose
 
@@ -34,16 +35,17 @@ The detector scores the command text itself, as typed or as handed to `sh -c`, w
 
 ## Capabilities and Constraints
 
-- Views: Alerts, Sessions, Hosts, Model.
-- Every score shows its threshold (alert or balanced) and the model release tag (e.g. `authorship-20261024-131347`, alert ≥ 0.80).
+- Views today: Alerts, Sessions, Hosts, Model. Planned: Overview, Activity, Settings.
+- Every alert names the detection model ("Detection model v2026-10-24") and detection policy it fired under. Thresholds, release tag and raw statistics are one click away in Technical details.
 - Only interactive lines and `sh -c` / `bash -c` strings are scored; execve argv is context only.
-- The capture-path heuristic is a separate signal and never mixes with the model score.
+- Context signals (capture path) are a separate signal and never mix with the AI likelihood.
 - Command text renders as literal text, never HTML. Redaction placeholders are typed and legible.
-- Undecided: alert workflow states beyond new / triaged / closed; retention period UI.
+- Alert states: New / In review / Closed (API: `new` / `triaged` / `closed`). Undecided: retention period UI.
 
 ## Brand Commitments
 
 - Name: **ROGUE**, the backronym above; "ROGUE" / "rogue" in wordmarks. The user accepted the overlap with Rogue Security.
+- Commercial security product feel: Stanford-derived palette refined into a Cardinal ramp and UI-tuned neutrals; filled Cardinal for the one primary action per view.
 - Dark theme first; a light theme must exist and be switchable, defaulting to the system setting.
 - Self-hosted fonts only; no runtime CDN requests.
 
@@ -54,11 +56,12 @@ The detector scores the command text itself, as typed or as handed to `sh -c`, w
 
 ## Product Principles
 
-1. Show uncertainty honestly: scores always travel with their threshold and model release.
-2. Keep the model and the heuristic visibly separate.
+1. **Honest and plain:** every alert names the model and detection policy it fired under, in one line; raw numbers (scores, thresholds, statistics) live in Technical details. Likelihood is shown as a band (Very likely / Likely / Unclear / Unlikely), never as a bare probability in a list.
+2. Keep the model and the context signals visibly separate.
 3. Never encode meaning in color alone.
 4. Treat command text as untrusted data.
 5. Density for the analyst over decoration.
+6. Speak the admin's language: use the Vocabulary in [DESIGN.md](DESIGN.md#vocabulary); statistic names stay in Technical details.
 
 ## Accessibility & Inclusion
 
