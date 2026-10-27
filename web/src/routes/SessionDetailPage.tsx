@@ -1,7 +1,7 @@
 import { Link, useParams } from "react-router";
 import { useSessionDetail } from "../api/queries";
 import { ErrorNotice, Severity, Status, UserLabel } from "../components/bits";
-import { ModelFooter, VerdictSentence } from "../components/Evidence";
+import { ModelFooter, VerdictSentence, useActivityLine } from "../components/Evidence";
 import { shortUtc } from "../lib/format";
 import { sessionLikelihood } from "../lib/likelihood";
 import { usePageTitle } from "../lib/title";
@@ -13,6 +13,7 @@ export function SessionDetailPage() {
   const valid = Number.isSafeInteger(id) && id > 0;
   const q = useSessionDetail(id);
   const s = q.data;
+  const activity = useActivityLine(s?.id, s?.release);
   usePageTitle(s ? `Session on ${s.host.name}` : "Session");
   const lk = s
     ? sessionLikelihood(s.score, {
@@ -57,7 +58,7 @@ export function SessionDetailPage() {
         lk && (
           <>
             <div className="summary-card">
-              <VerdictSentence lk={lk} />
+              <VerdictSentence lk={lk} activity={activity} />
               <ModelFooter verb="Judged" tag={s.release?.tag} cal={s.release?.calibration} />
             </div>
             <div className="detail-grid">

@@ -71,6 +71,11 @@ describe("alert detail", () => {
     expect(document.querySelector(".verdict-line")).toHaveTextContent(
       "Very likely An AI agent very likely ran these commands.",
     );
+    await waitFor(() => {
+      expect(document.querySelector(".verdict-line")).toHaveTextContent(
+        "1 of 2 commands look AI-written · AI-like activity flagged at command 2",
+      );
+    });
     expect(screen.getAllByText("preliminary tuning")).toHaveLength(1);
     const tip = screen.getByRole("button", { name: "Preliminary tuning: what it means" });
     await userEvent.click(tip);

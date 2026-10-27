@@ -10,7 +10,12 @@ import {
   type Verdict,
 } from "../api/queries";
 import { ErrorNotice, Severity, Status, UserLabel, describeError, Fact } from "../components/bits";
-import { ModelFooter, VerdictSentence, triggerLabel } from "../components/Evidence";
+import {
+  ModelFooter,
+  VerdictSentence,
+  triggerLabel,
+  useActivityLine,
+} from "../components/Evidence";
 import { Icon } from "../components/Icon";
 import { age, pct, SEV_LABEL, shortUtc, stat, utc } from "../lib/format";
 import { sessionLikelihood } from "../lib/likelihood";
@@ -276,6 +281,7 @@ export function AlertDetailPage() {
   const a = q.data;
   const sq = useSessionDetail(a?.session.id ?? 0);
   const s = sq.data;
+  const activity = useActivityLine(s?.id, s?.release);
   usePageTitle(a ? `Alert on ${a.session.host.name}` : "Alert");
   const snap = a?.snapshot;
   const lk = a
@@ -306,7 +312,7 @@ export function AlertDetailPage() {
       {a && lk && (
         <>
           <div className="summary-card">
-            <VerdictSentence lk={lk} trigger={a.trigger} />
+            <VerdictSentence lk={lk} trigger={a.trigger} activity={activity} />
             <ModelFooter
               verb="Detected"
               tag={snap?.release_tag}

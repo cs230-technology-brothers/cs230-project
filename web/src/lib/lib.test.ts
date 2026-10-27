@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 import { crossings, cusumX, rollingX, RULE, traceScale } from "../components/Trace";
 import { CALIBRATION } from "../test/fixtures";
 import { age, coarse, modelVersion, prob } from "./format";
-import { commandBand, sessionLikelihood } from "./likelihood";
+import { aiLikeCounts, commandBand, sessionLikelihood } from "./likelihood";
 import { splitRedactions } from "./redact";
 
 describe("splitRedactions", () => {
@@ -108,6 +108,31 @@ describe("commandBand", () => {
     expect(commandBand(0.5, null, thr)).toBe("unclear");
     expect(commandBand(0.49, null, thr)).toBe("unlikely");
     expect(commandBand(0.9, null, null)).toBeNull();
+  });
+});
+
+describe("aiLikeCounts", () => {
+  const thr = { alert: 0.9964, balanced: 0.5 };
+  const ev = (
+    kind: string,
+    scoring: string,
+    p_ai: number | null,
+    verdict: "ai" | "human" | null,
+  ) => ({
+    kind,
+    scoring,
+    p_ai,
+    verdict,
+  });
+  it("counts only scored typed and sh -c commands that are very likely AI", () => {
+    const events = [
+      ev("typed_line", "scored", 0.1, "human"),
+      ev("shell_c", "scored", 0.999, "ai"),
+      ev("typed_line", "scored", 0.9965, null),
+      ev("typed_line", "masked", null, null),
+      ev("exec", "scored", 0.999, "ai"),
+    ];
+    expect(aiLikeCounts(events, thr)).toEqual({ scored: 3, aiLike: 2 });
   });
 });
 

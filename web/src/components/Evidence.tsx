@@ -1,6 +1,8 @@
-import type { S } from "../api/queries";
+import { useMemo } from "react";
+import { useEvents, type S } from "../api/queries";
 import { count, modelVersion, stat } from "../lib/format";
 import {
+  aiLikeCounts,
   BAND_CLS,
   BAND_LABEL,
   NO_BAND_LABEL,
@@ -12,6 +14,7 @@ import {
 } from "../lib/likelihood";
 import { Shape } from "./bits";
 import { Toggletip } from "./Toggletip";
+import { crossings, traceScale } from "./Trace";
 
 // Glossary names (DESIGN.md); the statistic's own name is technical detail.
 const TRIGGER_LABEL = {
@@ -105,13 +108,42 @@ const NO_BAND_SENTENCE: Record<NoBand, string> = {
   uncalibrated: "This model is not tuned yet, so it does not judge sessions.",
 };
 
+/**
+ * "34 of 40 commands look AI-written · AI-like activity flagged at command 2". Shares the timeline's events query;
+ * null until every command is loaded, so the counts are never partial.
+ */
+export function useActivityLine(
+  sessionId: number | undefined,
+  release: S["ReleaseRef"] | null | undefined,
+): string | null {
+  const q = useEvents(sessionId ?? 0, false);
+  const events = useMemo(() => q.data?.pages.flatMap((p) => p.items) ?? [], [q.data]);
+  const first = q.data?.pages[0];
+  const cal = (first?.release ?? release)?.calibration;
+  const start = useMemo(
+    () => crossings(events, traceScale(cal)).find((c) => c.up)?.seq,
+    [events, cal],
+  );
+  if (!first || q.hasNextPage) return null;
+  const { scored, aiLike } = aiLikeCounts(
+    events,
+    first.command_thresholds ?? release?.thresholds?.commands ?? null,
+  );
+  if (scored === 0) return null;
+  const parts = [`${aiLike} of ${count(scored, "command")} look AI-written`];
+  if (start !== undefined) parts.push(`AI-like activity flagged at command ${start}`);
+  return parts.join(" · ");
+}
+
 /** The plain verdict sentence at the top of a detail page. */
 export function VerdictSentence({
   lk,
   trigger,
+  activity,
 }: {
   lk: SessionLikelihood;
   trigger?: S["AlertItem"]["trigger"];
+  activity?: string | null;
 }) {
   if (trigger === "scrub_evasion") {
     return (
@@ -129,6 +161,7 @@ export function VerdictSentence({
       ) : (
         NO_BAND_SENTENCE[lk.none]
       )}
+      {activity && <span className="verdict-line__activity"> · {activity}</span>}
     </p>
   );
 }

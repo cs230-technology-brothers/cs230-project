@@ -89,6 +89,26 @@ export function sessionLikelihood(
   return { band: "unlikely", margin, by: null };
 }
 
+/** How many scored commands are very likely AI-written; the detail pages' "34 of 40" line. */
+export function aiLikeCounts(
+  events: {
+    kind: string;
+    scoring: string;
+    p_ai: number | null;
+    verdict: "ai" | "lean_ai" | "human" | null;
+  }[],
+  thresholds: S["Thresholds"] | null,
+): { scored: number; aiLike: number } {
+  let scored = 0;
+  let aiLike = 0;
+  for (const e of events) {
+    if (e.kind === "exec" || e.scoring !== "scored" || e.p_ai === null) continue;
+    scored += 1;
+    if (commandBand(e.p_ai, e.verdict, thresholds) === "very_likely") aiLike += 1;
+  }
+  return { scored, aiLike };
+}
+
 /**
  * One command's band from the release thresholds, the same split as the server's verdict (`api/release.py`). One
  * command is weak evidence, so it is never "Likely".
