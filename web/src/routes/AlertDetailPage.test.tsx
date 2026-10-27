@@ -48,46 +48,59 @@ describe("alert detail", () => {
     expect(container.querySelector("#cmd-2 code")).toHaveTextContent(REDACTED_TEXT);
   });
 
-  it("puts the release threshold beside every score and says why a line was not scored", async () => {
+  it("shows a band per command, with the score and its release threshold on demand", async () => {
     server.use(...detailHandlers());
     renderApp(PATH);
     await timeline();
     const row1 = document.getElementById("cmd-1")!;
     const row2 = document.getElementById("cmd-2")!;
     const row3 = document.getElementById("cmd-3")!;
-    expect(row1).toHaveTextContent("Human0.12< balanced 0.50");
-    expect(row2).toHaveTextContent("AI0.9981≥ alert 0.9964");
+    expect(row1).toHaveTextContent("Unlikely");
+    expect(row2).toHaveTextContent("Very likely");
+    expect(row2).not.toHaveTextContent("0.9981");
     expect(row3).toHaveTextContent("Masked: nothing left to score after cleaning");
-    expect(screen.getByRole("columnheader", { name: /P\(AI\)/ })).toHaveTextContent(
-      "alert ≥ 0.9964 · balanced ≥ 0.50",
-    );
+    await userEvent.click(screen.getByLabelText("Show scores"));
+    expect(row1).toHaveTextContent("Unlikely0.12 · balanced at 0.50");
+    expect(row2).toHaveTextContent("Very likely0.9981 · alert at 0.9964");
   });
 
-  it("explains the trace with its provisional calibration and 95% upper bound", async () => {
+  it("leads with a verdict sentence and states preliminary tuning once", async () => {
     server.use(...detailHandlers());
     renderApp(PATH);
     await timeline();
-    const legend = document.querySelector(".trace-legend")!;
-    expect(legend).toHaveTextContent("alerts at ≥ 1.20 (TR)");
-    expect(legend).toHaveTextContent("alerts at ≥ 8.00 (h)");
-    expect(legend).toHaveTextContent("Provisional");
-    expect(legend).toHaveTextContent("95% upper bound, 0 of 120 held-out");
-    expect(screen.getByRole("link", { name: "Rolling up at #2" })).toHaveAttribute(
+    expect(document.querySelector(".verdict-line")).toHaveTextContent(
+      "Very likely An AI agent very likely ran these commands.",
+    );
+    expect(screen.getAllByText("preliminary tuning")).toHaveLength(1);
+    const tip = screen.getByRole("button", { name: "Preliminary tuning: what it means" });
+    await userEvent.click(tip);
+    expect(document.querySelector(".model-footer")).toHaveTextContent(
+      "Tuned on a small test set (120 human sessions).",
+    );
+    const legend = document.querySelector("details.trace-legend")!;
+    expect(legend).not.toHaveAttribute("open");
+    expect(legend).toHaveTextContent("About this chart");
+    expect(legend).toHaveTextContent("alert level 1.20 (TR)");
+    expect(legend).toHaveTextContent("alert level 8.00 (h)");
+    expect(screen.getByRole("link", { name: /^AI-like from #2/ })).toHaveAttribute(
       "href",
       "#cmd-2",
     );
+    const tech = document.querySelector("details.tech")!;
+    expect(tech).toHaveTextContent("Rolling mean");
+    expect(tech).toHaveTextContent("95% upper bound, 0 of 120 held-out");
   });
 
-  it("keeps the capture heuristic in its own block", async () => {
+  it("keeps context signals in their own block, apart from the AI score", async () => {
     server.use(...detailHandlers());
     renderApp(PATH);
-    const h = await screen.findByRole("heading", { name: "Capture heuristic" });
+    const h = await screen.findByRole("heading", { name: /Context signals/ });
     const block = h.parentElement!;
-    expect(block).toHaveTextContent("Heuristic, not model");
-    expect(block).toHaveTextContent("It never enters the model");
+    expect(block).toHaveTextContent("not part of the AI score");
+    expect(block).toHaveTextContent("Terminalnone");
   });
 
-  it("sends triage as JSON with the CSRF token and announces the result", async () => {
+  it("closes as a resolution: records the review, then closes, with the CSRF token", async () => {
     const calls: { method: string; ct: string | null; csrf: string | null; body: unknown }[] = [];
     const record = async (request: Request) => {
       calls.push({
@@ -101,13 +114,13 @@ describe("alert detail", () => {
       ...detailHandlers(),
       http.patch("/api/v1/alerts/:id", async ({ request }) => {
         await record(request);
-        return HttpResponse.json({ ...ALERT_DETAIL, status: "triaged" });
+        return HttpResponse.json({ ...ALERT_DETAIL, status: "closed" });
       }),
       http.post("/api/v1/alerts/:id/verdict", async ({ request }) => {
         await record(request);
         return HttpResponse.json({
           ...ALERT_DETAIL,
-          session: { ...ALERT_DETAIL.session, verdict: "agent" },
+          session: { ...ALERT_DETAIL.session, verdict: "human" },
         });
       }),
       http.post("/api/v1/alerts/:id/notes", async ({ request }) => {
@@ -116,26 +129,20 @@ describe("alert detail", () => {
       }),
     );
     renderApp(PATH);
-    await userEvent.click(await screen.findByRole("button", { name: "Mark in review" }));
-    expect(await screen.findByText("Alert marked triaged.")).toBeInTheDocument();
-
-    await userEvent.click(screen.getByRole("button", { name: "Mark agent" }));
-    expect(await screen.findByText("Session marked agent.")).toBeInTheDocument();
-    expect(screen.getByRole("button", { name: "Mark agent" })).toHaveAttribute(
-      "aria-pressed",
-      "true",
-    );
+    expect(screen.queryByText(/The verdict labels the session/)).toBeNull();
+    await userEvent.click(await screen.findByText("Close as"));
+    await userEvent.click(screen.getByRole("button", { name: "Human (false alarm)" }));
+    expect(await screen.findByText("Alert closed as Human (false alarm).")).toBeInTheDocument();
 
     const box = screen.getByLabelText("Add a note");
     expect(box).toHaveAttribute("maxlength", "500");
     await userEvent.type(box, "checked parent process");
-    expect(screen.getByText("22 / 500 characters")).toBeInTheDocument();
     await userEvent.click(screen.getByRole("button", { name: "Add note" }));
     expect(await screen.findByText("Note added.")).toBeInTheDocument();
 
     expect(calls).toEqual([
-      { method: "PATCH", ct: "application/json", csrf: "csrf-1", body: { status: "triaged" } },
-      { method: "POST", ct: "application/json", csrf: "csrf-1", body: { verdict: "agent" } },
+      { method: "POST", ct: "application/json", csrf: "csrf-1", body: { verdict: "human" } },
+      { method: "PATCH", ct: "application/json", csrf: "csrf-1", body: { status: "closed" } },
       {
         method: "POST",
         ct: "application/json",
@@ -145,12 +152,48 @@ describe("alert detail", () => {
     ]);
   });
 
+  it("says plainly when the review stuck but closing failed", async () => {
+    server.use(
+      ...detailHandlers(),
+      http.post("/api/v1/alerts/:id/verdict", () =>
+        HttpResponse.json({
+          ...ALERT_DETAIL,
+          session: { ...ALERT_DETAIL.session, verdict: "agent" },
+        }),
+      ),
+      http.patch("/api/v1/alerts/:id", () => HttpResponse.json({ error: "boom" }, { status: 503 })),
+    );
+    renderApp(PATH);
+    await userEvent.click(await screen.findByText("Close as"));
+    await userEvent.click(screen.getByRole("button", { name: "AI agent" }));
+    expect(
+      await screen.findByText(
+        /^Recorded "AI agent", but couldn't close the alert: .*503.*retry\.$/,
+      ),
+    ).toBeInTheDocument();
+  });
+
+  it("starts a review from a new alert", async () => {
+    let body: unknown = null;
+    server.use(
+      ...detailHandlers(),
+      http.patch("/api/v1/alerts/:id", async ({ request }) => {
+        body = await request.json();
+        return HttpResponse.json({ ...ALERT_DETAIL, status: "triaged" });
+      }),
+    );
+    renderApp(PATH);
+    await userEvent.click(await screen.findByRole("button", { name: "Start review" }));
+    expect(await screen.findByText("Alert moved to In review.")).toBeInTheDocument();
+    expect(body).toEqual({ status: "triaged" });
+  });
+
   it("has no accessibility violations", async () => {
     server.use(...detailHandlers());
     const { container } = renderApp(PATH);
     await timeline();
     await waitFor(() => {
-      expect(within(container).getAllByText(/0.9981/).length).toBeGreaterThan(0);
+      expect(within(container).getAllByText("Very likely").length).toBeGreaterThan(0);
     });
     expect(await axe(container)).toHaveNoViolations();
   });

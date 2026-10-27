@@ -140,7 +140,11 @@ table.alerts {
   min-width: 68rem;
 }
 table.hosts {
-  min-width: 72rem;
+  min-width: 56rem;
+}
+table.alerts--queue,
+table.sessions {
+  min-width: 52rem;
 }
 table.releases {
   min-width: 60rem;
@@ -1009,5 +1013,317 @@ td.trace {
   }
   .model-grid {
     grid-template-columns: minmax(0, 1fr);
+  }
+}
+
+/* Phase 2: AI likelihood bands, toggletips, list badges */
+.band {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--sp-1h);
+  font-weight: 600;
+  white-space: nowrap;
+}
+.band--ai {
+  color: var(--ai);
+}
+.band--unc {
+  color: var(--unc);
+}
+.band--human {
+  color: var(--human);
+}
+.tt {
+  display: inline-flex;
+}
+.tt__btn {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--sp-1);
+  min-height: 1.5rem;
+  padding: 0 var(--sp-0);
+  margin: 0 calc(-1 * var(--sp-0));
+  font: inherit;
+  color: inherit;
+  text-align: left;
+  background: transparent;
+  border: 0;
+  border-radius: var(--r-sm);
+  cursor: pointer;
+}
+.tt__btn:hover,
+.tt__btn[aria-expanded="true"] {
+  background: var(--hover-bg);
+}
+.tt__i {
+  width: 0.875rem;
+  height: 0.875rem;
+  color: var(--text-2);
+}
+.tip--fixed {
+  position: fixed;
+  right: auto;
+  max-width: 18rem;
+  font-weight: 400;
+  white-space: normal;
+}
+.tip__line {
+  display: block;
+}
+.tag--test {
+  color: var(--text);
+  font-weight: 600;
+  border-style: dashed;
+  border-color: var(--control);
+}
+.user-root {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--sp-0);
+  color: var(--text);
+  font-weight: 600;
+}
+.user-root .icon {
+  width: 0.875rem;
+  height: 0.875rem;
+}
+.chip-heur {
+  white-space: normal;
+}
+.when__full {
+  display: none;
+  color: var(--text-2);
+}
+tr:focus-within .when__full {
+  display: inline;
+}
+.h-note {
+  margin-left: var(--sp-1);
+  font-size: var(--fs-sm);
+  font-weight: 400;
+  color: var(--text-2);
+}
+
+/* Severity summary strip: doubles as a filter over the loaded rows */
+.sev-strip {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--sp-1) var(--sp-2);
+  margin-bottom: var(--sp-2);
+}
+.sev-strip__btn {
+  display: inline-flex;
+  align-items: baseline;
+  gap: var(--sp-1);
+  min-height: var(--control-h-sm);
+  padding: 0 var(--sp-2h);
+  font: inherit;
+  font-size: var(--fs-sm);
+  color: var(--text);
+  background: transparent;
+  border: 1px solid var(--divider);
+  border-radius: var(--r-sm);
+  cursor: pointer;
+}
+.sev-strip__btn:hover {
+  background: var(--hover-bg);
+}
+.sev-strip__btn[aria-pressed="true"] {
+  background: var(--sel-bg);
+  border-color: var(--control);
+  box-shadow: inset 0 -2px 0 var(--brand);
+}
+.sev-strip__btn[disabled] {
+  color: var(--text-2);
+  cursor: default;
+}
+.sev-strip__n {
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+}
+.sev-strip__btn--high .sev-strip__n {
+  color: var(--sev-high);
+}
+.sev-strip__btn--medium .sev-strip__n {
+  color: var(--sev-medium);
+}
+.sev-strip__btn--low .sev-strip__n {
+  color: var(--sev-low);
+}
+p.load-more {
+  margin-top: var(--sp-2);
+}
+
+/* Detail pages: verdict sentence and the one honesty line */
+.summary-card {
+  display: grid;
+  gap: var(--sp-1);
+  margin-bottom: var(--sp-3);
+  padding: var(--sp-2h) var(--sp-3);
+  background: var(--surface);
+  border: 1px solid var(--divider);
+  border-radius: var(--r-md);
+}
+.verdict-line {
+  font-size: var(--fs-lg);
+  line-height: 1.4;
+}
+.verdict-line .band {
+  margin-right: var(--sp-1);
+}
+.model-footer {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0 var(--sp-0);
+  font-size: var(--fs-sm);
+  color: var(--text-2);
+}
+.trace-legend summary,
+details.tech summary {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--sp-1);
+  min-height: 1.5rem;
+  cursor: pointer;
+  color: var(--text-2);
+}
+.trace-legend summary .icon {
+  width: 0.875rem;
+  height: 0.875rem;
+}
+.trace-legend[open] summary {
+  margin-bottom: var(--sp-1);
+}
+details.tech summary h2 {
+  display: inline;
+  color: var(--text-2);
+}
+details.tech[open] summary h2 {
+  color: var(--text);
+}
+code.id {
+  overflow-wrap: anywhere;
+}
+
+/* "Close as" menu button */
+.menu-btn {
+  position: relative;
+}
+.menu-btn summary {
+  list-style: none;
+}
+.menu-btn summary::-webkit-details-marker {
+  display: none;
+}
+.menu-btn summary .icon {
+  width: 0.875rem;
+  height: 0.875rem;
+}
+.menu-btn__panel {
+  position: absolute;
+  left: 0;
+  top: calc(100% + var(--sp-1));
+  z-index: 10;
+  display: grid;
+  width: 15rem;
+  padding: var(--sp-1) var(--sp-2);
+  background: var(--elevated);
+  border: 1px solid var(--divider);
+  border-radius: var(--r-lg);
+  box-shadow: var(--shadow-overlay);
+}
+.menu-btn__panel .menu-item {
+  flex-wrap: wrap;
+  gap: 0 var(--sp-2);
+  padding-top: var(--sp-1);
+  padding-bottom: var(--sp-1);
+}
+.menu-btn__panel .menu-item[aria-pressed="true"] {
+  font-weight: 600;
+  box-shadow: inset 2px 0 0 var(--brand);
+}
+.menu-item__hint {
+  flex-basis: 100%;
+  font-size: var(--fs-sm);
+  font-weight: 400;
+  color: var(--text-2);
+}
+
+/* New rows keep a still tint when motion is reduced */
+@media (prefers-reduced-motion: reduce) {
+  tr.is-fresh td {
+    background-color: var(--fresh);
+  }
+}
+
+/* Narrow: list rows become two-line cards */
+@media (max-width: 40rem) {
+  table.alerts--queue,
+  table.sessions,
+  table.hosts {
+    display: block;
+    min-width: 0;
+  }
+  table.alerts--queue thead,
+  table.sessions thead,
+  table.hosts thead {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+  }
+  table.alerts--queue tbody,
+  table.sessions tbody,
+  table.hosts tbody {
+    display: grid;
+  }
+  table.alerts--queue tbody tr,
+  table.sessions tbody tr,
+  table.hosts tbody tr {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: var(--sp-1) var(--sp-2);
+    padding: var(--sp-2) var(--sp-2h);
+    border-bottom: 1px solid var(--divider);
+  }
+  table.alerts--queue tbody td,
+  table.alerts--queue tbody th,
+  table.sessions tbody td,
+  table.sessions tbody th,
+  table.hosts tbody td,
+  table.hosts tbody th {
+    display: block;
+    padding: 0 !important;
+    border: 0 !important;
+    white-space: normal;
+    text-align: left;
+  }
+  table.alerts--queue tbody td[data-label]::before,
+  table.sessions tbody td[data-label]::before,
+  table.hosts tbody td[data-label]::before {
+    content: attr(data-label);
+    display: block;
+    font-size: var(--fs-sm);
+    color: var(--text-2);
+  }
+  table.alerts--queue td.empty-row,
+  table.sessions td.empty-row,
+  table.hosts td.empty-row,
+  table.alerts--queue tr.is-loading td,
+  table.sessions tr.is-loading td,
+  table.hosts tr.is-loading td {
+    grid-column: 1 / -1;
+  }
+  table.sessions .col-started {
+    display: none;
+  }
+  .when__full {
+    display: block;
+  }
+  .table-scroll {
+    overflow-x: visible;
   }
 }

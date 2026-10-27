@@ -1,7 +1,8 @@
 import { describe, expect, it } from "vitest";
 import { crossings, cusumX, rollingX, RULE, traceScale } from "../components/Trace";
 import { CALIBRATION } from "../test/fixtures";
-import { modelVersion, prob } from "./format";
+import { age, coarse, modelVersion, prob } from "./format";
+import { commandBand, sessionLikelihood } from "./likelihood";
 import { splitRedactions } from "./redact";
 
 describe("splitRedactions", () => {
@@ -48,5 +49,73 @@ describe("threshold-normalised trace axis", () => {
       { seq: 2, stat: "rolling", up: true },
       { seq: 3, stat: "rolling", up: false },
     ]);
+  });
+});
+
+describe("sessionLikelihood (DESIGN.md bands)", () => {
+  // T_R 1, A_ref 3: margin = (R_max - 1) / 2.
+  const base = { n_kept: 10, n_min: 5, rolling_threshold: 1, cusum_threshold: 8, cusum_max: 0 };
+  const opts = { aRef: 3, ended: true, nEvents: 10 };
+  const band = (rollingMax: number, extra = {}) =>
+    sessionLikelihood({ ...base, rolling_max: rollingMax, ...extra }, opts);
+
+  it("maps the severity margin onto the band cut-offs 0.5 / 0.25 / 0", () => {
+    expect(band(3)).toMatchObject({ band: "very_likely", margin: 1 });
+    expect(band(2)).toMatchObject({ band: "very_likely", margin: 0.5 });
+    expect(band(1.9)).toMatchObject({ band: "likely" });
+    expect(band(1.5)).toMatchObject({ band: "likely", margin: 0.25 });
+    expect(band(1.4)).toMatchObject({ band: "unclear" });
+    expect(band(1)).toMatchObject({ band: "unclear", margin: 0 });
+    expect(band(0.5)).toMatchObject({ band: "unlikely" });
+  });
+  it("calls a CUSUM-only crossing unclear", () => {
+    expect(band(0.5, { cusum_max: 9 })).toMatchObject({ band: "unclear", by: "cusum" });
+  });
+  it("prefers the server's own margin when the snapshot has one", () => {
+    expect(band(1.1, { margin: 0.3 })).toMatchObject({ band: "likely", margin: 0.3 });
+  });
+  it("gives no band below the minimum count, and says why", () => {
+    const few = { ...base, rolling_max: 3, n_kept: 2 };
+    expect(sessionLikelihood(few, opts)).toEqual({ none: "too_short" });
+    expect(sessionLikelihood(few, { ...opts, ended: false })).toEqual({ none: "not_enough_yet" });
+    expect(sessionLikelihood(null, { ...opts, nMin: 5, nEvents: 1 })).toEqual({
+      none: "too_short",
+    });
+    expect(sessionLikelihood(null, { ...opts, ended: false, nEvents: 3 })).toEqual({
+      none: "scoring",
+    });
+    expect(sessionLikelihood({ ...base, rolling_max: 3 }, { ...opts, aRef: null })).toEqual({
+      none: "uncalibrated",
+    });
+  });
+  it("trusts an alert's stats even when the snapshot omits the count", () => {
+    const snap = { rolling_threshold: 1, rolling_max: 3 };
+    expect(sessionLikelihood(snap, { ...opts, alerted: true })).toMatchObject({
+      band: "very_likely",
+    });
+  });
+});
+
+describe("commandBand", () => {
+  const thr = { alert: 0.9964, balanced: 0.5 };
+  it("follows the API verdict, and never calls one command merely Likely", () => {
+    expect(commandBand(0.999, "ai", thr)).toBe("very_likely");
+    expect(commandBand(0.7, "lean_ai", thr)).toBe("unclear");
+    expect(commandBand(0.1, "human", thr)).toBe("unlikely");
+  });
+  it("falls back to the release thresholds without a verdict", () => {
+    expect(commandBand(0.9964, null, thr)).toBe("very_likely");
+    expect(commandBand(0.5, null, thr)).toBe("unclear");
+    expect(commandBand(0.49, null, thr)).toBe("unlikely");
+    expect(commandBand(0.9, null, null)).toBeNull();
+  });
+});
+
+describe("relative time", () => {
+  it("uses one coarse unit", () => {
+    expect(coarse(45)).toBe("45 s");
+    expect(coarse(566 * 60)).toBe("9 h");
+    expect(coarse(50 * 3600)).toBe("2 d");
+    expect(age("2026-10-25T00:00:00Z", Date.parse("2026-10-25T00:17:30Z"))).toBe("17 min ago");
   });
 });

@@ -29,12 +29,32 @@ export function duration(seconds: number): string {
   return h % 24 ? `${d} d ${h % 24} h` : `${d} d`;
 }
 
-/** Age of an ISO time relative to `now` (ms): "17 min ago". */
+/** One coarse unit for "how long ago": "45 s", "17 min", "9 h", "3 d". */
+export function coarse(seconds: number): string {
+  const s = Math.max(0, Math.round(seconds));
+  if (s < 60) return `${s} s`;
+  const m = Math.floor(s / 60);
+  if (m < 60) return `${m} min`;
+  const h = Math.floor(m / 60);
+  return h < 48 ? `${h} h` : `${Math.floor(h / 24)} d`;
+}
+
+/** Age of an ISO time relative to `now` (ms): "17 min ago", "9 h ago". */
 export function age(iso: string | null | undefined, now: number = Date.now()): string {
   if (!iso) return "never";
   const t = new Date(iso).getTime();
   if (Number.isNaN(t)) return "—";
-  return `${duration((now - t) / 1000)} ago`;
+  return `${coarse((now - t) / 1000)} ago`;
+}
+
+const MONTHS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
+
+/** "Oct 26, 16:21" (UTC), for list rows; the page says once that times are UTC. */
+export function shortUtc(iso: string | null | undefined): string {
+  if (!iso) return "—";
+  const d = new Date(iso);
+  if (Number.isNaN(d.getTime())) return "—";
+  return `${MONTHS[d.getUTCMonth()]} ${d.getUTCDate()}, ${pad(d.getUTCHours())}:${pad(d.getUTCMinutes())}`;
 }
 
 /**

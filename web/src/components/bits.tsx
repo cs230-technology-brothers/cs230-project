@@ -1,7 +1,8 @@
 import { Fragment, type ReactNode } from "react";
 import { ApiError } from "../api/client";
 import type { S, Severity as Sev } from "../api/queries";
-import { prob, SEV_LABEL } from "../lib/format";
+import { age, prob, SEV_LABEL, utc } from "../lib/format";
+import { BAND_CLS, BAND_LABEL, commandBand } from "../lib/likelihood";
 import { splitRedactions } from "../lib/redact";
 import { Icon, type IconName } from "./Icon";
 
@@ -44,48 +45,76 @@ export function Shape({ cls }: { cls: Cls }) {
   return <span className={`shape shape--${cls}`} aria-hidden="true" />;
 }
 
-const VERDICT: Record<"ai" | "lean_ai" | "human", { cls: Cls; label: string }> = {
-  ai: { cls: "ai", label: "AI" },
-  lean_ai: { cls: "unc", label: "Lean AI" },
-  human: { cls: "human", label: "Human" },
-};
-
 /**
- * One command's P(AI) with the release threshold it was judged against, always visible:
- * "▲ AI 0.9981 ≥ alert 0.9964". Without thresholds there is no class, only the number.
+ * One command's AI likelihood as a band ("▲ Very likely"). `raw` adds the P(AI) and the release threshold it was
+ * judged against: "0.9981 · alert at 0.9964".
  */
-export function CommandScore({
+export function CommandBand({
   p,
   verdict,
   thresholds,
+  raw = false,
 }: {
   p: number;
   verdict: "ai" | "lean_ai" | "human" | null;
   thresholds: S["Thresholds"] | null;
+  raw?: boolean;
 }) {
-  const v = verdict ? VERDICT[verdict] : null;
-  let thr: string;
-  if (!thresholds) thr = "no threshold";
-  else if (verdict === "ai") thr = `≥ alert ${prob(thresholds.alert)}`;
-  else if (verdict === "lean_ai") thr = `< alert ${prob(thresholds.alert)}`;
-  else thr = `< balanced ${prob(thresholds.balanced)}`;
+  const band = commandBand(p, verdict, thresholds);
+  let thr = "";
+  if (thresholds) {
+    thr =
+      p >= thresholds.balanced
+        ? ` · alert at ${prob(thresholds.alert)}`
+        : ` · balanced at ${prob(thresholds.balanced)}`;
+  }
   return (
-    <span className={`score score--${v?.cls ?? "unc"}`}>
-      {v && <Shape cls={v.cls} />}
-      {v && <span className="score__label">{v.label}</span>}
-      <span className="score__num">{prob(p)}</span>
-      <span className="score__thr">{thr}</span>
+    <span className={`score score--${band ? BAND_CLS[band] : "unc"}`}>
+      {band && <Shape cls={BAND_CLS[band]} />}
+      <span className="score__label">{band ? BAND_LABEL[band] : "Not judged"}</span>
+      {raw && (
+        <span className="score__thr">
+          {prob(p)}
+          {thr}
+        </span>
+      )}
     </span>
   );
 }
 
-/** The capture-path heuristic: dashed, never score-coloured, never inside a score. */
-export function HeuristicChip({ h }: { h: S["Heuristic"] }) {
+/** Unix user: "root" is marked with a shield, since it changes what a session can do. */
+export function UserLabel({ u }: { u: S["SessionUser"] }) {
+  if (u.uid === null) return <span className="none">unknown user</span>;
+  if (u.uid === 0) {
+    return (
+      <span className="user-root">
+        <Icon name="shield" />
+        root
+      </span>
+    );
+  }
+  return <span>uid {u.uid}</span>;
+}
+
+/** Replay hosts feed recorded sessions for testing; their alerts are not real activity. */
+export function TestBadge() {
   return (
-    <span className="chip-heur">
-      <span className="chip-heur__k">Heuristic, not model</span>
-      <span className="chip-heur__v">{h.summary ?? (h.flagged ? "flagged" : "None")}</span>
+    <span className="tag tag--test" title="Replayed test data, not live activity">
+      Test
     </span>
+  );
+}
+
+/**
+ * "9 h ago" with the full UTC time for screen readers, and visible on keyboard focus of the row
+ * (`tr:focus-within .when__full`), so it never depends on hover.
+ */
+export function RelTime({ iso, now }: { iso: string; now?: number }) {
+  return (
+    <time className="when" dateTime={iso} title={utc(iso)}>
+      <span>{age(iso, now)}</span>
+      <span className="when__full"> {utc(iso)}</span>
+    </time>
   );
 }
 

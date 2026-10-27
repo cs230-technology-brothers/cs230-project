@@ -6,15 +6,15 @@ import {
   type SessionFilters,
   type Severity as Sev,
 } from "../api/queries";
-import { ErrorNotice, HeuristicChip, Severity, Status } from "../components/bits";
-import { SessionEvidence } from "../components/Evidence";
-import { count, SEV_LABEL, utc } from "../lib/format";
+import { ErrorNotice, RelTime, Severity, Status, TestBadge, UserLabel } from "../components/bits";
+import { ContextBadge, LikelihoodCell } from "../components/Evidence";
+import { count, SEV_LABEL } from "../lib/format";
 import { usePageTitle } from "../lib/title";
-import { verdictLabel } from "./session/panels";
 
-const COLS = 8;
+const COLS = 7;
 const VERDICTS = ["agent", "human", "mixed", "none"] as const;
 const SEVERITIES: Sev[] = ["info", "low", "medium", "high"];
+const REVIEW_LABEL = { agent: "AI agent", human: "Human (false alarm)", mixed: "Both" } as const;
 
 function filtersFrom(p: URLSearchParams): SessionFilters {
   const f: SessionFilters = {};
@@ -30,7 +30,7 @@ function filtersFrom(p: URLSearchParams): SessionFilters {
   return f;
 }
 
-function SessionRow({ s }: { s: S["SessionSummary"] }) {
+function SessionRow({ s, aRef }: { s: S["SessionSummary"]; aRef: number | null | undefined }) {
   const navigate = useNavigate();
   const to = `/sessions/${s.id}`;
   return (
@@ -39,37 +39,49 @@ function SessionRow({ s }: { s: S["SessionSummary"] }) {
         if (!(e.target instanceof Element) || !e.target.closest("a, button")) void navigate(to);
       }}
     >
-      <td title={utc(s.started_at)}>
+      <td data-label="Last activity">
+        <RelTime iso={s.last_event_at ?? s.started_at} />
+      </td>
+      <td data-label="Host / user">
         <Link className="row-link" to={to}>
-          {utc(s.started_at)}
+          {s.host.name}
         </Link>
+        {s.host.kind === "replay" && <TestBadge />}
+        <span className="cell-sub">
+          <UserLabel u={s.user} />
+        </span>
       </td>
-      <td>
-        {s.host.name}
-        {s.host.kind === "replay" && <span className="tag">replay</span>}
+      <td data-label="Commands" className="num">
+        {s.n_events.toLocaleString("en-US")}
       </td>
-      <td>{s.user.uid === null ? "unknown" : `uid ${s.user.uid}`}</td>
-      <td className="num">{s.n_events.toLocaleString("en-US")}</td>
-      <td>
-        <SessionEvidence score={s.score} quarantined={s.scrub_quarantined} />
-      </td>
-      <td>
-        {s.heuristic.flagged || s.heuristic.summary ? (
-          <HeuristicChip h={s.heuristic} />
-        ) : (
-          <span className="none">None</span>
+      <td data-label="AI likelihood">
+        <LikelihoodCell
+          score={s.score}
+          aRef={aRef}
+          ended={s.ended_at !== null}
+          nEvents={s.n_events}
+        />
+        {s.heuristic.flagged && (
+          <span className="cell-sub">
+            <ContextBadge h={s.heuristic} />
+          </span>
         )}
       </td>
-      <td>
+      <td data-label="Alert">
         {s.alert ? (
           <span className="cell-pair">
             <Severity value={s.alert.severity} /> <Status value={s.alert.status} />
           </span>
         ) : (
-          <span className="none">None</span>
+          <span className="none">—</span>
         )}
       </td>
-      <td className={s.verdict ? undefined : "none"}>{verdictLabel(s.verdict)}</td>
+      <td data-label="Review" className={s.verdict ? undefined : "none"}>
+        {s.verdict ? REVIEW_LABEL[s.verdict] : "—"}
+      </td>
+      <td data-label="Started" className="col-started">
+        <RelTime iso={s.started_at} />
+      </td>
     </tr>
   );
 }
@@ -114,7 +126,7 @@ export function SessionsPage() {
   const q = useSessions(filters);
   const hosts = useHosts();
   const items = q.data?.pages.flatMap((p) => p.items) ?? [];
-  const release = q.data?.pages[0]?.release;
+  const aRef = q.data?.pages[0]?.release?.calibration?.a_ref;
   const set = (key: string, value: string) => {
     const next = new URLSearchParams(params);
     if (value) next.set(key, value);
@@ -130,7 +142,7 @@ export function SessionsPage() {
         <p className="meta">
           {q.isPending
             ? "Loading…"
-            : `${count(items.length, "session")}${q.hasNextPage ? " loaded" : ""} · newest activity first`}
+            : `${count(items.length, "session")}${q.hasNextPage ? " loaded" : ""}`}
         </p>
       </div>
       <form
@@ -167,7 +179,7 @@ export function SessionsPage() {
         />
         <Select
           id="f-sev"
-          label="Severity at least"
+          label="Min. severity"
           value={filters.min_severity ?? ""}
           options={[["", "Any"], ...SEVERITIES.map((s): [string, string] => [s, SEV_LABEL[s]])]}
           onChange={(v) => {
@@ -176,14 +188,14 @@ export function SessionsPage() {
         />
         <Select
           id="f-verdict"
-          label="Verdict"
+          label="Review"
           value={filters.verdict ?? ""}
           options={[
             ["", "Any"],
-            ["agent", "Agent"],
-            ["human", "Human"],
-            ["mixed", "Mixed"],
-            ["none", "None yet"],
+            ["agent", REVIEW_LABEL.agent],
+            ["human", REVIEW_LABEL.human],
+            ["mixed", REVIEW_LABEL.mixed],
+            ["none", "Not reviewed"],
           ]}
           onChange={(v) => {
             set("verdict", v);
@@ -205,22 +217,23 @@ export function SessionsPage() {
       <div className="table-scroll panel" role="region" aria-label="Session list" tabIndex={0}>
         <table className="alerts sessions">
           <caption className="sr-only">
-            Sessions, newest activity first. Open a session with its start time link.
+            Sessions, most recent activity first. Open a session with its host link.
           </caption>
           <thead>
             <tr>
-              <th scope="col">Started (UTC)</th>
-              <th scope="col">Host</th>
-              <th scope="col">User</th>
+              <th scope="col" aria-sort="descending">
+                Last activity <span aria-hidden="true">↓</span>
+              </th>
+              <th scope="col">Host / user</th>
               <th scope="col" className="num">
-                Events
+                Commands
               </th>
-              <th scope="col">
-                Evidence <span className="th-note">peak vs alert level</span>
-              </th>
-              <th scope="col">Capture heuristic</th>
+              <th scope="col">AI likelihood</th>
               <th scope="col">Alert</th>
-              <th scope="col">Verdict</th>
+              <th scope="col">Review</th>
+              <th scope="col" className="col-started">
+                Started
+              </th>
             </tr>
           </thead>
           <tbody>
@@ -231,18 +244,19 @@ export function SessionsPage() {
                 </tr>
               ))}
             {items.map((s) => (
-              <SessionRow key={s.id} s={s} />
+              <SessionRow key={s.id} s={s} aRef={aRef} />
             ))}
             {q.data && items.length === 0 && (
               <tr>
                 <td colSpan={COLS} className="empty-row">
-                  {filtered ? "No sessions match these filters" : "No sessions yet"}
-                  {release ? (
+                  {filtered ? (
+                    "No sessions match these filters."
+                  ) : (
                     <>
-                      {" "}
-                      · model <code>{release.tag}</code>
+                      <strong>No sessions yet.</strong> Sessions appear here as soon as an enrolled
+                      host runs a shell. <Link to="/hosts">Add a host</Link>
                     </>
-                  ) : null}
+                  )}
                 </td>
               </tr>
             )}

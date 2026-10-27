@@ -1,5 +1,7 @@
+import type { ReactNode } from "react";
 import type { S } from "../api/queries";
 import { stat } from "../lib/format";
+import { Icon } from "./Icon";
 
 /**
  * The trace gutter (DESIGN.md "Trace strip", architecture.md Q9). The server's session statistic is a rolling mean R
@@ -78,8 +80,13 @@ export function crossings(
 }
 
 export function crossingText(c: Crossing): string {
-  const what = c.stat === "rolling" ? "Rolling mean" : "CUSUM";
-  return `${what} crosses its alert level ${c.up ? "upward" : "downward"} at command ${c.seq}`;
+  const what = c.stat === "rolling" ? "Sustained AI-like commands" : "AI-like activity building up";
+  return `${what}: crosses its alert level ${c.up ? "upward" : "downward"} at command ${c.seq}`;
+}
+
+/** Short visible label of a crossing, e.g. "AI-like from #4". */
+export function crossingLabel(c: Crossing): string {
+  return c.up ? `AI-like from #${c.seq}` : `Back below at #${c.seq}`;
 }
 
 const mid = (a: number | null, b: number) => (a === null ? b : (a + b) / 2);
@@ -165,41 +172,43 @@ export function TraceCell({
   );
 }
 
-/** Visible legend under the timeline head: says plainly what the pen, the dotted line and the rule are. */
-export function TraceLegend({
-  scale,
-  cal,
-}: {
-  scale: TraceScale;
-  cal: S["CalibrationSummary"] | null | undefined;
-}) {
+/** The trace legend, collapsed under "About this chart": says plainly what the pen, the dotted line and the rule are. */
+export function TraceLegend({ scale }: { scale: TraceScale }) {
+  let body: ReactNode;
   if (scale.tr === null) {
-    return (
-      <p className="trace-legend">
-        <span className="lg-pen" aria-hidden="true" /> Trace: average AI evidence (log-odds) of the
-        last {scale.k} scored commands; the dashed rule is P(AI) = 0.5. This release has no
-        calibration, so no session threshold exists and no alert can open.
+    body = (
+      <p>
+        <span className="lg-pen" aria-hidden="true" /> The line is the average AI evidence
+        (log-odds) of the last {scale.k} scored commands; the dashed rule is P(AI) = 0.5. This model
+        has no tuning yet, so no session alert level exists and no alert can open.
       </p>
     );
-  }
-  return (
-    <div className="trace-legend">
+  } else {
+    body = (
       <p>
-        <span className="lg-pen" aria-hidden="true" /> <strong>Rolling mean</strong>: average AI
-        evidence (log-odds) of the last {scale.k} scored commands; alerts at ≥ {stat(scale.tr)} (T
-        <sub>R</sub>).{" "}
+        <span className="lg-pen" aria-hidden="true" /> <strong>Sustained AI-like commands</strong>{" "}
+        (rolling mean): average AI evidence (log-odds) of the last {scale.k} scored commands; alert
+        level {stat(scale.tr)} (T<sub>R</sub>).{" "}
         {scale.h !== null && (
           <>
-            <span className="lg-cusum" aria-hidden="true" /> <strong>CUSUM</strong>: evidence that
-            keeps adding up; alerts at ≥ {stat(scale.h)} (h).{" "}
+            <span className="lg-cusum" aria-hidden="true" />{" "}
+            <strong>AI-like activity building up</strong> (CUSUM): evidence that keeps adding up;
+            alert level {stat(scale.h)} (h).{" "}
           </>
         )}
         <span className="lg-rule" aria-hidden="true" /> The dashed rule is each line's own alert
         level; right of it, the distance is the severity margin. Neither alerts before {scale.nMin}{" "}
         scored commands (hollow dot).
       </p>
-      <CalibrationNote cal={cal} />
-    </div>
+    );
+  }
+  return (
+    <details className="trace-legend">
+      <summary>
+        About this chart <Icon name="info" />
+      </summary>
+      {body}
+    </details>
   );
 }
 

@@ -1,25 +1,39 @@
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { Link, useNavigate, useSearchParams } from "react-router";
-import { ALERT_POLL_MS, useAlerts, type AlertStatus, type S } from "../api/queries";
-import { ErrorNotice, HeuristicChip, Severity, Status } from "../components/bits";
-import { SessionEvidence, triggerLabel } from "../components/Evidence";
-import { age, count, utc, utcTime } from "../lib/format";
+import {
+  useAlerts,
+  useHosts,
+  type AlertStatus,
+  type S,
+  type Severity as Sev,
+} from "../api/queries";
+import { ErrorNotice, RelTime, Severity, Status, TestBadge, UserLabel } from "../components/bits";
+import { ContextBadge, LikelihoodCell, triggerLabel } from "../components/Evidence";
+import { age, count, SEV_LABEL, utcTime } from "../lib/format";
 import { usePageTitle } from "../lib/title";
 
 const FILTERS: { key: string; label: string; status: AlertStatus[] | null }[] = [
   { key: "open", label: "Open", status: ["new", "triaged"] },
-  { key: "new", label: "New", status: ["new"] },
   { key: "triaged", label: "In review", status: ["triaged"] },
   { key: "closed", label: "Closed", status: ["closed"] },
   { key: "all", label: "All", status: null },
 ];
-const COLS = 8;
+const SEVERITIES: Sev[] = ["high", "medium", "low", "info"];
+const COLS = 6;
 
-function userLabel(u: S["SessionUser"]): string {
-  return u.uid === null ? "unknown user" : `uid ${u.uid}`;
+function isSev(v: string | null): v is Sev {
+  return v !== null && (SEVERITIES as string[]).includes(v);
 }
 
-function AlertRow({ a, fresh }: { a: S["AlertItem"]; fresh: boolean }) {
+function AlertRow({
+  a,
+  fresh,
+  aRef,
+}: {
+  a: S["AlertItem"];
+  fresh: boolean;
+  aRef: number | null | undefined;
+}) {
   const navigate = useNavigate();
   const to = `/alerts/${a.id}`;
   const cls = [a.status === "closed" ? "is-closed" : "", fresh ? "is-fresh" : ""].join(" ").trim();
@@ -31,51 +45,88 @@ function AlertRow({ a, fresh }: { a: S["AlertItem"]; fresh: boolean }) {
         if (!(e.target instanceof Element) || !e.target.closest("a, button")) void navigate(to);
       }}
     >
-      <td>
+      <td data-label="Severity">
         <Severity value={a.severity} />
       </td>
-      <td>
+      <td data-label="Host / user">
         <Link className="row-link" to={to}>
           {a.session.host.name}
         </Link>
-        {a.session.host.kind === "replay" && <span className="tag">replay</span>}
-      </td>
-      <td>
-        {userLabel(a.session.user)}
-        <span className="cell-sub" title={utc(a.session.started_at)}>
-          {" "}
-          · {utcTime(a.session.started_at)}
+        {a.session.host.kind === "replay" && <TestBadge />}
+        <span className="cell-sub">
+          <UserLabel u={a.session.user} />
         </span>
       </td>
-      <td>{triggerLabel(a.trigger)}</td>
-      <td>
-        <SessionEvidence
-          score={a.session.score}
-          trigger={a.trigger}
-          quarantined={a.session.scrub_quarantined}
-        />
-      </td>
-      <td>
-        {a.session.heuristic.flagged || a.session.heuristic.summary ? (
-          <HeuristicChip h={a.session.heuristic} />
-        ) : (
-          <span className="none">None</span>
+      <td data-label="Reason">
+        {triggerLabel(a.trigger)}
+        {a.session.heuristic.flagged && (
+          <span className="cell-sub">
+            <ContextBadge h={a.session.heuristic} />
+          </span>
         )}
       </td>
-      <td title={utc(a.opened_at)}>{age(a.opened_at)}</td>
-      <td>
+      <td data-label="AI likelihood">
+        <LikelihoodCell
+          score={a.session.score}
+          aRef={aRef}
+          ended={a.session.ended_at !== null}
+          nEvents={a.session.n_events}
+          quarantined={a.session.scrub_quarantined}
+          trigger={a.trigger}
+        />
+      </td>
+      <td data-label="Opened">
+        <RelTime iso={a.opened_at} />
+      </td>
+      <td data-label="Status">
         <Status value={a.status} />
       </td>
     </tr>
   );
 }
 
+/** Calm empty state: say what is being watched, so "nothing" reads as good news, not as a broken page. */
+function AllQuiet({ what }: { what: string }) {
+  const hosts = useHosts();
+  const list = hosts.data?.items ?? [];
+  const watched = list.filter((h) => h.status !== "disabled" && h.kind === "sensor");
+  const reporting = watched.filter(
+    (h) => h.health.status === "healthy" || h.health.status === "warning",
+  );
+  const last = list
+    .map((h) => h.last_seen_at)
+    .filter((t): t is string => t !== null)
+    .sort()
+    .at(-1);
+  return (
+    <>
+      <strong>No {what}alerts.</strong>{" "}
+      {hosts.data &&
+        (watched.length === 0 ? (
+          <>
+            No sensor hosts are enrolled yet. <Link to="/hosts">Add a host</Link> to start
+            monitoring.
+          </>
+        ) : (
+          <>
+            {reporting.length} of {count(watched.length, "host")} reporting
+            {last ? ` · last report ${age(last)}` : ""}.
+          </>
+        ))}
+    </>
+  );
+}
+
 export function AlertsPage() {
   const [params, setParams] = useSearchParams();
   const filter = FILTERS.find((f) => f.key === params.get("status")) ?? FILTERS[0]!;
+  const sevParam = params.get("sev");
+  const sev = isSev(sevParam) ? sevParam : null;
   const q = useAlerts(filter.status);
-  const page = q.data;
-  const newCount = page?.new_count ?? 0;
+  const pages = q.data?.pages;
+  const first = pages?.[0];
+  const items = useMemo(() => pages?.flatMap((p) => p.items), [pages]);
+  const newCount = first?.new_count ?? 0;
   usePageTitle(newCount > 0 ? `(${newCount}) Alerts` : "Alerts");
 
   // Announce growth of the global `new` count; mark rows not seen before under the same filter.
@@ -84,13 +135,13 @@ export function AlertsPage() {
   const lastNew = useRef<number | null>(null);
   const seen = useRef<{ key: string; ids: Set<string> } | null>(null);
   useEffect(() => {
-    if (!page || q.isPlaceholderData) return;
-    if (lastNew.current !== null && page.new_count > lastNew.current) {
-      const n = page.new_count - lastNew.current;
+    if (!first || !items || q.isPlaceholderData) return;
+    if (lastNew.current !== null && first.new_count > lastNew.current) {
+      const n = first.new_count - lastNew.current;
       setAnnounce(`${count(n, "new alert")} at ${utcTime(new Date().toISOString())} UTC`);
     }
-    lastNew.current = page.new_count;
-    const ids = page.items.map((a) => a.id);
+    lastNew.current = first.new_count;
+    const ids = items.map((a) => a.id);
     if (seen.current?.key === filter.key) {
       const before = seen.current.ids;
       const added = ids.filter((id) => !before.has(id));
@@ -100,17 +151,36 @@ export function AlertsPage() {
       seen.current = { key: filter.key, ids: new Set(ids) };
       setFresh(new Set());
     }
-  }, [page, q.isPlaceholderData, filter.key]);
+  }, [first, items, q.isPlaceholderData, filter.key]);
 
-  const release = page?.release;
+  const setParam = (k: string, v: string | null) => {
+    const next = new URLSearchParams(params);
+    if (v === null) next.delete(k);
+    else next.set(k, v);
+    setParams(next);
+  };
+  const bySev = new Map<Sev, number>();
+  for (const a of items ?? []) bySev.set(a.severity, (bySev.get(a.severity) ?? 0) + 1);
+  const shown = sev ? items?.filter((a) => a.severity === sev) : items;
+  const aRef = first?.release?.calibration?.a_ref;
+  const what = filter.key === "all" ? "" : `${filter.label.toLowerCase()} `;
+
   return (
     <section aria-labelledby="page-h">
       <div className="section-head">
         <h1 id="page-h">Alerts</h1>
         <p className="meta">
-          {q.isPending
-            ? "Loading…"
-            : `${count(newCount, "new alert")} · sorted by severity, then age · refreshes every ${ALERT_POLL_MS / 1000} s`}
+          {q.isPending ? (
+            "Loading…"
+          ) : (
+            <>
+              {count(newCount, "new alert")} ·{" "}
+              <span className="live">
+                <span className="live__dot" aria-hidden="true" />
+                Live<span className="sr-only">, updates every 10 seconds</span>
+              </span>
+            </>
+          )}
         </p>
         <fieldset className="segmented">
           <legend className="sr-only">Show alerts</legend>
@@ -129,25 +199,44 @@ export function AlertsPage() {
           ))}
         </fieldset>
       </div>
+      {items && items.length > 0 && (
+        <div className="sev-strip" role="group" aria-label="Filter by severity">
+          {SEVERITIES.map((s) => {
+            const n = bySev.get(s) ?? 0;
+            return (
+              <button
+                key={s}
+                type="button"
+                className={`sev-strip__btn sev-strip__btn--${s}`}
+                aria-pressed={sev === s}
+                disabled={n === 0 && sev !== s}
+                onClick={() => {
+                  setParam("sev", sev === s ? null : s);
+                }}
+              >
+                <span className="sev-strip__n">{n}</span> {SEV_LABEL[s]}
+              </button>
+            );
+          })}
+          {q.hasNextPage && <span className="meta">in the first {items.length} loaded</span>}
+        </div>
+      )}
       <p className="sr-only" role="status" aria-live="polite">
         {announce}
       </p>
       {q.isError && <ErrorNotice what="alerts" error={q.error} retry={() => void q.refetch()} />}
       <div className="table-scroll panel" role="region" aria-label="Alert queue" tabIndex={0}>
-        <table className="alerts">
+        <table className="alerts alerts--queue">
           <caption className="sr-only">
-            {filter.label} alerts, highest severity first. Open an alert with its host link.
+            {filter.label} alerts{sev ? `, ${SEV_LABEL[sev]} only` : ""}, highest severity first.
+            Open an alert with its host link.
           </caption>
           <thead>
             <tr>
               <th scope="col">Severity</th>
-              <th scope="col">Host</th>
-              <th scope="col">Session</th>
-              <th scope="col">Trigger</th>
-              <th scope="col">
-                Evidence <span className="th-note">peak vs alert level</span>
-              </th>
-              <th scope="col">Capture heuristic</th>
+              <th scope="col">Host / user</th>
+              <th scope="col">Reason</th>
+              <th scope="col">AI likelihood</th>
               <th scope="col">Opened</th>
               <th scope="col">Status</th>
             </tr>
@@ -159,28 +248,51 @@ export function AlertsPage() {
                   <td colSpan={COLS} />
                 </tr>
               ))}
-            {page?.items.map((a) => (
-              <AlertRow key={a.id} a={a} fresh={fresh.has(a.id)} />
+            {shown?.map((a) => (
+              <AlertRow key={a.id} a={a} fresh={fresh.has(a.id)} aRef={aRef} />
             ))}
-            {page && page.items.length === 0 && (
+            {items && items.length === 0 && (
               <tr>
                 <td colSpan={COLS} className="empty-row">
-                  No {filter.key === "all" ? "" : `${filter.label.toLowerCase()} `}alerts
-                  {release ? (
-                    <>
-                      {" "}
-                      · model <code>{release.tag}</code>
-                    </>
+                  {filter.key === "open" ? (
+                    <AllQuiet what={what} />
                   ) : (
-                    " · no model release is active"
+                    <strong>No {what}alerts.</strong>
                   )}
+                </td>
+              </tr>
+            )}
+            {sev && shown && shown.length === 0 && items && items.length > 0 && (
+              <tr>
+                <td colSpan={COLS} className="empty-row">
+                  No {SEV_LABEL[sev]} alerts here.{" "}
+                  <button
+                    type="button"
+                    className="btn btn--sm btn--ghost"
+                    onClick={() => {
+                      setParam("sev", null);
+                    }}
+                  >
+                    Show all severities
+                  </button>
                 </td>
               </tr>
             )}
           </tbody>
         </table>
       </div>
-      {page?.next_cursor && <p className="meta">Showing the first {page.items.length} alerts.</p>}
+      {q.hasNextPage && (
+        <p className="load-more">
+          <button
+            type="button"
+            className="btn"
+            disabled={q.isFetchingNextPage}
+            onClick={() => void q.fetchNextPage()}
+          >
+            {q.isFetchingNextPage ? "Loading…" : "Load more alerts"}
+          </button>
+        </p>
+      )}
     </section>
   );
 }

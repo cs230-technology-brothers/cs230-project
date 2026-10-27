@@ -1,4 +1,4 @@
-import { useState, type FormEvent } from "react";
+import { useRef, useState, type FormEvent } from "react";
 import { useParams } from "react-router";
 import {
   useAddNote,
@@ -9,43 +9,67 @@ import {
   type S,
   type Verdict,
 } from "../api/queries";
-import { ErrorNotice, Fact, Facts, Severity, Status, describeError } from "../components/bits";
-import { triggerLabel } from "../components/Evidence";
-import { CalibrationNote } from "../components/Trace";
-import { age, pct, stat, utc } from "../lib/format";
+import { ErrorNotice, Severity, Status, UserLabel, describeError, Fact } from "../components/bits";
+import { ModelFooter, VerdictSentence, triggerLabel } from "../components/Evidence";
+import { Icon } from "../components/Icon";
+import { age, pct, SEV_LABEL, shortUtc, stat, utc } from "../lib/format";
+import { sessionLikelihood } from "../lib/likelihood";
 import { usePageTitle } from "../lib/title";
-import { HeuristicBlock, ScoredFacts, SessionFacts, verdictLabel } from "./session/panels";
+import { ContextBlock, SessionFacts, TechnicalDetails, verdictLabel } from "./session/panels";
 import { Timeline } from "./session/Timeline";
 
 const NOTE_MAX = 500;
-const VERDICTS: Verdict[] = ["agent", "human", "mixed"];
 
+const RESOLUTIONS: { v: Verdict; label: string; hint?: string }[] = [
+  { v: "agent", label: "AI agent" },
+  { v: "human", label: "Human (false alarm)" },
+  { v: "mixed", label: "Both", hint: "A person and an AI agent took turns." },
+];
+
+/**
+ * "Close as ▾": records the review (verdict) first, then closes. Two API calls, so a failure of the second says plainly
+ * that the first one stuck. On a closed alert the same menu only relabels the session.
+ */
 function Triage({ a }: { a: S["AlertDetail"] }) {
   const status = useSetStatus(a.id);
   const verdict = useSetVerdict(a.id);
   const [said, setSaid] = useState("");
+  const menu = useRef<HTMLDetailsElement>(null);
   const busy = status.isPending || verdict.isPending;
   const current = a.session.verdict;
+  const closed = a.status === "closed";
 
-  const setStatus = (to: "triaged" | "closed") => {
-    status.mutate(to, {
+  const review = () => {
+    status.mutate("triaged", {
       onSuccess: () => {
-        setSaid(to === "closed" ? "Alert closed." : "Alert marked triaged.");
+        setSaid("Alert moved to In review.");
       },
       onError: (e) => {
         setSaid(`Couldn't change the status: ${describeError(e)}.`);
       },
     });
   };
-  const setVerdict = (v: Verdict) => {
-    verdict.mutate(v, {
-      onSuccess: () => {
-        setSaid(`Session marked ${verdictLabel(v).toLowerCase()}.`);
-      },
-      onError: (e) => {
-        setSaid(`Couldn't record the verdict: ${describeError(e)}.`);
-      },
-    });
+  const resolve = async (v: Verdict) => {
+    if (menu.current) menu.current.open = false;
+    const label = verdictLabel(v);
+    try {
+      await verdict.mutateAsync(v);
+    } catch (e) {
+      setSaid(`Couldn't record "${label}": ${describeError(e)}. The alert is still open.`);
+      return;
+    }
+    if (closed) {
+      setSaid(`Session labelled ${label}.`);
+      return;
+    }
+    try {
+      await status.mutateAsync("closed");
+      setSaid(`Alert closed as ${label}.`);
+    } catch (e) {
+      setSaid(
+        `Recorded "${label}", but couldn't close the alert: ${describeError(e)}. Choose Close as again to retry.`,
+      );
+    }
   };
 
   return (
@@ -54,56 +78,43 @@ function Triage({ a }: { a: S["AlertDetail"] }) {
       <div className="triage-row">
         <Status value={a.status} />
         {a.status === "new" && (
-          <button
-            type="button"
-            className="btn"
-            disabled={busy}
-            onClick={() => {
-              setStatus("triaged");
-            }}
-          >
-            Mark in review
+          <button type="button" className="btn" disabled={busy} onClick={review}>
+            Start review
           </button>
         )}
-        {a.status !== "closed" && (
-          <button
-            type="button"
-            className="btn"
-            disabled={busy}
-            onClick={() => {
-              setStatus("closed");
-            }}
+        <details className="menu-btn" ref={menu}>
+          <summary className={closed ? "btn" : "btn btn--primary"} aria-disabled={busy}>
+            {closed ? "Relabel as" : "Close as"}
+            <Icon name="chevron-down" />
+          </summary>
+          <div
+            className="menu-btn__panel"
+            role="group"
+            aria-label={closed ? "Relabel as" : "Close as"}
           >
-            Close alert
-          </button>
-        )}
+            {RESOLUTIONS.map((r) => (
+              <button
+                key={r.v}
+                type="button"
+                className="menu-item"
+                disabled={busy}
+                aria-pressed={current === r.v}
+                onClick={() => void resolve(r.v)}
+              >
+                <span>{r.label}</span>
+                {r.hint && <span className="menu-item__hint">{r.hint}</span>}
+              </button>
+            ))}
+          </div>
+        </details>
       </div>
-      {a.status === "closed" && (
-        <p>Closed {age(a.closed_at)}. It reopens only if its severity later rises.</p>
+      {closed && (
+        <p className="meta">
+          Closed {age(a.closed_at)}
+          {current ? ` as ${verdictLabel(current)}` : ""}. It reopens only if its severity later
+          rises.
+        </p>
       )}
-      <div className="triage-row" role="group" aria-labelledby="verdict-h">
-        <span id="verdict-h" className="triage-k">
-          Verdict
-        </span>
-        {VERDICTS.map((v) => (
-          <button
-            key={v}
-            type="button"
-            className="btn"
-            aria-pressed={current === v}
-            disabled={busy}
-            onClick={() => {
-              setVerdict(v);
-            }}
-          >
-            Mark {v}
-          </button>
-        ))}
-      </div>
-      <p className="triage-hint">
-        The verdict labels the session for export and is independent of the status. Close a false
-        alarm with verdict human; mixed means a human and an agent took turns.
-      </p>
       <p className="verdict-status" role="status">
         {said}
       </p>
@@ -111,46 +122,33 @@ function Triage({ a }: { a: S["AlertDetail"] }) {
   );
 }
 
-function Evidence({ a, release }: { a: S["AlertDetail"]; release: S["ReleaseRef"] | null }) {
+/** The alert snapshot's raw numbers, at the top of Technical details. */
+function SnapshotFacts({ a }: { a: S["AlertDetail"] }) {
   const s = a.snapshot;
   return (
-    <div className="side-block">
-      <h2>Why it alerted</h2>
-      <Facts>
-        <Fact k="Severity">
-          <Severity value={a.severity} />
-          {s.margin != null && <span className="cell-sub"> · margin {stat(s.margin)}</span>}
-        </Fact>
-        <Fact k="Trigger">
-          {triggerLabel(a.trigger)} at <a href={`#cmd-${a.trigger_seq}`}>#{a.trigger_seq}</a>
-        </Fact>
-        {a.trigger === "scrub_evasion" ? (
-          <Fact k="Quarantined">
-            {s.scrub_quarantined ?? a.session.scrub_quarantined} events. Not model evidence: the
-            scrubber refused text it could not clean.
+    <>
+      <Fact k="Trigger">
+        {a.trigger} at <a href={`#cmd-${a.trigger_seq}`}>#{a.trigger_seq}</a>
+        {s.margin != null && ` · margin ${stat(s.margin)}`}
+      </Fact>
+      {a.trigger === "scrub_evasion" ? (
+        <Fact k="Quarantined">{s.scrub_quarantined ?? a.session.scrub_quarantined} commands</Fact>
+      ) : (
+        <>
+          <Fact k="Rolling mean">
+            peak {stat(s.rolling_max)} · alert ≥ {stat(s.rolling_threshold)}
           </Fact>
-        ) : (
-          <>
-            <Fact k="Rolling mean">
-              peak {stat(s.rolling_max)} · alert ≥ {stat(s.rolling_threshold)}
-            </Fact>
-            <Fact k="CUSUM">
-              peak {stat(s.cusum_max)} · alert ≥ {stat(s.cusum_threshold)}
-            </Fact>
-          </>
-        )}
-        <Fact k="Model">
-          <code>{s.release_tag ?? "—"}</code>
-          {s.runtime && ` · ${s.runtime}`}
-        </Fact>
-        <Fact k="Calibration">
-          {s.provisional ? "Provisional" : s.provisional === false ? "Calibrated" : "—"}
-          {s.alpha != null && ` · target ${pct(s.alpha, 0)} false alarms`}
-        </Fact>
-        <Fact k="Opened">{utc(a.opened_at)}</Fact>
-      </Facts>
-      <CalibrationNote cal={release?.calibration} />
-    </div>
+          <Fact k="CUSUM">
+            peak {stat(s.cusum_max)} · alert ≥ {stat(s.cusum_threshold)}
+          </Fact>
+        </>
+      )}
+      <Fact k="Tuning">
+        {s.provisional ? "Preliminary" : s.provisional === false ? "Final" : "—"}
+        {s.alpha != null && ` · target ${pct(s.alpha, 0)} false alarms`}
+      </Fact>
+      <Fact k="Opened">{utc(a.opened_at)}</Fact>
+    </>
   );
 }
 
@@ -177,7 +175,7 @@ function Notes({ a }: { a: S["AlertDetail"] }) {
     <div className="side-block notes">
       <h2>Notes</h2>
       {notes.length === 0 ? (
-        <p className="empty">No notes yet. Record a verdict, then add what you checked.</p>
+        <p className="empty">No notes yet.</p>
       ) : (
         <ol className="note-list">
           {notes.map((n) => (
@@ -197,6 +195,7 @@ function Notes({ a }: { a: S["AlertDetail"] }) {
             id="note"
             rows={3}
             maxLength={NOTE_MAX}
+            placeholder="What did you check?"
             value={text}
             aria-describedby="note-count"
             onChange={(e) => {
@@ -204,7 +203,7 @@ function Notes({ a }: { a: S["AlertDetail"] }) {
             }}
           />
           <span id="note-count" className="field__hint">
-            {text.length} / {NOTE_MAX} characters
+            {text.length > NOTE_MAX - 100 ? `${text.length} / ${NOTE_MAX} characters` : ""}
           </span>
         </div>
         <div>
@@ -220,21 +219,32 @@ function Notes({ a }: { a: S["AlertDetail"] }) {
   );
 }
 
+const WORD: Record<string, string> = {
+  new: "New",
+  triaged: "In review",
+  closed: "Closed",
+  agent: "AI agent",
+  human: "Human (false alarm)",
+  mixed: "Both",
+  ...SEV_LABEL,
+};
+const word = (v: unknown) => (typeof v === "string" ? (WORD[v] ?? v) : "none");
+
 function historyText(h: S["AlertHistoryEntry"]): string {
   const d = h.data;
   const change =
     typeof d["from"] === "string" || typeof d["to"] === "string"
-      ? `${String(d["from"] ?? "none")} → ${String(d["to"] ?? "none")}`
+      ? `${word(d["from"])} → ${word(d["to"])}`
       : null;
   switch (h.kind) {
     case "opened":
-      return `Opened${typeof d["severity"] === "string" ? ` (${d["severity"]})` : ""}`;
+      return `Alert opened${typeof d["severity"] === "string" ? ` (${word(d["severity"])})` : ""}`;
     case "severity":
       return `Severity ${change ?? "changed"}`;
     case "status":
       return `Status ${change ?? "changed"}`;
     case "verdict":
-      return `Verdict ${change ?? "set"}`;
+      return `Review ${change ?? "set"}`;
     case "note":
       return "Note added";
     case "reopened":
@@ -251,7 +261,7 @@ function History({ items }: { items: S["AlertHistoryEntry"][] }) {
           <li key={h.id}>
             <span>{historyText(h)}</span>
             <span className="meta">
-              {h.actor_email ?? "worker"} · {utc(h.created_at)}
+              {h.actor_email ?? "ROGUE"} · {utc(h.created_at)}
             </span>
           </li>
         ))}
@@ -267,6 +277,16 @@ export function AlertDetailPage() {
   const sq = useSessionDetail(a?.session.id ?? 0);
   const s = sq.data;
   usePageTitle(a ? `Alert on ${a.session.host.name}` : "Alert");
+  const snap = a?.snapshot;
+  const lk = a
+    ? sessionLikelihood(snap ?? null, {
+        aRef: snap?.a_ref ?? s?.release?.calibration?.a_ref,
+        nMin: s?.release?.calibration?.n_min,
+        ended: a.session.ended_at !== null,
+        nEvents: a.session.n_events,
+        alerted: a.trigger !== "scrub_evasion",
+      })
+    : null;
 
   return (
     <section aria-labelledby="page-h">
@@ -274,37 +294,51 @@ export function AlertDetailPage() {
         <h1 id="page-h">{a ? `Alert on ${a.session.host.name}` : "Alert"}</h1>
         {a ? (
           <p className="meta head-facts">
-            <Severity value={a.severity} /> · {triggerLabel(a.trigger)} · opened {age(a.opened_at)}
+            <Severity value={a.severity} /> · {triggerLabel(a.trigger)} ·{" "}
+            <UserLabel u={a.session.user} /> · opened {age(a.opened_at)} ({shortUtc(a.opened_at)}{" "}
+            UTC)
           </p>
         ) : (
           <p className="meta">{q.isPending ? "Loading…" : null}</p>
         )}
       </div>
       {q.isError && <ErrorNotice what="the alert" error={q.error} retry={() => void q.refetch()} />}
-      {a && (
-        <div className="detail-grid">
-          <div className="detail-side">
-            <Triage a={a} />
-            <Evidence a={a} release={s?.release ?? null} />
-            {s && <SessionFacts s={s} />}
-            {s && <ScoredFacts c={s.counts} />}
-            <HeuristicBlock h={s?.heuristic ?? a.session.heuristic} />
-            <Notes a={a} />
-            <History items={a.history} />
-          </div>
-          {sq.isError ? (
-            <ErrorNotice what="the session" error={sq.error} retry={() => void sq.refetch()} />
-          ) : s ? (
-            <Timeline
-              sessionId={s.id}
-              release={s.release}
-              nScoredKinds={s.counts.typed_line + s.counts.shell_c}
-              nAll={s.n_events}
+      {a && lk && (
+        <>
+          <div className="summary-card">
+            <VerdictSentence lk={lk} trigger={a.trigger} />
+            <ModelFooter
+              verb="Detected"
+              tag={snap?.release_tag}
+              cal={s?.release?.calibration}
+              provisional={snap?.provisional}
             />
-          ) : (
-            <p className="meta">Loading the session…</p>
-          )}
-        </div>
+          </div>
+          <div className="detail-grid">
+            <div className="detail-side">
+              <Triage a={a} />
+              {s && <SessionFacts s={s} />}
+              <ContextBlock h={s?.heuristic ?? a.session.heuristic} />
+              <Notes a={a} />
+              <History items={a.history} />
+              <TechnicalDetails s={s ?? null} score={s?.score ?? null} release={s?.release ?? null}>
+                <SnapshotFacts a={a} />
+              </TechnicalDetails>
+            </div>
+            {sq.isError ? (
+              <ErrorNotice what="the session" error={sq.error} retry={() => void sq.refetch()} />
+            ) : s ? (
+              <Timeline
+                sessionId={s.id}
+                release={s.release}
+                nScoredKinds={s.counts.typed_line + s.counts.shell_c}
+                nAll={s.n_events}
+              />
+            ) : (
+              <p className="meta">Loading the session…</p>
+            )}
+          </div>
+        </>
       )}
     </section>
   );

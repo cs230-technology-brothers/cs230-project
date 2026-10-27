@@ -1,9 +1,10 @@
 import { useMemo, useState } from "react";
 import { useEvents, type S } from "../../api/queries";
-import { CommandScore, CommandText, ErrorNotice } from "../../components/bits";
+import { CommandBand, CommandText, ErrorNotice } from "../../components/bits";
 import {
   TraceCell,
   TraceLegend,
+  crossingLabel,
   crossingText,
   crossings,
   traceScale,
@@ -46,13 +47,13 @@ function PieceList({
 }) {
   return (
     <details className="parts">
-      <summary>{count(pieces.length, "part")}</summary>
+      <summary>{count(pieces.length, "command")} in this line</summary>
       <ol>
         {pieces.map((p) => (
           <li key={p.part}>
             <span className="parts__n">Part {p.part + 1}</span>{" "}
             {p.status === "scored" && p.p_ai !== null ? (
-              <CommandScore p={p.p_ai} verdict={p.verdict} thresholds={thresholds} />
+              <CommandBand p={p.p_ai} verdict={p.verdict} thresholds={thresholds} raw />
             ) : (
               <span className="none">{reasonText(p.reason ?? p.status)}</span>
             )}
@@ -63,17 +64,20 @@ function PieceList({
   );
 }
 
-function ScoreCell({ e, thresholds }: { e: S["EventItem"]; thresholds: S["Thresholds"] | null }) {
+function ScoreCell({
+  e,
+  thresholds,
+  raw,
+}: {
+  e: S["EventItem"];
+  thresholds: S["Thresholds"] | null;
+  raw: boolean;
+}) {
   if (e.scoring === "scored" && e.p_ai !== null) {
     return (
       <>
-        <CommandScore p={e.p_ai} verdict={e.verdict} thresholds={thresholds} />
-        {e.pieces.length > 1 && (
-          <>
-            <span className="cell-sub">highest of the parts</span>
-            <PieceList pieces={e.pieces} thresholds={thresholds} />
-          </>
-        )}
+        <CommandBand p={e.p_ai} verdict={e.verdict} thresholds={thresholds} raw={raw} />
+        {raw && e.pieces.length > 1 && <PieceList pieces={e.pieces} thresholds={thresholds} />}
       </>
     );
   }
@@ -104,6 +108,7 @@ export function Timeline({
   nAll: number;
 }) {
   const [withExec, setWithExec] = useState(false);
+  const [raw, setRaw] = useState(false);
   const q = useEvents(sessionId, withExec);
   const events = useMemo(() => q.data?.pages.flatMap((p) => p.items) ?? [], [q.data]);
   const first = q.data?.pages[0];
@@ -134,26 +139,38 @@ export function Timeline({
         <label className="check">
           <input
             type="checkbox"
+            checked={raw}
+            onChange={(e) => {
+              setRaw(e.target.checked);
+            }}
+          />
+          Show scores
+        </label>
+        <label className="check">
+          <input
+            type="checkbox"
             checked={withExec}
             onChange={(e) => {
               setWithExec(e.target.checked);
             }}
           />
-          Show child exec (context only)
+          Show child processes (not scored)
         </label>
       </div>
-      <TraceLegend scale={scale} cal={cal} />
+      <TraceLegend scale={scale} />
       {cross.length > 0 && (
-        <nav className="crossings" aria-label="Trace crossings">
-          <span className="meta">Crossings:</span>
+        <nav className="crossings" aria-label="Where the session crossed its alert level">
           <ul>
-            {cross.map((c) => (
-              <li key={`${c.seq}-${c.stat}`}>
-                <a href={`#cmd-${c.seq}`} title={crossingText(c)}>
-                  {c.stat === "rolling" ? "Rolling" : "CUSUM"} {c.up ? "up" : "down"} at #{c.seq}
-                </a>
-              </li>
-            ))}
+            {cross
+              .filter((c, i) => cross.findIndex((d) => d.seq === c.seq && d.up === c.up) === i)
+              .map((c) => (
+                <li key={`${c.seq}-${c.stat}`}>
+                  <a href={`#cmd-${c.seq}`} title={crossingText(c)}>
+                    {crossingLabel(c)}
+                    <span className="sr-only"> ({crossingText(c)})</span>
+                  </a>
+                </li>
+              ))}
           </ul>
         </nav>
       )}
@@ -190,13 +207,12 @@ export function Timeline({
               </th>
               <th scope="col">Command</th>
               <th scope="col" className="col-score">
-                P(AI){" "}
-                {thresholds ? (
+                AI likelihood
+                {raw && thresholds && (
                   <span className="th-note">
-                    alert ≥ {prob(thresholds.alert)} · balanced ≥ {prob(thresholds.balanced)}
+                    P(AI); alert at {prob(thresholds.alert)} · balanced at{" "}
+                    {prob(thresholds.balanced)}
                   </span>
-                ) : (
-                  <span className="th-note">no thresholds</span>
                 )}
               </th>
             </tr>
@@ -223,7 +239,7 @@ export function Timeline({
                   <CommandNotes e={e} />
                 </td>
                 <td className="col-score">
-                  <ScoreCell e={e} thresholds={thresholds} />
+                  <ScoreCell e={e} thresholds={thresholds} raw={raw} />
                 </td>
               </tr>
             ))}

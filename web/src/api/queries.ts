@@ -42,15 +42,20 @@ export function useReleases() {
   });
 }
 
+export const ALERT_PAGE = 200;
+
+/** Polling refetches every loaded page, so "Load more" rows stay live too. */
 export function useAlerts(status: AlertStatus[] | null) {
-  return useQuery({
+  return useInfiniteQuery({
     queryKey: ["alerts", status ?? "all"],
-    queryFn: () =>
+    queryFn: ({ pageParam }) =>
       must(
         api.GET("/api/v1/alerts", {
-          params: { query: { status: status ?? undefined, limit: 200 } },
+          params: { query: { status: status ?? undefined, limit: ALERT_PAGE, cursor: pageParam } },
         }),
       ),
+    initialPageParam: null as string | null,
+    getNextPageParam: (last) => last.next_cursor,
     refetchInterval: ALERT_POLL_MS,
     placeholderData: keepPreviousData,
   });
@@ -122,11 +127,12 @@ export function useEvents(id: number, withExec: boolean) {
   });
 }
 
-export function useHosts() {
+export function useHosts(enabled = true) {
   return useQuery({
     queryKey: ["hosts"],
     queryFn: () => must(api.GET("/api/v1/hosts", { params: { query: { limit: 200 } } })),
     refetchInterval: 30_000,
+    enabled,
   });
 }
 

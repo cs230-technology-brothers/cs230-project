@@ -52,6 +52,7 @@ const PATHS = {
   ),
   "log-out": <path d="M15 4h3a2 2 0 0 1 2 2v12a2 2 0 0 1-2 2h-3M10 17l-5-5 5-5M5 12h11" />,
   plus: <path d="M12 5v14M5 12h14" />,
+  shield: <path d="M12 3l7.5 3v5.5c0 4.5-3.2 8-7.5 9.5-4.3-1.5-7.5-5-7.5-9.5V6Z" />,
   model: (
     <>
       <path d="M3 17l5-6 4 3 6-8 3 3" />
