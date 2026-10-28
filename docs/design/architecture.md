@@ -360,6 +360,7 @@ One role per process. A single shared role would let the table owner drop the au
 | `rogue_owner` | `migrate` only | owns the schema; DDL; issues the grants. Its URL is in no other container's environment |
 | `rogue_api` | `api` | DML on the application tables, including `event_context`, `session_context` and `ingest_batches`; it writes only `unscored` rows into `scores`; no DDL; `audit_log`: `INSERT` and `SELECT` only |
 | `rogue_worker` | `worker` | `SELECT` on `events` limited to the columns `id, session_pk, seq, ts, kind, text, status, nested_in` (not `batch_id`), and on `sessions` and `hosts`; DML on `jobs`, `scores`, `window_scores`, `session_scores`, `alerts`, `alert_events`, `exports`, `worker_heartbeats`, `model_releases`, `calibrations`, `active_release`; `INSERT` on `audit_log`; **no privilege on `event_context`, `session_context`, `ingest_batches`, `users`, `host_tokens`, `enrollment_tokens`, `auth_sessions`, `trusted_devices`, `rate_limits`**, so it never sees context or batch data |
+| `rogue_notifier` | `notifier` | reads alerts, their events, rules and group membership, and the columns `hosts(id, name)`, `sessions(id, host_id, uid)`, `events(id, session_pk, seq, kind, text, status, nested_in)`; DML on `notification_outbox`; **no privilege on the context tables, `users`, tokens, `audit_log` or scores** (see Notifications) |
 
 - **Bootstrap (`migrate`).** `migrate` runs first and connects with `ROGUE_DB_ADMIN_URL`, which no other service receives: the Postgres superuser in compose, the RDS or Cloud SQL admin user in the cloud. Step 1 creates or updates `rogue_owner`, `rogue_api` and `rogue_worker` idempotently (`CREATE ROLE`, or `ALTER ROLE … PASSWORD` if it exists) with the passwords from `ROGUE_DB_OWNER_PASSWORD`, `ROGUE_DB_API_PASSWORD` and `ROGUE_DB_WORKER_PASSWORD`, so a rotated password applies on the next run, and lets the owner create objects in the database. Step 2 reconnects as `rogue_owner` (`DATABASE_URL`) and runs the Alembic migrations under the advisory lock. Step 3 applies the grants above. The same path runs in compose and in the cloud; no `docker-entrypoint-initdb.d` script is involved.
 
@@ -537,6 +538,69 @@ pattern kind and lengths, never the pattern or the reason.
 `GET /sessions/{id}` and `GET /alerts/{id}` expose `suppressed_by {id, name}`, and `GET /overview` has
 `suppressed_sessions_7d` (sessions a rule matched in the last 7 days, test hosts only with `include_test`).
 
+### Notifications
+
+Email for new alert activity. The `notifier` service (`python -m rogue_server.notifier`, role `rogue_notifier`) reads
+the alerts the worker wrote and sends mail over SMTP; the API only manages rules and queues test emails.
+
+**Mail server settings are environment only.** `ROGUE_SMTP_HOST`, `_PORT`, `_SECURITY` (`starttls` default, `tls`,
+`none`), `_USERNAME`, `_PASSWORD` or `_PASSWORD_FILE`, `ROGUE_SMTP_FROM`. No route reads or writes them, so a stolen
+analyst or admin session cannot aim the notifier at another host or read a credential. The host must be a plain host
+name or IP; `none` is accepted for loopback and, in development, the compose mail catcher only; STARTTLS is never
+optional (a server that does not offer it fails the send before any credential is used). Without a host, mail is "not
+configured": rules can be edited and every matching event is recorded as `skipped` (`last_error: not_configured`),
+nothing is sent. The credentials reach the `notifier` container only.
+
+**Rules** (`notification_rules`, admin-managed, at most 100): name; 1 to 20 recipients; `min_severity`; optional
+`group_id` (a deleted group deletes its rules, so a rule never widens to every host); `events` (any of `opened`,
+`severity_raised`, `reopened`); `mode` `immediate` or `daily_digest` with `digest_hour` (UTC); `include_commands`
+(off by default); `enabled`. Recipients are validated as plain ASCII addresses (no display names, quoted parts, IP
+literals, whitespace or control characters), at most 254 characters, de-duplicated; the table has a check as well.
+Turning a rule on starts it from then (`active_since`): earlier events are not sent.
+
+**What is mailed.** Only what the worker decided: an alert opened, reopened, or its severity raised. Analyst actions
+(triage, notes, verdicts, reopen) are not. A mail has the host name, user id, severity, opened time, policy name and a
+link `ROGUE_PUBLIC_URL/alerts/<id>`. It has no command text unless the rule opted in; then an immediate mail carries at
+most 3 redacted commands (the scored units at and before the trigger), 200 characters each, with a reminder that
+redaction can miss things. A digest never has commands. The host name is the only free text from a host, so it and
+every other header value go through one cleaner (control and line-separator characters become spaces, length cap); the
+HTML escapes everything and has no images, scripts or remote content. Mail is for the analyst to open the UI, not to
+carry evidence.
+
+**Delivery** (`notification_outbox`, also the delivery log). One row per (rule, alert event), `UNIQUE (rule_id,
+alert_event_id)`: a restart or a second notifier never sends an event twice. Immediate rows are claimed one per
+transaction with `FOR UPDATE SKIP LOCKED`. A rule that has sent `ROGUE_NOTIFY_MAX_PER_RULE_HOUR` immediate mails in the
+last hour moves its queued rows to the digest, so a storm becomes one mail. A digest rule sends one mail per day after
+its hour with one line per alert (highest severity, events), at most 50 lines. A temporary SMTP failure retries with
+backoff (1, 5, 15, 60 minutes) up to 5 attempts; a permanent one (all recipients refused, a 5xx reply) fails at once.
+A row of a rule that was deleted or disabled while queued is `skipped`. Rows past 30 days are deleted.
+
+**Errors are codes.** `last_error` is one of a fixed list (`connect_failed`, `timeout`, `tls_unsupported`, `tls_failed`,
+`auth_failed`, `recipients_refused`, `rejected_<code>`, `no_recipients`, `bad_message`, `rule_disabled`, ...), never
+the library's text, which can echo addresses or banners. The notifier logs counts and codes only: no address, host
+name, subject or command.
+
+**Privileges.** `rogue_notifier` reads `alerts`, `alert_events`, `host_group_members`, `notification_rules`; the
+columns `hosts(id, name)`, `sessions(id, host_id, uid)` and `events(id, session_pk, seq, kind, text, status,
+nested_in)`; and owns `notification_outbox` (`SELECT, INSERT, UPDATE, DELETE`). It cannot touch `event_context`,
+`session_context`, `ingest_batches`, `users`, tokens, `audit_log` or any score table, and cannot change a rule. The
+API role manages rules and may insert a `test` outbox row (never update or delete one); the worker has no privilege on
+either table.
+
+**API.** Under `/api/v1/notifications`; analysts read, admins write with CSRF; every write is one transaction with its
+audit row (`notification_rule.created`, `.updated`, `.deleted`, `notification.test_requested`, holding ids, fields and
+recipient addresses, never SMTP settings).
+
+| Route | Notes |
+|---|---|
+| `GET /notifications/status` | `configured`, `from_address`, `host`, `port`, `security`, `max_per_rule_hour`, delivery `counts` for the last 24 hours (plus every queued row), `last_sent_at`, `last_failed_at`, `last_error`. No credentials. |
+| `GET /notifications/rules` | Newest first. |
+| `POST /notifications/rules` | Create. `422 unknown_group`, `409 too_many_rules`. |
+| `PATCH /notifications/rules/{id}` | Only the fields sent; `group_id: null` widens to every host. No audit row when nothing changes. |
+| `DELETE /notifications/rules/{id}` | `204`. Delivery rows keep the rule's name. |
+| `POST /notifications/test` | Queues a test email, `202`. The recipient must be on a rule or the admin's own address (`422 recipient_not_allowed`); 5 an hour per admin (`429 rate_limited`); `409 not_configured`. |
+| `GET /notifications/deliveries` | Newest first, keyset paged (`limit` 1 to 200, `cursor`). |
+
 ## 6. Web app
 
 - **Stack.** React, Vite and TypeScript in strict mode, in `web/` with its own `package.json`. TanStack Query for data (10 s polling on the alert queue; SSE later). `openapi-typescript` and `openapi-fetch` generate the typed client in `web/src/api/` from `web/openapi.json`. `just web-lint`, `web-test` and `web-e2e` wrap the npm scripts; once `web/` exists, `just lint` and `just test` cover it.
@@ -581,6 +645,8 @@ Compose project in `deploy/compose.yaml` with `deploy/.env.example`; Terraform l
 | `models` | `rogue-server` | none | `${ROGUE_MODELS_SOURCE}:/app/runs`, runs as `${ROGUE_MODELS_USER:-10001:10001}`; writes `serving/<run>` | default |
 | `api` | `rogue-server` | `8000` internal (`9100` metrics: phase 3) | `../dist:/dist:ro` (sensor packages); read-only fs, tmpfs `/tmp` | default |
 | `worker` | `rogue-server` | `9101` internal | `${ROGUE_MODELS_SOURCE}:/app/runs:ro`; the `${ROGUE_EXPORT_SOURCE}:/exports` mount arrives with the export job (phase 3) | default |
+| `notifier` | `rogue-server` | `9101` internal | none; SMTP settings and credentials by environment; networks `backend` and `mail` | default |
+| `mailpit` | `axllent/mailpit` | `127.0.0.1:8025` (web UI and API) | in memory; accepts mail on `mail`-network `:1025` only | `mail` (development) |
 | `proxy` | `rogue-web` (Caddy plus the SPA build; phase 1 ships a placeholder page) | `${ROGUE_BIND_ADDR:-127.0.0.1}:${ROGUE_HTTP_PORT:-8080}→8080`, plain HTTP (Caddy runs as uid 65532 on an unprivileged port, no capabilities, read-only fs) | tmpfs `/data` and `/config` | default |
 | `replay` | `rogue-server` | none | `../data:/data:ro`, `replay-state` (its host token), secret `replay_enroll_token` | `dev` |
 | `worker-gpu` | `rogue-server:*-cu130` | `9101` internal | as `worker` | `gpu` |
