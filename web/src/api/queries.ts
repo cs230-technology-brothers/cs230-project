@@ -464,3 +464,65 @@ export function useRemoveOverride() {
     ),
   );
 }
+
+// Suppression rules (Settings → Suppressions). A change shifts what the overview counts and what sessions show.
+export const suppressionsKey = ["suppressions"] as const;
+export type SuppressionRule = S["rogue_server__api__suppressions__schema__Rule"];
+export type SuppressionCreate = S["rogue_server__api__suppressions__schema__CreateRule"];
+export type SuppressionUpdate = S["rogue_server__api__suppressions__schema__UpdateRule"];
+export type SuppressionConditions = Omit<
+  S["rogue_server__api__suppressions__schema__PreviewRequest"],
+  "days"
+>;
+
+export function useSuppressions() {
+  return useQuery({
+    queryKey: suppressionsKey,
+    queryFn: () => must(api.GET("/api/v1/suppressions")),
+  });
+}
+
+function useSuppressionChange<V, R>(call: (v: V) => Promise<R>) {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: call,
+    onSuccess: () => {
+      void qc.invalidateQueries({ queryKey: suppressionsKey });
+      void qc.invalidateQueries({ queryKey: ["overview"] });
+    },
+  });
+}
+
+export function useCreateSuppression() {
+  return useSuppressionChange((body: SuppressionCreate) =>
+    must(api.POST("/api/v1/suppressions", { body })),
+  );
+}
+
+export function useUpdateSuppression() {
+  return useSuppressionChange((v: { id: string; body: SuppressionUpdate }) =>
+    must(
+      api.PATCH("/api/v1/suppressions/{rule_id}", {
+        params: { path: { rule_id: v.id } },
+        body: v.body,
+      }),
+    ),
+  );
+}
+
+export function useDeleteSuppression() {
+  return useSuppressionChange(async (id: string) => {
+    const { error, response } = await api.DELETE("/api/v1/suppressions/{rule_id}", {
+      params: { path: { rule_id: id } },
+    });
+    if (!response.ok) throw new ApiError(response.status, errorCode(error));
+  });
+}
+
+/** Stateless: which sessions of the last `days` would match these conditions now. */
+export function useSuppressionPreview() {
+  return useMutation({
+    mutationFn: (v: SuppressionConditions & { days: number }) =>
+      must(api.POST("/api/v1/suppressions/preview", { body: v })),
+  });
+}

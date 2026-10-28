@@ -517,3 +517,45 @@ export const GROUP_EMPTY: S["HostGroup"] = {
 
 export const groupsHandler = (items: S["HostGroup"][] = [GROUP, GROUP_EMPTY]) =>
   http.get("/api/v1/host-groups", () => HttpResponse.json({ items }));
+
+const DAY = 86_400_000;
+const inDays = (d: number) => new Date(Date.now() + d * DAY).toISOString();
+
+export const RULE: S["rogue_server__api__suppressions__schema__Rule"] = {
+  active: true,
+  created_at: T0,
+  created_by: "admin@lab.example",
+  effect: "suppress",
+  enabled: true,
+  expires_at: inDays(12),
+  group: null,
+  hit_count: 14,
+  host: { id: HOST.id, name: "web-01" },
+  id: "r0000000-0000-4000-8000-000000000001",
+  last_hit_at: new Date(Date.now() - 3 * 3_600_000).toISOString(),
+  name: "Ansible runs",
+  pattern: "ansible",
+  pattern_kind: "contains",
+  reason: "Nightly config management",
+  uid: 1000,
+};
+
+export const RULE_EXPIRED: S["rogue_server__api__suppressions__schema__Rule"] = {
+  ...RULE,
+  active: false,
+  effect: "lower",
+  expires_at: inDays(-3),
+  group: { id: GROUP.id, name: GROUP.name },
+  hit_count: 0,
+  host: null,
+  id: "r0000000-0000-4000-8000-000000000002",
+  last_hit_at: null,
+  name: "Old backup job",
+  pattern: "rsync -a",
+  pattern_kind: "prefix",
+  reason: "Backups before the migration",
+  uid: null,
+};
+
+export const rulesHandler = (items = [RULE, RULE_EXPIRED]) =>
+  http.get("/api/v1/suppressions", () => HttpResponse.json({ items }));

@@ -4,6 +4,7 @@ import { NavLink, Outlet } from "react-router";
 const SECTIONS: { to: string; label: string }[] = [
   { to: "/settings/detection", label: "Detection" },
   { to: "/settings/groups", label: "Host groups" },
+  { to: "/settings/suppressions", label: "Suppressions" },
   { to: "/settings/model", label: "Model" },
 ];
 

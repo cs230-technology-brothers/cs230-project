@@ -430,3 +430,38 @@
 .detection > .meta {
   margin: 0;
 }
+
+/* Suppressions */
+.alerts tr.is-expired > * {
+  color: var(--text-2);
+}
+.alerts tr.is-linked > * {
+  background: var(--sel-bg);
+}
+.supp-conditions,
+.supp-effect {
+  display: grid;
+  gap: var(--sp-2);
+  margin: 0;
+  padding: var(--sp-2);
+  border: 1px solid var(--divider);
+  border-radius: var(--r-sm);
+}
+.supp-conditions legend,
+.supp-effect legend {
+  padding: 0 var(--sp-1);
+  font-size: var(--fs-sm);
+  font-weight: 600;
+}
+.supp-pattern {
+  display: grid;
+  grid-template-columns: 9rem 1fr;
+  gap: var(--sp-2);
+}
+.supp-preview {
+  display: grid;
+  gap: var(--sp-1h);
+}
+.supp-preview p {
+  margin: 0;
+}
