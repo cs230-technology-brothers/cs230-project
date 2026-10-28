@@ -24,12 +24,13 @@ KEPT_SCORES = text(
 UPSERT_SESSION_SCORE = text(
     """
     INSERT INTO session_scores (session_pk, model_tag, runtime, calibration_hash, policy_id, policy_version,
-                                policy_hash, n_kept, rolling, rolling_max, cusum, cusum_max, mean_logodds,
-                                trigger_seq, updated_at)
-    VALUES (:session_pk, :tag, :runtime, :calibration_hash, :policy_id, :policy_version, :policy_hash, :n_kept,
-            :rolling, :rolling_max, :cusum, :cusum_max, :mean_logodds, :trigger_seq, now())
+                                policy_hash, policy_scope, policy_group_id, n_kept, rolling, rolling_max, cusum,
+                                cusum_max, mean_logodds, trigger_seq, updated_at)
+    VALUES (:session_pk, :tag, :runtime, :calibration_hash, :policy_id, :policy_version, :policy_hash, :policy_scope,
+            :policy_group_id, :n_kept, :rolling, :rolling_max, :cusum, :cusum_max, :mean_logodds, :trigger_seq, now())
     ON CONFLICT (session_pk, model_tag, runtime, calibration_hash, policy_hash) DO UPDATE SET
         policy_id = EXCLUDED.policy_id, policy_version = EXCLUDED.policy_version,
+        policy_scope = EXCLUDED.policy_scope, policy_group_id = EXCLUDED.policy_group_id,
         n_kept = EXCLUDED.n_kept, rolling = EXCLUDED.rolling, rolling_max = EXCLUDED.rolling_max,
         cusum = EXCLUDED.cusum, cusum_max = EXCLUDED.cusum_max, mean_logodds = EXCLUDED.mean_logodds,
         trigger_seq = EXCLUDED.trigger_seq, updated_at = now()
@@ -79,7 +80,22 @@ def evidence(
     return Evidence(decision.severity, decision.trigger, trigger_seq, snapshot)
 
 
-NO_POLICY = {"policy_id": None, "policy_version": None, "policy_hash": None}
+NO_POLICY = {
+    "policy_id": None,
+    "policy_version": None,
+    "policy_hash": None,
+    "policy_scope": None,
+    "policy_group_id": None,
+}
+
+
+def host_group(conn: Connection, session_pk: int) -> str | None:
+    """The group of the session's host, if it has one. Reads membership only, never capture context."""
+    found = conn.execute(
+        text("SELECT m.group_id FROM sessions s JOIN host_group_members m ON m.host_id = s.host_id WHERE s.id = :pk"),
+        {"pk": session_pk},
+    ).scalar()
+    return str(found) if found is not None else None
 
 
 def update_session(conn: Connection, session_pk: int, scorer: Scorer, policies: PolicyCache | None = None) -> None:
@@ -109,7 +125,7 @@ def update_session(conn: Connection, session_pk: int, scorer: Scorer, policies: 
              "rolling_max": None, "cusum": None, "cusum_max": None, "mean_logodds": mean, "trigger_seq": None},
         )  # fmt: skip
         return
-    chosen = (policies or PolicyCache()).resolve(conn, calibration)
+    chosen = (policies or PolicyCache()).resolve(conn, calibration, host_group(conn, session_pk))
     params = chosen.rule
     decision = apply_policy(logodds, params, quarantined)
     stat = decision.stat
@@ -121,6 +137,8 @@ def update_session(conn: Connection, session_pk: int, scorer: Scorer, policies: 
             "policy_id": chosen.id,
             "policy_version": chosen.version,
             "policy_hash": chosen.hash,
+            "policy_scope": chosen.scope,
+            "policy_group_id": chosen.group_id,
             "n_kept": stat.n,
             "rolling": stat.R,
             "rolling_max": stat.R_max,

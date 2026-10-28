@@ -1,6 +1,7 @@
 """A full worker pass with the real scorer (stub predictor) against Postgres: score rows, session statistic, alerts."""
 
 import json
+import uuid
 import threading
 from collections.abc import Iterator
 
@@ -381,6 +382,9 @@ def policies(engines: tuple[Engine, Engine, Engine]) -> Iterator["PolicySetter"]
     setter = PolicySetter(engines[2])
     yield setter
     setter.restore()
+    with engines[2].begin() as conn:  # groups and their members go with the test
+        conn.execute(text("DELETE FROM host_group_members"))
+        conn.execute(text("DELETE FROM host_groups"))
 
 
 class PolicySetter:
@@ -390,7 +394,7 @@ class PolicySetter:
             active = policy_store.load_active(conn)
         self.before = active.id if active else None
 
-    def activate(self, preset: str | None, **changes: object) -> policy_store.Stored:
+    def activate(self, preset: str | None, group_id: str | None = None, **changes: object) -> policy_store.Stored:
         calibration = load_calibration(DEFAULT_RELEASE) or {}
         values = {**policy.balanced_values(calibration), **PRESET_VALUES.get(preset or "", {}), **changes}
         with self.owner.begin() as conn:
@@ -402,8 +406,9 @@ class PolicySetter:
                 base_calibration_hash=calibration["calibration_hash"],
                 note="test",
                 created_by=None,
+                group_id=group_id,
             )
-            policy_store.activate(conn, made.id, None)
+            policy_store.activate(conn, made.id, None, group_id)
         return made
 
     def none(self) -> None:
@@ -568,3 +573,153 @@ def test_the_worker_role_cannot_read_what_a_policy_decision_does_not_need(
         assert policy_store.load_active(conn) is not None or policies.before is None
         with pytest.raises(Exception, match="permission denied"):
             conn.execute(text("SELECT 1 FROM session_context LIMIT 1"))
+
+
+# --- host groups: a group's override applies to its hosts only ---
+
+
+def grouped_session(engines: tuple[Engine, Engine, Engine], n: int, group_id: str | None = None) -> tuple[int, str]:
+    """A session of `n` typed lines on a new host, which joins `group_id` if given. Returns (session_pk, host_id)."""
+    pk, _ = seed_session(engines[0], typed(n))
+    with engines[2].begin() as conn:
+        host = str(conn.execute(text("SELECT host_id FROM sessions WHERE id = :pk"), {"pk": pk}).scalar_one())
+        if group_id is not None:
+            conn.execute(
+                text("INSERT INTO host_group_members (host_id, group_id) VALUES (:h, :g)"), {"h": host, "g": group_id}
+            )
+    return pk, host
+
+
+def make_group(engines: tuple[Engine, Engine, Engine], name: str = "dev") -> str:
+    with engines[2].begin() as conn:
+        return str(
+            conn.execute(text("INSERT INTO host_groups (name) VALUES (:n) RETURNING id"), {"n": name}).scalar_one()
+        )
+
+
+def test_a_group_override_applies_to_its_hosts_and_the_global_policy_to_the_rest(
+    engines: tuple[Engine, Engine, Engine], worker: Worker, stub: Stub, policies: "PolicySetter"
+) -> None:
+    api, wk, _ = engines
+    group = make_group(engines)
+    global_policy = policies.activate("balanced")
+    override = policies.activate("conservative", group_id=group)
+    worker.policies = policy_store.PolicyCache()
+    inside, _ = grouped_session(engines, 6, group)
+    outside, _ = grouped_session(engines, 6)
+    run_pass(api, worker, stub, inside, 10.0)
+    run_pass(api, worker, stub, outside, 10.0)
+    assert alert(wk, inside)[0] is None  # conservative waits for ten commands
+    row, _ = alert(wk, outside)
+    assert row is not None and row.severity == "high"  # balanced: n_min 5
+    assert (row.snapshot["policy_scope"], row.snapshot["policy_group_id"]) == ("global", None)
+    assert row.snapshot["policy_hash"] == global_policy.policy_hash
+    kept = score_row(wk, inside)
+    assert (kept.policy_hash, kept.policy_version) == (override.policy_hash, override.version)
+    with wk.connect() as conn:
+        assert conn.execute(
+            text("SELECT policy_scope, policy_group_id FROM session_scores WHERE session_pk = :pk"), {"pk": inside}
+        ).one() == ("group", uuid.UUID(group))
+        assert conn.execute(
+            text("SELECT policy_scope, policy_group_id FROM session_scores WHERE session_pk = :pk"), {"pk": outside}
+        ).one() == ("global", None)
+
+
+def test_an_alert_records_the_group_override_that_raised_it(
+    engines: tuple[Engine, Engine, Engine], worker: Worker, stub: Stub, policies: "PolicySetter"
+) -> None:
+    api, wk, _ = engines
+    group = make_group(engines)
+    policies.activate("conservative")
+    override = policies.activate("sensitive", group_id=group)
+    worker.policies = policy_store.PolicyCache()
+    pk, _ = grouped_session(engines, 4, group)
+    run_pass(api, worker, stub, pk, 10.0)
+    row, _ = alert(wk, pk)
+    assert row is not None and row.trigger_seq == 2  # sensitive: n_min 3
+    assert row.snapshot["policy_scope"] == "group" and row.snapshot["policy_group_id"] == group
+    assert row.snapshot["policy_hash"] == override.policy_hash and row.snapshot["policy_name"] == "Sensitive"
+
+
+def test_a_group_without_an_override_inherits_the_global_policy(
+    engines: tuple[Engine, Engine, Engine], worker: Worker, stub: Stub, policies: "PolicySetter"
+) -> None:
+    api, wk, _ = engines
+    group = make_group(engines)
+    made = policies.activate("conservative")
+    worker.policies = policy_store.PolicyCache()
+    pk, _ = grouped_session(engines, 6, group)
+    run_pass(api, worker, stub, pk, 10.0)
+    assert alert(wk, pk)[0] is None
+    stat = score_row(wk, pk)
+    assert stat.policy_hash == made.policy_hash
+    with wk.connect() as conn:
+        assert conn.execute(
+            text("SELECT policy_scope, policy_group_id FROM session_scores WHERE session_pk = :pk"), {"pk": pk}
+        ).one() == ("global", None)
+
+
+def test_a_host_that_changes_group_is_judged_by_its_new_group_from_the_next_pass(
+    engines: tuple[Engine, Engine, Engine], worker: Worker, stub: Stub, policies: "PolicySetter"
+) -> None:
+    api, wk, owner = engines
+    group = make_group(engines)
+    policies.activate("conservative")
+    policies.activate("sensitive", group_id=group)
+    worker.policies = policy_store.PolicyCache()
+    pk, host = grouped_session(engines, 4)
+    run_pass(api, worker, stub, pk, 10.0)
+    assert alert(wk, pk)[0] is None
+    with owner.begin() as conn:
+        conn.execute(
+            text("INSERT INTO host_group_members (host_id, group_id) VALUES (:h, :g)"), {"h": host, "g": group}
+        )
+    add_events(api, pk, typed(1))
+    run_pass(api, worker, stub, pk, 10.0)
+    row, _ = alert(wk, pk)
+    assert row is not None and row.snapshot["policy_scope"] == "group"
+
+
+def test_an_unusable_group_override_falls_back_to_the_global_policy(
+    engines: tuple[Engine, Engine, Engine], worker: Worker, stub: Stub, policies: "PolicySetter"
+) -> None:
+    api, wk, owner = engines
+    group = make_group(engines)
+    global_policy = policies.activate("balanced")
+    with owner.begin() as conn:  # an override sealed for another calibration
+        values = policy.balanced_values(load_calibration(DEFAULT_RELEASE) or {})
+        sealed = policy.policy_hash(
+            base_calibration_hash="f" * 64, scope=group, version=1, preset="advanced", values=values
+        )
+        made = conn.execute(
+            text(
+                'INSERT INTO policies (group_id, version, kind, "values", base_calibration_hash, policy_hash, note)'
+                " VALUES (:g, 1, 'advanced', CAST(:values AS jsonb), :base, :hash, 'test') RETURNING id"
+            ),
+            {"g": group, "values": json.dumps(values), "base": "f" * 64, "hash": sealed},
+        ).scalar_one()
+        policy_store.activate(conn, made, None, group)
+    worker.policies = policy_store.PolicyCache()
+    pk, _ = grouped_session(engines, 6, group)
+    run_pass(api, worker, stub, pk, 10.0)
+    row, _ = alert(wk, pk)
+    assert row is not None and row.snapshot["policy_scope"] == "global"
+    assert row.snapshot["policy_hash"] == global_policy.policy_hash
+
+
+def test_the_worker_reads_groups_and_never_writes_them(
+    engines: tuple[Engine, Engine, Engine], policies: "PolicySetter"
+) -> None:
+    _, wk, _ = engines
+    group = make_group(engines)
+    with wk.connect() as conn:
+        assert conn.execute(text("SELECT count(*) FROM host_groups WHERE id = :g"), {"g": group}).scalar_one() == 1
+        assert conn.execute(text("SELECT count(*) FROM host_group_members")).scalar_one() == 0
+    for statement in (
+        "INSERT INTO host_groups (name) VALUES ('x')",
+        "UPDATE host_groups SET name = 'x'",
+        "DELETE FROM host_group_members",
+        "DELETE FROM active_policy",
+    ):
+        with wk.connect() as conn, pytest.raises(Exception, match="permission denied"):
+            conn.execute(text(statement))

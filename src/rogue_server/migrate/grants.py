@@ -27,7 +27,9 @@ API_TABLES: dict[str, str] = {
     "calibrations": "SELECT",
     "active_release": "SELECT",
     "policies": "SELECT, INSERT",  # immutable versions: the api adds one, never edits it
-    "active_policy": "SELECT, INSERT, UPDATE",
+    "active_policy": "SELECT, INSERT, UPDATE, DELETE",  # DELETE: a group's override goes back to inherit
+    "host_groups": "SELECT, INSERT, UPDATE, DELETE",
+    "host_group_members": "SELECT, INSERT, UPDATE, DELETE",
     "alerts": "SELECT, INSERT, UPDATE",
     "alert_events": "SELECT, INSERT",
     "users": "SELECT, INSERT, UPDATE",
@@ -59,6 +61,8 @@ WORKER_TABLES: dict[str, str] = {
     "active_release": "SELECT, INSERT, UPDATE",
     "policies": "SELECT",  # the worker applies the active policy and never writes one
     "active_policy": "SELECT",
+    "host_groups": "SELECT",  # the worker resolves a host's group policy; it writes neither
+    "host_group_members": "SELECT",
     "audit_log": "INSERT",
     "alembic_version": "SELECT",
 }

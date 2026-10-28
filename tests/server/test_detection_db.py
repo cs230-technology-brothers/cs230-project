@@ -59,7 +59,7 @@ def detection(authapp: AuthApp, migrated: Cluster) -> Any:
     q("DELETE FROM active_policy")
     for row in pointer:
         q(
-            "INSERT INTO active_policy (id, policy_id, activated_by) VALUES (1, :p, :u)",
+            "INSERT INTO active_policy (policy_id, activated_by) VALUES (:p, :u)",
             p=row.policy_id,
             u=row.activated_by,
         )
@@ -330,7 +330,7 @@ def test_a_stored_policy_the_worker_would_refuse_is_shown_as_refused(authapp: Au
         j=json.dumps(policy.balanced_values(CAL)),
         h="b" * 64,
     )[0].id
-    authapp.q("INSERT INTO active_policy (id, policy_id) VALUES (1, :p)", p=other)
+    authapp.q("INSERT INTO active_policy (policy_id) VALUES (:p)", p=other)
     active = who[0].get(POLICY).json()["active"]
     assert (active["state"], active["id"]) == ("refused", other)
 
