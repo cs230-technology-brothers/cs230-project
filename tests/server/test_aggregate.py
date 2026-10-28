@@ -126,3 +126,85 @@ def test_a_flag_that_lapsed_does_not_move_the_onset_back():
 def test_params_from_calibration():
     calibration = {"k": 10, "n_min": 5, "clip": 10.0, "kappa": 1.5, "T_R": 3.0, "h": 20.0, "A_ref": 8.0, "alpha": 0.01}
     assert Params.from_calibration(calibration) == Params(10, 5, 10.0, 1.5, 3.0, 20.0, 8.0)
+
+
+# --- apply_policy
+
+
+def legacy_decision(logodds, params, quarantined):
+    """The rule as the worker computed it before policies (frozen copy): (severity, trigger, trigger index, margin)."""
+    values = aggregate.clipped(logodds, params.clip)
+    rolling, sums = aggregate.rolling_mean(values, params.k), aggregate.cusum(values, params.kappa)
+    index = next(
+        (i for i in range(params.n_min - 1, len(values)) if rolling[i] >= params.T_R or sums[i] >= params.h), None
+    )
+    eligible = len(values) >= params.n_min
+    r_max = max(rolling[params.n_min - 1 :]) if eligible else None
+    level, trigger, at = None, None, None
+    if index is not None and r_max is not None:
+        value = (r_max - params.T_R) / (params.A_ref - params.T_R)
+        if r_max < params.T_R or value < 0.25:
+            level = (value, "info")
+        else:
+            level = (value, "low" if value < 0.5 else "medium" if value < 1 else "high")
+        trigger, at = ("rolling" if rolling[index] >= params.T_R else "cusum"), index
+    name = level[1] if level else None
+    if quarantined > 0:
+        name = name if name and aggregate.RANK[name] >= aggregate.RANK["medium"] else "medium"
+        trigger = trigger or "scrub_evasion"
+    if name is None or trigger is None:
+        return None
+    return name, trigger, at, level[0] if level else None
+
+
+def random_sessions(seed: int, count: int):
+    import random
+
+    rng = random.Random(seed)
+    for _ in range(count):
+        n = rng.choice([0, 1, 2, 3, 5, 6, 12, 40, 120])
+        mode = rng.choice(["human", "agent", "mixed", "wild"])
+        low, high = {"human": (-12, 0.5), "agent": (-1, 12), "mixed": (-9, 9), "wild": (-30, 30)}[mode]
+        yield [rng.uniform(low, high) for _ in range(n)], rng.choice([0, 0, 0, 1, 3])
+
+
+RELEASED = Params(k=10, n_min=5, clip=10.0, kappa=0.828125, T_R=-0.892191, h=20.203121, A_ref=10.0)
+
+
+@pytest.mark.parametrize("params", [RELEASED, PARAMS, Params(3, 2, 10.0, 0.0, 0.0, 6.0, 8.0)])
+def test_apply_policy_with_the_default_switches_is_the_pre_policy_rule(params):
+    for logodds, quarantined in random_sessions(7, 600):
+        got = aggregate.apply_policy(logodds, params, quarantined)
+        want = legacy_decision(logodds, params, quarantined)
+        if want is None:
+            assert got.severity is None and got.trigger is None
+        else:
+            assert (got.severity, got.trigger, got.trigger_index, got.margin) == want  # exact, no approx
+
+
+def test_apply_policy_names_the_trigger_and_keeps_the_scrub_floor():
+    quiet = [-8.0] * 6
+    found = aggregate.apply_policy(quiet, RELEASED, scrub_quarantined=2)
+    assert (found.severity, found.trigger, found.trigger_index) == ("medium", "scrub_evasion", None)
+    loud = aggregate.apply_policy([10.0] * 6, RELEASED, scrub_quarantined=2)
+    assert (loud.severity, loud.trigger, loud.trigger_index) == ("high", "rolling", 4)
+    assert aggregate.apply_policy([-8.0] * 12, RELEASED).severity is None
+
+
+def test_the_switches_turn_triggers_off():
+    agent = [10.0] * 6
+    no_rolling = aggregate.apply_policy(agent, Params(**{**RELEASED.__dict__, "rolling": False}))
+    assert (no_rolling.trigger, no_rolling.severity) == ("cusum", "info")  # severity comes from the rolling margin
+    no_cusum = aggregate.apply_policy(agent, Params(**{**RELEASED.__dict__, "cusum": False}))
+    assert (no_cusum.trigger, no_cusum.severity) == ("rolling", "high")
+    off = Params(**{**RELEASED.__dict__, "rolling": False, "cusum": False, "scrub_evasion": False})
+    assert aggregate.apply_policy(agent, off, scrub_quarantined=3).severity is None
+    quiet_scrub = Params(**{**RELEASED.__dict__, "scrub_evasion": False})
+    assert aggregate.apply_policy([-8.0] * 6, quiet_scrub, scrub_quarantined=3).severity is None
+
+
+def test_bands_move_the_severity_levels():
+    stat = aggregate.SessionStat(5, 5.0, 0, 5.0, 0, 5.0, 4, True)
+    narrow = Params(3, 2, 10.0, 1.0, 4.0, 6.0, 8.0, bands=(0.1, 0.2, 0.3))
+    assert aggregate.severity(stat, PARAMS) == (pytest.approx(0.25), "low")
+    assert aggregate.severity(stat, narrow) == (pytest.approx(0.25), "medium")

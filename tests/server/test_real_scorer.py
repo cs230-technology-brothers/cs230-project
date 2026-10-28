@@ -5,7 +5,7 @@ import pytest
 
 from rogue_authorship.release import DEFAULT_RELEASE, pinned
 from rogue_server import unwrap
-from rogue_server.aggregate import Params, session_stat
+from rogue_server.aggregate import Params, apply_policy
 from rogue_server.calibration import load_calibration
 from rogue_server.worker.alerts import evidence, max_severity
 from rogue_server.worker.scorer import Prepared, RealScorer, ReleaseRecord
@@ -98,9 +98,8 @@ def cal() -> dict:
 def evidence_of(logodds: list[float], quarantined: int = 0):
     params = Params.from_calibration(cal())
     return evidence(
-        session_stat(logodds, params),
+        apply_policy(logodds, params, quarantined),
         params,
-        logodds=logodds,
         seqs=list(range(len(logodds))),
         scrub_quarantined=quarantined,
         first_quarantined_seq=7 if quarantined else None,

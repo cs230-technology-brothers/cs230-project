@@ -7,7 +7,9 @@ quarantined pieces are left out by the caller. Each log-odds is clipped to +-`cl
 - rolling mean `R_n` = mean of the last `k` clipped log-odds (of all of them while n < k);
 - CUSUM `S_n = max(0, S_{n-1} + l_n - kappa)`, `S_0 = 0`.
 
-A session alerts at the first n >= n_min with `R_n >= T_R` or `S_n >= h`.
+A session alerts at the first n >= n_min with `R_n >= T_R` or `S_n >= h`. `Policy` holds the constants and the
+switches of that rule, and `apply_policy` turns a session's log-odds into an alert decision (the worker and the policy
+preview both call it).
 """
 
 import math
@@ -16,11 +18,16 @@ from dataclasses import dataclass
 from typing import Literal
 
 SEVERITIES = ("info", "low", "medium", "high")
+RANK = {name: i for i, name in enumerate(SEVERITIES)}
+SCRUB_EVASION_FLOOR = "medium"
+DEFAULT_BANDS = (0.25, 0.5, 1.0)
+CALIBRATED = ("k", "n_min", "clip", "kappa", "T_R", "h", "A_ref")
 
 
 @dataclass(frozen=True)
-class Params:
-    """The calibrated constants of the rule (the calibration file's fields of the same names)."""
+class Policy:
+    """The constants and switches of the rule. The first seven are the calibration file's fields of the same names;
+    `clip` and `A_ref` come from the calibration and are never edited. The defaults are the released rule."""
 
     k: int
     n_min: int
@@ -29,10 +36,17 @@ class Params:
     T_R: float  # noqa: N815 (the design's name)
     h: float
     A_ref: float  # noqa: N815
+    bands: tuple[float, float, float] = DEFAULT_BANDS  # margin cut-offs of low, medium and high
+    rolling: bool = True
+    cusum: bool = True
+    scrub_evasion: bool = True
 
     @classmethod
-    def from_calibration(cls, calibration: dict) -> "Params":
-        return cls(**{name: calibration[name] for name in cls.__dataclass_fields__})
+    def from_calibration(cls, calibration: dict) -> "Policy":
+        return cls(**{name: calibration[name] for name in CALIBRATED})
+
+
+Params = Policy
 
 
 @dataclass(frozen=True)
@@ -87,12 +101,17 @@ def maxima(logodds: Sequence[float], k: int, n_min: int, clip: float, kappa: flo
     return max(rolling_mean(values, k)[n_min - 1 :]), max(cusum(values, kappa)[n_min - 1 :])
 
 
-def session_stat(logodds: Sequence[float], params: Params) -> SessionStat:
+def session_stat(logodds: Sequence[float], params: Policy) -> SessionStat:
     """Recompute a session's statistic from all its kept log-odds (cheap, so the worker redoes it on every pass)."""
     values = clipped(logodds, params.clip)
     rolling, sums = rolling_mean(values, params.k), cusum(values, params.kappa)
     trigger = next(
-        (i for i in range(params.n_min - 1, len(values)) if rolling[i] >= params.T_R or sums[i] >= params.h), None
+        (
+            i
+            for i in range(params.n_min - 1, len(values))
+            if (params.rolling and rolling[i] >= params.T_R) or (params.cusum and sums[i] >= params.h)
+        ),
+        None,
     )
     eligible = len(values) >= params.n_min
     return SessionStat(
@@ -103,22 +122,60 @@ def session_stat(logodds: Sequence[float], params: Params) -> SessionStat:
         S_max=max(sums[params.n_min - 1 :]) if eligible else None,
         mean_logodds=math.fsum(logodds) / len(logodds) if logodds else None,
         trigger=trigger,
-        by_rolling_mean=eligible and max(rolling[params.n_min - 1 :]) >= params.T_R,
+        by_rolling_mean=eligible and params.rolling and max(rolling[params.n_min - 1 :]) >= params.T_R,
     )
 
 
-def severity(stat: SessionStat, params: Params) -> tuple[float, str] | None:
+def severity(stat: SessionStat, params: Policy) -> tuple[float, str] | None:
     """(margin, level) of an alerting session; None if it does not alert.
 
-    margin = (R_max - T_R) / (A_ref - T_R). Level: info below 0.25 or for a CUSUM-only alert, low below 0.5,
-    medium below 1, high from 1. The worker keeps the highest level while an alert is open.
+    margin = (R_max - T_R) / (A_ref - T_R). Level (cut-offs `params.bands`, 0.25 / 0.5 / 1 by default): info below the
+    first or for a CUSUM-only alert, low below the second, medium below the third, high from there. The worker keeps
+    the highest level while an alert is open.
     """
     if not stat.alerted or stat.R_max is None:
         return None
     value = margin(stat.R_max, params.T_R, params.A_ref)
-    if not stat.by_rolling_mean or value < 0.25:
+    low, medium, high = params.bands
+    if not stat.by_rolling_mean or value < low:
         return value, "info"
-    return value, "low" if value < 0.5 else "medium" if value < 1 else "high"
+    return value, "low" if value < medium else "medium" if value < high else "high"
+
+
+def max_severity(a: str, b: str) -> str:
+    return a if RANK[a] >= RANK[b] else b
+
+
+@dataclass(frozen=True)
+class Decision:
+    """What a policy says about a session: no alert (severity None) or a severity, its trigger and the statistic."""
+
+    severity: str | None
+    trigger: Literal["rolling", "cusum", "scrub_evasion"] | None
+    trigger_index: int | None  # 0-based index into the kept pieces; None for scrub evasion and for no alert
+    margin: float | None
+    stat: SessionStat
+
+
+def apply_policy(logodds: Sequence[float], policy: Policy, scrub_quarantined: int = 0) -> Decision:
+    """The alert a session's kept log-odds and its count of quarantined events call for under `policy`.
+
+    A scrub-evasion session (any quarantined event, switch on) alerts at least `medium` whatever the model says.
+    """
+    stat = session_stat(logodds, policy)
+    level = severity(stat, policy)
+    trigger: Literal["rolling", "cusum", "scrub_evasion"] | None = None
+    index = None
+    if level is not None and stat.trigger is not None:
+        at_trigger = rolling_mean(clipped(logodds, policy.clip), policy.k)[stat.trigger]
+        trigger, index = ("rolling" if policy.rolling and at_trigger >= policy.T_R else "cusum"), stat.trigger
+    name = level[1] if level else None
+    if policy.scrub_evasion and scrub_quarantined > 0:
+        name = max_severity(name, SCRUB_EVASION_FLOOR) if name else SCRUB_EVASION_FLOOR
+        trigger = trigger or "scrub_evasion"
+    if name is None or trigger is None:
+        return Decision(None, None, None, level[0] if level else None, stat)
+    return Decision(name, trigger, index, level[0] if level else None, stat)
 
 
 def margin(r_max: float, t_r: float, a_ref: float) -> float:
@@ -138,7 +195,7 @@ class Driving:
     by: Literal["rolling", "cusum"]
 
 
-def driving(logodds: Sequence[float], params: Params, trigger: int) -> Driving:
+def driving(logodds: Sequence[float], params: Policy, trigger: int) -> Driving:
     """What drove the alert that fired at piece `trigger` (`SessionStat.trigger`).
 
     `by` follows the worker's rule (rolling mean when it is at its level, else CUSUM). The onset is where the
@@ -148,9 +205,11 @@ def driving(logodds: Sequence[float], params: Params, trigger: int) -> Driving:
     values = clipped(logodds, params.clip)
     rolling, sums = rolling_mean(values, params.k), cusum(values, params.kappa)
     onset = trigger
-    while onset > 0 and (rolling[onset - 1] >= params.T_R or sums[onset - 1] >= params.h):
+    while onset > 0 and (
+        (params.rolling and rolling[onset - 1] >= params.T_R) or (params.cusum and sums[onset - 1] >= params.h)
+    ):
         onset -= 1
-    if rolling[trigger] >= params.T_R:
+    if params.rolling and rolling[trigger] >= params.T_R:
         return Driving(onset, max(0, trigger - params.k + 1), trigger, "rolling")
     start = trigger
     while start > 0 and sums[start - 1] > 0:

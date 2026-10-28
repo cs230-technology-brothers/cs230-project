@@ -10,11 +10,8 @@ from typing import Any
 
 from sqlalchemy import Connection, text
 
-from rogue_server.aggregate import SEVERITIES, Params, SessionStat, clipped, rolling_mean, session_stat, severity
+from rogue_server.aggregate import RANK, Decision, Policy, apply_policy, max_severity
 from rogue_server.worker.scorer import Scorer
-
-SCRUB_EVASION_FLOOR = "medium"
-RANK = {name: i for i, name in enumerate(SEVERITIES)}
 
 KEPT_SCORES = text(
     """
@@ -47,33 +44,20 @@ class Evidence:
     snapshot: dict[str, Any]
 
 
-def max_severity(a: str, b: str) -> str:
-    return a if RANK[a] >= RANK[b] else b
-
-
 def evidence(
-    stat: SessionStat,
-    params: Params,
+    decision: Decision,
+    params: Policy,
     *,
-    logodds: list[float],
     seqs: list[int],
     scrub_quarantined: int,
     first_quarantined_seq: int | None,
     snapshot_base: dict[str, Any],
 ) -> Evidence | None:
-    """The alert the statistic and the session's scrub-evasion count call for, or None."""
-    level = severity(stat, params)
-    trigger, trigger_seq = None, 0
-    if level is not None and stat.trigger is not None:
-        rolling = rolling_mean(clipped(logodds, params.clip), params.k)[stat.trigger]
-        trigger, trigger_seq = ("rolling" if rolling >= params.T_R else "cusum"), seqs[stat.trigger]
-    name = level[1] if level else None
-    if scrub_quarantined > 0:
-        name = max_severity(name, SCRUB_EVASION_FLOOR) if name else SCRUB_EVASION_FLOOR
-        if trigger is None:
-            trigger, trigger_seq = "scrub_evasion", first_quarantined_seq or 0
-    if name is None or trigger is None:
+    """The alert a policy decision calls for, with the snapshot that explains it, or None."""
+    if decision.severity is None or decision.trigger is None:
         return None
+    stat = decision.stat
+    trigger_seq = seqs[decision.trigger_index] if decision.trigger_index is not None else first_quarantined_seq or 0
     snapshot = {
         **snapshot_base,
         "rolling": stat.R,
@@ -86,10 +70,10 @@ def evidence(
         "cusum_threshold": params.h,
         "kappa": params.kappa,
         "a_ref": params.A_ref,
-        "margin": level[0] if level else None,
+        "margin": decision.margin,
         "scrub_quarantined": scrub_quarantined,
     }
-    return Evidence(name, trigger, trigger_seq, snapshot)
+    return Evidence(decision.severity, decision.trigger, trigger_seq, snapshot)
 
 
 def update_session(conn: Connection, session_pk: int, scorer: Scorer) -> None:
@@ -119,8 +103,9 @@ def update_session(conn: Connection, session_pk: int, scorer: Scorer) -> None:
              "cusum": None, "cusum_max": None, "mean_logodds": mean, "trigger_seq": None},
         )  # fmt: skip
         return
-    params = Params.from_calibration(calibration)
-    stat = session_stat(logodds, params)
+    params = Policy.from_calibration(calibration)
+    decision = apply_policy(logodds, params, quarantined)
+    stat = decision.stat
     conn.execute(
         UPSERT_SESSION_SCORE,
         {
@@ -143,9 +128,8 @@ def update_session(conn: Connection, session_pk: int, scorer: Scorer) -> None:
         else None
     )
     found = evidence(
-        stat,
+        decision,
         params,
-        logodds=logodds,
         seqs=seqs,
         scrub_quarantined=quarantined,
         first_quarantined_seq=first,
