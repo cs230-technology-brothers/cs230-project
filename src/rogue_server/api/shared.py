@@ -36,6 +36,13 @@ class PolicyRef(BaseModel):
     kind: Literal["preset", "advanced"]
 
 
+class SuppressionRef(BaseModel):
+    """The suppression rule that decided a session's outcome, by id and name."""
+
+    id: UUID
+    name: str
+
+
 class GroupRef(BaseModel):
     """A host group, by id and name."""
 

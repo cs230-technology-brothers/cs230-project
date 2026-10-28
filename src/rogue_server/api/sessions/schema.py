@@ -15,6 +15,7 @@ from rogue_server.api.shared import (
     ScoreVerdict,
     SessionUser,
     Severity,
+    SuppressionRef,
     Verdict,
 )
 from rogue_server.api.trace import TracePoint
@@ -116,6 +117,7 @@ class SessionDetail(SessionSummary):
     release: ReleaseRef | None
     activity: Activity | None
     policy: PolicyRef | None
+    suppressed_by: SuppressionRef | None  # a rule changed this session's alert outcome; the score is unchanged
 
 
 class PieceScore(BaseModel):

@@ -26,7 +26,7 @@ from rogue_server.api.ingest.auth import audit
 from rogue_server.api.release import ReleaseRef, load
 from rogue_server.api.sessions import store as sessions
 from rogue_server.api.sessions.schema import SessionSummary
-from rogue_server.api.shared import PolicyRef, severity_rank
+from rogue_server.api.shared import PolicyRef, SuppressionRef, severity_rank
 
 TRANSITIONS = {("new", "triaged"), ("new", "closed"), ("triaged", "closed"), ("closed", "triaged")}
 
@@ -174,6 +174,16 @@ def _policy(snapshot: AlertSnapshot) -> PolicyRef | None:
     return PolicyRef(name=snapshot.policy_name, version=snapshot.policy_version, kind=kind)
 
 
+def _suppressed_by(raw: Any) -> SuppressionRef | None:
+    mark = raw.get("suppressed_by") if isinstance(raw, dict) else None
+    try:
+        return (
+            SuppressionRef.model_validate({"id": mark["id"], "name": mark["name"]}) if isinstance(mark, dict) else None
+        )
+    except (KeyError, ValidationError):
+        return None
+
+
 def get_alert(engine: Engine, alert_id: UUID) -> AlertDetail:
     with engine.connect() as conn:
         release = load(conn)
@@ -195,6 +205,7 @@ def get_alert(engine: Engine, alert_id: UUID) -> AlertDetail:
     return AlertDetail(
         **fields,
         policy=_policy(snapshot),
+        suppressed_by=_suppressed_by(row.snapshot),
         snapshot=snapshot,
         history=[
             AlertHistoryEntry(

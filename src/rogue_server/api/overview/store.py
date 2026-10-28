@@ -193,6 +193,14 @@ def overview(engine: Engine, *, days: int, include_test: bool) -> Overview:
         host_counts, silent = _hosts(conn, include_test=include_test)
         detection = _detection(engine, conn, release)
         attention = _attention(conn, detection, silent, now, include_test=include_test)
+        suppressed = conn.execute(
+            text(
+                "SELECT count(DISTINCT x.session_pk) FROM suppression_hits x JOIN sessions s ON s.id = x.session_pk"
+                " JOIN hosts h ON h.id = s.host_id"
+                " WHERE x.last_hit_at >= :since AND (:include_test OR h.kind <> 'replay')"
+            ),
+            {"since": now - timedelta(days=7), "include_test": include_test},
+        ).scalar_one()
     series = [today - timedelta(days=n) for n in range(window - 1, -1, -1)]
     daily = {d: per_day.get(d, Counter()) for d in series}
     trend = [
@@ -212,4 +220,5 @@ def overview(engine: Engine, *, days: int, include_test: bool) -> Overview:
         likelihood=LikelihoodBands(
             ai_like_margin=likelihood.AI_LIKE_MARGIN, very_likely_margin=likelihood.VERY_LIKELY_MARGIN
         ),
+        suppressed_sessions_7d=suppressed,
     )

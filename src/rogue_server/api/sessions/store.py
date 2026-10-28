@@ -37,7 +37,7 @@ from rogue_server.api.sessions.schema import (
     StripBand,
     StripItem,
 )
-from rogue_server.api.shared import HostRef, PolicyRef, SessionUser, severity_rank
+from rogue_server.api.shared import HostRef, PolicyRef, SessionUser, SuppressionRef, severity_rank
 from rogue_server.api.trace import TracePoint, trace_points
 from rogue_server.worker.alerts import KEPT_SCORES
 
@@ -75,7 +75,7 @@ COLUMNS = """
     s.scrub_quarantined, s.purged_at,
     sc.n_kept, sc.rolling, sc.rolling_max, sc.cusum, sc.cusum_max, sc.mean_logodds, sc.trigger_seq,
     sc.calibration_hash AS sc_calibration_hash, sc.updated_at AS sc_updated_at,
-    sc.policy_version, sc.policy_kind, sc.policy_preset, sc.policy_values,
+    sc.policy_version, sc.policy_kind, sc.policy_preset, sc.policy_values, sc.suppressed_by, sc.suppressed_by_name,
     a.id AS alert_id, a.status AS alert_status, a.severity AS alert_severity, a.trigger AS alert_trigger,
     a.trigger_seq AS alert_trigger_seq, a.opened_at AS alert_opened_at, a.updated_at AS alert_updated_at,
     a.closed_at AS alert_closed_at, recent.vals AS recent_logodds
@@ -86,8 +86,10 @@ JOINS = """
     LEFT JOIN LATERAL (
         SELECT ss.n_kept, ss.rolling, ss.rolling_max, ss.cusum, ss.cusum_max, ss.mean_logodds, ss.trigger_seq,
                ss.calibration_hash, ss.updated_at, ss.policy_version, pol.kind AS policy_kind,
-               pol.preset AS policy_preset, pol."values" AS policy_values
+               pol.preset AS policy_preset, pol."values" AS policy_values,
+               ss.suppressed_by, rule.name AS suppressed_by_name
         FROM session_scores ss LEFT JOIN policies pol ON pol.id = ss.policy_id
+        LEFT JOIN suppression_rules rule ON rule.id = ss.suppressed_by
         WHERE ss.session_pk = s.id AND ss.model_tag = CAST(:tag AS text) AND ss.runtime = CAST(:runtime AS text)
         ORDER BY (ss.calibration_hash IS NOT DISTINCT FROM CAST(:calib AS text)) DESC, ss.updated_at DESC LIMIT 1
     ) sc ON true
@@ -288,6 +290,9 @@ def get_session(engine: Engine, pk: int) -> SessionDetail:
         release=release,
         activity=activity,
         policy=_policy(row),
+        suppressed_by=(
+            SuppressionRef(id=row.suppressed_by, name=row.suppressed_by_name) if row.suppressed_by is not None else None
+        ),
     )
 
 

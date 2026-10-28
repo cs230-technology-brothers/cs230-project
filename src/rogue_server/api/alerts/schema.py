@@ -8,7 +8,7 @@ from pydantic import AliasChoices, BaseModel, ConfigDict, Field, StringConstrain
 
 from rogue_server.api.release import ReleaseRef
 from rogue_server.api.sessions.schema import SessionSummary
-from rogue_server.api.shared import AlertStatus, PolicyRef, Severity, Verdict
+from rogue_server.api.shared import AlertStatus, PolicyRef, Severity, SuppressionRef, Verdict
 
 Trigger = Literal["rolling", "cusum", "scrub_evasion"]
 NOTE_MAX = 500
@@ -101,6 +101,7 @@ class AlertHistoryEntry(BaseModel):
 
 class AlertDetail(AlertItem):
     policy: PolicyRef | None
+    suppressed_by: SuppressionRef | None  # a `lower` rule capped this alert's severity; the name is as it was then
     snapshot: AlertSnapshot
     history: list[AlertHistoryEntry]
 

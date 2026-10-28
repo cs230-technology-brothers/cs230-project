@@ -97,3 +97,4 @@ class Overview(BaseModel):
     trend: list[TrendDay]
     attention: list[Attention]
     likelihood: LikelihoodBands
+    suppressed_sessions_7d: int  # sessions a suppression rule matched in the last 7 days (suppress or lower)
