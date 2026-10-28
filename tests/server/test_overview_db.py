@@ -7,6 +7,7 @@ from typing import Any
 import pytest
 
 from rogue_server import likelihood
+from rogue_server.api.sessions import store as sessions_store
 
 from .auth_util import AuthApp
 from .read_util import CALIBRATION, HOSTS, Release, Seed, pages
@@ -115,6 +116,73 @@ def test_the_session_list_filters_by_the_overview_band(
             got = pages(client, "/api/v1/sessions", {"host": host, "band": name, "limit": limit})
             assert [s["id"] for s in got] == sorted(ids), (name, limit)  # older hours have later ids
     assert client.get("/api/v1/sessions", params={"band": "robot"}).status_code == 422
+
+
+def seed_scan(slate: Seed, release: Release, host: str, humans: int) -> int:
+    """The oldest session is AI-like, the `humans` newer ones are not; returns the AI-like one."""
+    ai = slate.session(host, last=noon(1), started=noon(1))
+    slate.session_score(ai, release.tag, release.calibration_hash, n_kept=5, rolling_max=4.0, cusum_max=1.0)
+    for hours in range(humans):
+        pk = slate.session(host, last=noon(0) - timedelta(hours=hours), started=noon(0) - timedelta(hours=hours))
+        slate.session_score(pk, release.tag, release.calibration_hash, n_kept=5, rolling_max=1.0, cusum_max=1.0)
+    return ai
+
+
+def test_a_band_filter_stops_at_the_scan_cap_and_the_cursor_continues_the_scan(
+    authapp: AuthApp, slate: Seed, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(sessions_store, "BAND_BATCH", 2)
+    monkeypatch.setattr(sessions_store, "BAND_MAX_BATCHES", 2)
+    release = slate.activate()
+    host = slate.host()
+    ai = seed_scan(slate, release, host, humans=7)
+    client = authapp.signed_in("analyst")[0]
+    params = {"host": host, "band": "ai_like", "limit": 5}
+
+    first = client.get("/api/v1/sessions", params=params).json()
+    assert (first["items"], first["scan_truncated"]) == ([], True)  # 4 of 8 sessions looked at
+    assert first["next_cursor"] is not None
+    second = client.get("/api/v1/sessions", params=params | {"cursor": first["next_cursor"]}).json()
+    # 4 more, the last of them the AI-like one; the cap ended the scan, so the end is not known yet
+    assert ([s["id"] for s in second["items"]], second["scan_truncated"]) == ([ai], True)
+    third = client.get("/api/v1/sessions", params=params | {"cursor": second["next_cursor"]}).json()
+    assert (third["items"], third["next_cursor"], third["scan_truncated"]) == ([], None, False)
+    plain = client.get("/api/v1/sessions", params={"host": host, "limit": 3}).json()
+    assert plain["scan_truncated"] is False
+
+
+def test_a_band_filter_that_finishes_inside_the_cap_is_not_truncated(
+    authapp: AuthApp, slate: Seed, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(sessions_store, "BAND_BATCH", 2)
+    monkeypatch.setattr(sessions_store, "BAND_MAX_BATCHES", 2)
+    release = slate.activate()
+    host = slate.host()
+    ai = seed_scan(slate, release, host, humans=2)  # 3 sessions: a full batch, then a short one
+    body = authapp.signed_in("analyst")[0].get("/api/v1/sessions", params={"host": host, "band": "ai_like"}).json()
+    assert ([s["id"] for s in body["items"]], body["next_cursor"], body["scan_truncated"]) == ([ai], None, False)
+
+
+def test_a_slow_band_scan_ends_at_the_statement_timeout_with_a_cursor(
+    authapp: AuthApp, slate: Seed, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(sessions_store, "BAND_BATCH", 2)
+    monkeypatch.setattr(sessions_store, "STATEMENT_TIMEOUT_MS", 150)
+    monkeypatch.setattr(
+        sessions_store,
+        "COLUMNS",
+        sessions_store.COLUMNS + ", CASE WHEN s.uid = 4242 THEN pg_sleep(0.5)::text END AS nap",
+    )
+    release = slate.activate()
+    host = slate.host()
+    seed_scan(slate, release, host, humans=5)
+    older = noon(0) - timedelta(hours=1)
+    slate.q("UPDATE sessions SET uid = 4242 WHERE host_id = :h AND last_event_at < :t", h=host, t=older)
+    response = authapp.signed_in("analyst")[0].get("/api/v1/sessions", params={"host": host, "band": "ai_like"})
+    assert response.status_code == 200, response.text
+    body = response.json()
+    assert (body["items"], body["scan_truncated"]) == ([], True)
+    assert body["next_cursor"] is not None
 
 
 def test_the_latest_score_under_the_active_release_wins_and_other_releases_do_not_count(

@@ -5,7 +5,9 @@ from collections.abc import Sequence
 from dataclasses import dataclass
 from typing import Any
 
+from psycopg.errors import QueryCanceled
 from sqlalchemy import Connection, Engine, text
+from sqlalchemy.exc import OperationalError
 
 from rogue_server import likelihood
 from rogue_server import policy as policies
@@ -44,6 +46,8 @@ from rogue_server.worker.alerts import KEPT_SCORES
 RECENT = 50
 STRIP_MAX = 20_000
 BAND_BATCH = 200
+BAND_MAX_BATCHES = 25  # a band filter scans at most this many batches per request
+STATEMENT_TIMEOUT_MS = 8000
 BAND_OF_VERDICT: dict[str | None, StripBand] = {"ai": "very_likely", "lean_ai": "unclear", "human": "unlikely"}
 
 
@@ -238,34 +242,57 @@ def list_sessions(
         )
         params["min_severity"] = min_severity
     position = cursor.decode(after, cursor.timestamp, cursor.integer) if after is not None else None
-    # The band comes from the score and its policy, so it is filtered in keyset batches here, not in SQL.
+    # The band comes from the score and its policy, so it is filtered in keyset batches here, not in SQL. The scan is
+    # capped: past the cap the page ends early with the cursor at the scan position and `scan_truncated` set.
     batch = limit + 1 if band is None else BAND_BATCH
     with engine.connect() as conn:
+        conn.execute(text(f"SET LOCAL statement_timeout = {STATEMENT_TIMEOUT_MS}"))
         release = load(conn)
         key = ReleaseKey.of(release).params()
         rows: list[Any] = []
+        scanned = 0
+        truncated = False
         while len(rows) <= limit:
+            if band is not None and scanned == BAND_MAX_BATCHES:
+                truncated = True
+                break
             page_where = list(where)
             page_params = {**params, **key, "limit": batch}
             if position is not None:
                 page_where.append("(coalesce(s.last_event_at, s.started_at), s.id) < (:after_at, :after_id)")
                 page_params |= {"after_at": position[0], "after_id": position[1]}
-            fetched = conn.execute(
-                text(
-                    f"SELECT {COLUMNS}, coalesce(s.last_event_at, s.started_at) AS sort_at"
-                    f" FROM sessions s LEFT JOIN alerts a ON a.session_pk = s.id {JOINS}"
-                    f" WHERE {' AND '.join(page_where)} ORDER BY sort_at DESC, s.id DESC LIMIT :limit"
-                ),
-                page_params,
-            ).all()
+            try:
+                fetched = conn.execute(
+                    text(
+                        f"SELECT {COLUMNS}, coalesce(s.last_event_at, s.started_at) AS sort_at"
+                        f" FROM sessions s LEFT JOIN alerts a ON a.session_pk = s.id {JOINS}"
+                        f" WHERE {' AND '.join(page_where)} ORDER BY sort_at DESC, s.id DESC LIMIT :limit"
+                    ),
+                    page_params,
+                ).all()
+            except OperationalError as error:
+                if band is None or scanned == 0 or not isinstance(error.orig, QueryCanceled):
+                    raise
+                conn.rollback()  # a slow batch ends the scan like the cap does
+                conn.execute(text(f"SET LOCAL statement_timeout = {STATEMENT_TIMEOUT_MS}"))
+                release = load(conn)
+                truncated = True
+                break
+            scanned += 1
             rows += [r for r in fetched if band is None or bucket(r, release) == band]
             if len(fetched) < batch:
+                position = None
                 break
             position = (fetched[-1].sort_at, fetched[-1].id)
         page = rows[:limit]
         items = summaries(conn, page, release)
-    more = cursor.encode(page[-1].sort_at.isoformat(), page[-1].id) if len(rows) > limit else None
-    return SessionPage(items=items, next_cursor=more, release=release)
+    if len(rows) > limit:
+        more, truncated = cursor.encode(page[-1].sort_at.isoformat(), page[-1].id), False
+    elif truncated and position is not None:
+        more = cursor.encode(position[0].isoformat(), position[1])
+    else:
+        more, truncated = None, False
+    return SessionPage(items=items, next_cursor=more, scan_truncated=truncated, release=release)
 
 
 def get_session(engine: Engine, pk: int) -> SessionDetail:

@@ -78,6 +78,8 @@ class SessionSummary(BaseModel):
 class SessionPage(BaseModel):
     items: list[SessionSummary]
     next_cursor: str | None
+    # A band filter stopped at its scan cap: `items` may be short or empty and `next_cursor` continues the scan.
+    scan_truncated: bool
     release: ReleaseRef | None
 
 
