@@ -59,10 +59,34 @@ class AlertItem(BaseModel):
     session: SessionSummary
 
 
+class SeverityCounts(BaseModel):
+    info: int
+    low: int
+    medium: int
+    high: int
+
+
+class StatusCounts(BaseModel):
+    new: int
+    triaged: int
+
+
+class AlertCounts(BaseModel):
+    """Open alerts (`new` and `triaged`): the total, by severity and by status."""
+
+    total: int
+    severity: SeverityCounts
+    status: StatusCounts
+
+
 class AlertPage(BaseModel):
+    """`counts` covers open alerts matching `q` only, whatever the status and severity filters, so the severity chips
+    keep their totals while one is selected."""
+
     items: list[AlertItem]
     next_cursor: str | None
     new_count: int
+    counts: AlertCounts
     release: ReleaseRef | None
 
 

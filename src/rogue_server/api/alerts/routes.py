@@ -14,7 +14,7 @@ from rogue_server.api.alerts import store
 from rogue_server.api.alerts.schema import AlertDetail, AlertPage, NoteCreate, StatusUpdate, VerdictSet
 from rogue_server.api.auth import guard, session
 from rogue_server.api.deps import ApiError, engine_of, ip_of, not_found
-from rogue_server.api.shared import AlertStatus, ErrorBody
+from rogue_server.api.shared import AlertStatus, ErrorBody, Severity
 
 router = APIRouter(
     prefix="/api/v1/alerts",
@@ -35,11 +35,15 @@ def list_alerts(
     request: Request,
     _: Analyst,
     status: Annotated[list[AlertStatus] | None, Query(max_length=3)] = None,
+    severity: Annotated[list[Severity] | None, Query(max_length=4)] = None,
+    q: Annotated[str | None, Query(max_length=64)] = None,
     limit: Annotated[int, Query(ge=1, le=MAX_PAGE)] = 50,
     cursor: Annotated[str | None, Query(max_length=256)] = None,
 ) -> AlertPage:
-    """Highest severity first, then newest. `new_count` counts every `new` alert, whatever the filter."""
-    return store.list_alerts(engine_of(request), statuses=status, after=cursor, limit=limit)
+    """Highest severity first, then newest. `severity` and `status` take several values. `q` matches the host name
+    (contains) or the session's user id (`1000` or `uid 1000`). `new_count` counts every `new` alert, whatever the
+    filter; `counts` the open alerts matching `q`."""
+    return store.list_alerts(engine_of(request), statuses=status, severities=severity, q=q, after=cursor, limit=limit)
 
 
 @router.get("/{alert_id}", response_model=AlertDetail, responses=NOT_FOUND)

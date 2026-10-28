@@ -2,6 +2,7 @@
 `alert_events` row and its audit entry commit together. Audit details carry no note text."""
 
 import json
+import re
 from collections.abc import Sequence
 from dataclasses import dataclass
 from typing import Any
@@ -12,11 +13,14 @@ from sqlalchemy import Connection, Engine, text
 
 from rogue_server.api import cursor, heuristic
 from rogue_server.api.alerts.schema import (
+    AlertCounts,
     AlertDetail,
     AlertHistoryEntry,
     AlertItem,
     AlertPage,
     AlertSnapshot,
+    SeverityCounts,
+    StatusCounts,
 )
 from rogue_server.api.ingest.auth import audit
 from rogue_server.api.release import ReleaseRef, load
@@ -69,12 +73,65 @@ def _fields(row: Any, session: SessionSummary) -> dict[str, Any]:
     }
 
 
-def list_alerts(engine: Engine, *, statuses: Sequence[str] | None, after: str | None, limit: int) -> AlertPage:
+UID_QUERY = re.compile(r"(?:uid\s*)?(\d{1,9})", re.IGNORECASE)
+
+
+def search_clause(q: str | None, params: dict[str, Any]) -> str | None:
+    """SQL for the `q` search (needs the `hosts h` and `sessions s` aliases): the host name contains it, or the
+    session's user id is it (`1000` or `uid 1000`). The user name is a keyed hash, so it can't be searched."""
+    q = (q or "").strip()
+    if not q:
+        return None
+    params["q_like"] = "%" + q.replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_") + "%"
+    uid = UID_QUERY.fullmatch(q)
+    params["q_uid"] = int(uid.group(1)) if uid else None
+    return "(h.name ILIKE :q_like ESCAPE '\\' OR s.uid = :q_uid)"
+
+
+def counts(conn: Connection, *, q: str | None = None, include_test: bool = True) -> AlertCounts:
+    """Open alerts by severity and status; `include_test` false leaves out replay hosts."""
+    where = ["a.status IN ('new', 'triaged')"]
+    params: dict[str, Any] = {}
+    if not include_test:
+        where.append("h.kind <> 'replay'")
+    search = search_clause(q, params)
+    if search:
+        where.append(search)
+    rows = conn.execute(
+        text(
+            "SELECT a.severity, a.status, count(*) AS n FROM alerts a JOIN sessions s ON s.id = a.session_pk"
+            f" JOIN hosts h ON h.id = s.host_id WHERE {' AND '.join(where)} GROUP BY a.severity, a.status"
+        ),
+        params,
+    ).all()
+    severity = {name: 0 for name in SeverityCounts.model_fields}
+    status = {name: 0 for name in StatusCounts.model_fields}
+    for row in rows:
+        severity[row.severity] += row.n
+        status[row.status] += row.n
+    return AlertCounts(total=sum(status.values()), severity=SeverityCounts(**severity), status=StatusCounts(**status))
+
+
+def list_alerts(
+    engine: Engine,
+    *,
+    statuses: Sequence[str] | None,
+    severities: Sequence[str] | None = None,
+    q: str | None = None,
+    after: str | None,
+    limit: int,
+) -> AlertPage:
     where = ["true"]
     params: dict[str, Any] = {"recent": sessions.RECENT, "limit": limit + 1}
     if statuses:
         where.append("a.status = ANY(:statuses)")
         params["statuses"] = statuses
+    if severities:
+        where.append("a.severity = ANY(:severities)")
+        params["severities"] = list(severities)
+    search = search_clause(q, params)
+    if search:
+        where.append(search)
     if after is not None:
         rank, at, alert_id = cursor.decode(after, cursor.integer, cursor.timestamp, cursor.uuid)
         where.append(f"({severity_rank('a.severity')}, a.opened_at, a.id) < (:after_rank, :after_at, :after_id)")
@@ -91,12 +148,13 @@ def list_alerts(engine: Engine, *, statuses: Sequence[str] | None, after: str | 
         page = rows[:limit]
         summaries = sessions.summaries(conn, page, release)
         new_count = conn.execute(text("SELECT count(*) FROM alerts WHERE status = 'new'")).scalar_one()
+        open_counts = counts(conn, q=q)
     items = [AlertItem(**_fields(r, s)) for r, s in zip(page, summaries, strict=True)]
     last = page[-1] if page else None
     more = None
     if last is not None and len(rows) > limit:
         more = cursor.encode(last.sev_rank, last.alert_opened_at.isoformat(), str(last.alert_id))
-    return AlertPage(items=items, next_cursor=more, new_count=new_count, release=release)
+    return AlertPage(items=items, next_cursor=more, new_count=new_count, counts=open_counts, release=release)
 
 
 def _snapshot(raw: Any) -> AlertSnapshot:
