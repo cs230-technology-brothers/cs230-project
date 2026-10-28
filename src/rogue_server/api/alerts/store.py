@@ -202,8 +202,9 @@ def _snapshot(raw: Any) -> AlertSnapshot:
 
 
 def _policy(raw: Any) -> PolicyRef | None:
-    """The policy the worker applied when it last updated the alert. An alert from before policies has none stored
-    and was raised by the calibration's own rule, so it reports the implicit Balanced; null for an unreadable snapshot."""
+    """The policy the worker applied when it last updated the alert. An alert from before policies has none
+    stored and was raised by the calibration's own rule, so it reports the implicit Balanced; null for an
+    unreadable snapshot."""
     try:
         snapshot = AlertSnapshot.model_validate(raw)
     except ValidationError:

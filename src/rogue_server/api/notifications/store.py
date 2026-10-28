@@ -352,7 +352,7 @@ def deliveries(engine: Engine, after: str | None, limit: int) -> DeliveryPage:
         ).all()
     page = rows[:limit]
     hosts = [notify.clean_text(r.host, notify.MAX_HOST_IN_SUBJECT) if r.host else None for r in page]
-    statuses = ["queued" if r.status == "sending" else r.status for r in page]
+    statuses: list[Any] = ["queued" if r.status == "sending" else r.status for r in page]
     items = [
         Delivery(
             id=r.id,
