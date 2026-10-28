@@ -1181,6 +1181,32 @@
             "title": "Actor Type",
             "type": "string"
           },
+          "detail": {
+            "additionalProperties": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "integer"
+                },
+                {
+                  "type": "number"
+                },
+                {
+                  "type": "boolean"
+                },
+                {
+                  "items": {
+                    "type": "string"
+                  },
+                  "type": "array"
+                }
+              ]
+            },
+            "title": "Detail",
+            "type": "object"
+          },
           "id": {
             "title": "Id",
             "type": "integer"
@@ -1250,7 +1276,8 @@
           "target_id",
           "target_label",
           "ip",
-          "summary"
+          "summary",
+          "detail"
         ],
         "title": "AuditItem",
         "type": "object"
@@ -1852,6 +1879,17 @@
             "title": "Created At",
             "type": "string"
           },
+          "error_text": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Error Text"
+          },
           "event": {
             "anyOf": [
               {
@@ -1964,6 +2002,10 @@
             "title": "Status",
             "type": "string"
           },
+          "status_text": {
+            "title": "Status Text",
+            "type": "string"
+          },
           "title": {
             "title": "Title",
             "type": "string"
@@ -1982,6 +2024,8 @@
           "status",
           "attempts",
           "last_error",
+          "status_text",
+          "error_text",
           "recipient",
           "created_at",
           "sent_at"
@@ -5286,6 +5330,17 @@
             ],
             "title": "Last Error"
           },
+          "last_error_text": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Last Error Text"
+          },
           "last_failed_at": {
             "anyOf": [
               {
@@ -5357,7 +5412,8 @@
           "counts",
           "last_sent_at",
           "last_failed_at",
-          "last_error"
+          "last_error",
+          "last_error_text"
         ],
         "title": "Status",
         "type": "object"

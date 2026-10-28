@@ -103,6 +103,7 @@ export const ALERT: S["AlertItem"] = {
   session: SUMMARY,
   severity: "high",
   status: "new",
+  title: "Possible AI agent on lab-vm-1",
   trigger: "rolling",
   trigger_seq: 7,
   updated_at: T0,
@@ -316,6 +317,7 @@ export const sessionPage = (items: S["SessionSummary"][]): S["SessionPage"] => (
   items,
   next_cursor: null,
   release: RELEASE,
+  scan_truncated: false,
 });
 
 // Detection policy (Settings → Detection).
@@ -583,6 +585,7 @@ export const MAIL_OFF: S["Status"] = {
   from_address: null,
   host: null,
   last_error: null,
+  last_error_text: null,
   last_failed_at: null,
   last_sent_at: null,
   max_per_rule_hour: 10,
@@ -598,6 +601,7 @@ export const MAIL_ON: S["Status"] = {
   from_address: "rogue@lab.example",
   host: "smtp.lab.example",
   last_error: "connect_failed",
+  last_error_text: "Couldn't connect to the mail server",
   last_failed_at: new Date(Date.now() - 2 * 3_600_000).toISOString(),
   last_sent_at: new Date(Date.now() - 600_000).toISOString(),
   port: 587,
@@ -640,6 +644,7 @@ export const DELIVERY: S["Delivery"] = {
   event: "opened",
   host: "lab-vm-1",
   id: "d0000000-0000-4000-8000-000000000001",
+  error_text: null,
   kind: "alert",
   last_error: null,
   mode: "immediate",
@@ -648,6 +653,8 @@ export const DELIVERY: S["Delivery"] = {
   sent_at: T0,
   severity: "high",
   status: "sent",
+  status_text: "Sent",
+  title: "Possible AI agent on lab-vm-1",
 };
 
 export const DELIVERY_FAILED: S["Delivery"] = {
@@ -655,10 +662,13 @@ export const DELIVERY_FAILED: S["Delivery"] = {
   attempts: 3,
   host: "lab-vm-2",
   id: "d0000000-0000-4000-8000-000000000002",
+  error_text: "Couldn't connect to the mail server",
   last_error: "connect_failed",
   sent_at: null,
   severity: "medium",
   status: "failed",
+  status_text: "Failed",
+  title: "Possible AI agent on lab-vm-2",
 };
 
 export const DELIVERY_TEST: S["Delivery"] = {
@@ -670,6 +680,7 @@ export const DELIVERY_TEST: S["Delivery"] = {
   kind: "test",
   recipient: "ana@lab.example",
   severity: null,
+  title: "Test email",
 };
 
 export const mailHandlers = (
@@ -729,6 +740,7 @@ export const audit = (a: Partial<S["AuditItem"]> & Pick<S["AuditItem"], "id">): 
   actor_email: "ana@lab.example",
   actor_id: "u1",
   actor_type: "user",
+  detail: {},
   ip: "10.0.0.5",
   summary: "Created user (role analyst)",
   target_id: "u2",

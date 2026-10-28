@@ -624,8 +624,8 @@ export interface paths {
         };
         /**
          * Get Status
-         * @description Whether mail is set up (from the environment), the sender and host, and what the last 24 hours of deliveries
-         *     came to. No credentials.
+         * @description Whether mail is set up (from the environment), the sender, and what the last 24 hours of deliveries came to.
+         *     The SMTP host, port and security are shown to admins only. No credentials.
          */
         get: operations["get_status_api_v1_notifications_status_get"];
         put?: never;
@@ -789,6 +789,7 @@ export interface paths {
          * Create Rule
          * @description Conditions are ANDed. A pattern is a literal (`contains` or `prefix`, case-sensitive) and the session matches
          *     only when every command that would be scored matches it. `expires_at` is required, at most 90 days ahead.
+         *     A pattern needs a host, host group or user id as well (422 `pattern_needs_scope`).
          *     422 `unknown_host` / `unknown_group` for a missing target; 409 `too_many_rules` at the cap.
          */
         post: operations["create_rule_api_v1_suppressions_post"];
@@ -809,7 +810,9 @@ export interface paths {
         put?: never;
         /**
          * Preview Rule
-         * @description Which sessions of the last `days` (1 to 30) the conditions would match now. Session ids only.
+         * @description Which sessions of the last `days` (1 to 30) the conditions would match now. Session ids only. 429
+         *     `preview_busy` when two previews are running; 503 `preview_timeout` when the scan exceeds its time limit.
+         *     The same 422 `pattern_needs_scope` as create.
          */
         post: operations["preview_rule_api_v1_suppressions_preview_post"];
         delete?: never;
@@ -1005,8 +1008,9 @@ export interface components {
          * @description Where the session's statistic first alerted and what drove it, from `aggregate.driving` (never re-derived).
          *
          *     `onset_seq` is where AI-like activity was first flagged; `trigger_seq` is where the alert rule fired (the first
-         *     command that may alert, `n_min`). `driving_seqs` are the commands of the rolling window ending at the trigger, or
-         *     of the CUSUM run that crossed its level.
+         *     command that may alert, `n_min`). `driving_seqs` are the commands with log-odds above 0 in the rolling window
+         *     ending at the trigger, or in the CUSUM run that crossed its level (so never a command the model rated Unlikely);
+         *     it can be empty.
          */
         Activity: {
             /** Driving Seqs */
@@ -1062,6 +1066,8 @@ export interface components {
              */
             status: "new" | "triaged" | "closed";
             suppressed_by: components["schemas"]["SuppressionRef"] | null;
+            /** Title */
+            title: string;
             /**
              * Trigger
              * @enum {string}
@@ -1128,6 +1134,8 @@ export interface components {
              * @enum {string}
              */
             status: "new" | "triaged" | "closed";
+            /** Title */
+            title: string;
             /**
              * Trigger
              * @enum {string}
@@ -1323,6 +1331,10 @@ export interface components {
             actor_id: string | null;
             /** Actor Type */
             actor_type: string;
+            /** Detail */
+            detail: {
+                [key: string]: string | number | boolean | string[];
+            };
             /** Id */
             id: number;
             /** Ip */
@@ -1548,6 +1560,8 @@ export interface components {
              * Format: date-time
              */
             created_at: string;
+            /** Error Text */
+            error_text: string | null;
             /** Event */
             event: ("opened" | "severity_raised" | "reopened") | null;
             /** Host */
@@ -1581,6 +1595,10 @@ export interface components {
              * @enum {string}
              */
             status: "queued" | "sent" | "failed" | "skipped";
+            /** Status Text */
+            status_text: string;
+            /** Title */
+            title: string;
         };
         /** DeliveryCounts */
         DeliveryCounts: {
@@ -1870,8 +1888,8 @@ export interface components {
         /**
          * HostCounts
          * @description The Hosts page's health rules: `reporting` is active and heard from within three heartbeats (healthy or with
-         *     a warning), `pending` never enrolled or token revoked. Replay (test) hosts count only with `include_test`; `test`
-         *     is how many there are either way.
+         *     a warning), `pending` never enrolled or token revoked. A replay (test) host is counted in `test` only, never in
+         *     the other states; `total` includes the test hosts only with `include_test`.
          */
         HostCounts: {
             /** Disabled */
@@ -2172,7 +2190,8 @@ export interface components {
         /**
          * PolicyRef
          * @description Which detection policy produced a score or an alert. `version` is null for the implicit Balanced (the worker
-         *     had no stored policy), and the whole reference is null when the score or alert did not record one.
+         *     had no stored policy, as for every score or alert from before policies), and the whole reference is null only when
+         *     there is no score, no calibration or an unreadable snapshot.
          */
         PolicyRef: {
             /**
@@ -2535,6 +2554,8 @@ export interface components {
             /** Next Cursor */
             next_cursor: string | null;
             release: components["schemas"]["ReleaseRef"] | null;
+            /** Scan Truncated */
+            scan_truncated: boolean;
         };
         /**
          * SessionScore
@@ -2657,8 +2678,9 @@ export interface components {
         };
         /**
          * Status
-         * @description What the notifier is set up to do. Credentials never appear. `last_error` is a short code (`auth_failed`,
-         *     `connect_failed`, ...) of the latest failed delivery.
+         * @description What the notifier is set up to do. Credentials never appear. `host`, `port` and `security` (the SMTP server's
+         *     address) are set for admins only; an analyst gets `configured` and the sender. `last_error` is a short code
+         *     (`auth_failed`, `connect_failed`, ...) of the latest failed delivery.
          */
         Status: {
             /** Configured */
@@ -2670,6 +2692,8 @@ export interface components {
             host: string | null;
             /** Last Error */
             last_error: string | null;
+            /** Last Error Text */
+            last_error_text: string | null;
             /** Last Failed At */
             last_failed_at: string | null;
             /** Last Sent At */
@@ -6325,6 +6349,15 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorBody"];
                 };
             };
+            /** @description Service Unavailable */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
         };
     };
     create_rule_api_v1_suppressions_post: {
@@ -6396,6 +6429,15 @@ export interface operations {
             };
             /** @description Too Many Requests */
             429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Service Unavailable */
+            503: {
                 headers: {
                     [name: string]: unknown;
                 };
@@ -6481,6 +6523,15 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorBody"];
                 };
             };
+            /** @description Service Unavailable */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
         };
     };
     delete_rule_api_v1_suppressions__rule_id__delete: {
@@ -6548,6 +6599,15 @@ export interface operations {
             };
             /** @description Too Many Requests */
             429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Service Unavailable */
+            503: {
                 headers: {
                     [name: string]: unknown;
                 };
@@ -6628,6 +6688,15 @@ export interface operations {
             };
             /** @description Too Many Requests */
             429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Service Unavailable */
+            503: {
                 headers: {
                     [name: string]: unknown;
                 };
