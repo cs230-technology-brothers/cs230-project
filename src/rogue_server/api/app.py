@@ -16,6 +16,7 @@ from starlette.types import ASGIApp, Message, Receive, Scope, Send
 from rogue_server import scrub
 from rogue_server.api import (
     alerts,
+    audit,
     auth,
     detection,
     hostgroups,
@@ -186,6 +187,7 @@ def create_app(settings: Settings, engine: Engine | None = None, pool: ScrubPool
     app.include_router(sensor.router)
     app.include_router(sensor.downloads)
     app.include_router(users.router)
+    app.include_router(audit.router)
     _error_schema(app)
 
     if not docs:
