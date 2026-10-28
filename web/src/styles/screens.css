@@ -231,6 +231,9 @@ tr.is-fresh td {
   font-size: var(--fs-sm);
   color: var(--text-2);
 }
+td > .cell-sub:not(:first-child, .cause) {
+  margin-left: 0.375rem;
+}
 .cell-pair {
   display: inline-flex;
   align-items: center;
@@ -251,8 +254,8 @@ tr.is-fresh td {
   border-style: dashed;
   border-color: var(--control);
 }
-.facts .tag:first-child,
-.meta .tag:first-child {
+.facts .tag:first-child:not(.tag--test),
+.meta .tag:first-child:not(.tag--test) {
   margin-left: 0;
   margin-right: 0.25rem;
 }
@@ -1299,6 +1302,11 @@ code.id {
     padding: 0 !important;
     border: 0 !important;
     white-space: normal;
+    text-align: left;
+  }
+  table.alerts--queue tbody td.num,
+  table.sessions tbody td.num,
+  table.hosts tbody td.num {
     text-align: left;
   }
   table.alerts--queue tbody td[data-label]::before,
