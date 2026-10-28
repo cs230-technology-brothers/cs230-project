@@ -110,6 +110,7 @@ export const ALERT: S["AlertItem"] = {
 export const ALERT_DETAIL: S["AlertDetail"] = {
   ...ALERT,
   policy: null,
+  suppressed_by: null,
   history: [
     {
       actor_email: null,
@@ -149,6 +150,7 @@ export const COUNTS: S["EventCounts"] = {
 export const DETAIL: S["SessionDetail"] = {
   ...SUMMARY,
   policy: null,
+  suppressed_by: null,
   activity: { driving_seqs: [2], onset_seq: 2, trigger: "rolling", trigger_seq: 7 },
   counts: COUNTS,
   parent_session_id: null,
@@ -475,6 +477,7 @@ export const OVERVIEW: S["Overview"] = {
   hosts: { disabled: 0, pending: 1, reporting: 3, silent: 1, test: 2, total: 5 },
   include_test: false,
   likelihood: { ai_like_margin: 0, very_likely_margin: 1 },
+  suppressed_sessions_7d: 0,
   sessions: {
     last_30d: { ai_like: 20, human_like: 90, too_short: 12, unclear: 8 },
     last_7d: { ai_like: 7, human_like: 31, too_short: 4, unclear: 2 },

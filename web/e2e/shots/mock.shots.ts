@@ -472,6 +472,7 @@ const SUMMARY_OVERVIEW: S["Overview"] = {
   hosts: { disabled: 0, pending: 0, reporting: 2, silent: 1, test: 1, total: 4 },
   include_test: false,
   likelihood: { ai_like_margin: 0.25, very_likely_margin: 0.5 },
+  suppressed_sessions_7d: 0,
   sessions: {
     last_30d: { ai_like: 9, human_like: 61, too_short: 8, unclear: 5 },
     last_7d: { ai_like: 4, human_like: 22, too_short: 3, unclear: 2 },

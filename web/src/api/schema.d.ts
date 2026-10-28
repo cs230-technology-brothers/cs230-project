@@ -605,6 +605,76 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/suppressions": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * List Rules
+         * @description Every rule, newest first, with its hit count (sessions, once each) and whether it is `active`.
+         */
+        get: operations["list_rules_api_v1_suppressions_get"];
+        put?: never;
+        /**
+         * Create Rule
+         * @description Conditions are ANDed. A pattern is a literal (`contains` or `prefix`, case-sensitive) and the session matches
+         *     only when every command that would be scored matches it. `expires_at` is required, at most 90 days ahead.
+         *     422 `unknown_host` / `unknown_group` for a missing target; 409 `too_many_rules` at the cap.
+         */
+        post: operations["create_rule_api_v1_suppressions_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/suppressions/preview": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Preview Rule
+         * @description Which sessions of the last `days` (1 to 30) the conditions would match now. Session ids only.
+         */
+        post: operations["preview_rule_api_v1_suppressions_preview_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/suppressions/{rule_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        /**
+         * Delete Rule
+         * @description Removes the rule, its hit rows and the mark on the scores it decided. Alerts keep their snapshot.
+         */
+        delete: operations["delete_rule_api_v1_suppressions__rule_id__delete"];
+        options?: never;
+        head?: never;
+        /**
+         * Update Rule
+         * @description Change the name, effect, reason, expiry or enabled flag. Conditions are fixed: delete and create instead.
+         */
+        patch: operations["update_rule_api_v1_suppressions__rule_id__patch"];
+        trace?: never;
+    };
 }
 export type webhooks = Record<string, never>;
 export interface components {
@@ -725,6 +795,7 @@ export interface components {
              * @enum {string}
              */
             status: "new" | "triaged" | "closed";
+            suppressed_by: components["schemas"]["SuppressionRef"] | null;
             /**
              * Trigger
              * @enum {string}
@@ -1005,6 +1076,38 @@ export interface components {
         CreateHost: {
             /** Name */
             name: string;
+        };
+        /** CreateRule */
+        CreateRule: {
+            /**
+             * Effect
+             * @enum {string}
+             */
+            effect: "suppress" | "lower";
+            /**
+             * Enabled
+             * @default true
+             */
+            enabled: boolean;
+            /**
+             * Expires At
+             * Format: date-time
+             */
+            expires_at: string;
+            /** Group Id */
+            group_id?: string | null;
+            /** Host Id */
+            host_id?: string | null;
+            /** Name */
+            name: string;
+            /** Pattern */
+            pattern?: string | null;
+            /** Pattern Kind */
+            pattern_kind?: ("contains" | "prefix") | null;
+            /** Reason */
+            reason: string;
+            /** Uid */
+            uid?: number | null;
         };
         /**
          * Delay
@@ -1484,6 +1587,8 @@ export interface components {
             include_test: boolean;
             likelihood: components["schemas"]["LikelihoodBands"];
             sessions: components["schemas"]["SessionWindows"];
+            /** Suppressed Sessions 7D */
+            suppressed_sessions_7d: number;
             /** Trend */
             trend: components["schemas"]["TrendDay"][];
         };
@@ -1708,21 +1813,21 @@ export interface components {
             handoff_delay_commands: number;
         };
         /**
-         * PreviewRequest
-         * @description With `group_id` the replay covers that group's hosts and compares with what the group is judged by now; without
-         *     it, every host not covered by a group override.
+         * Preview
+         * @description Ids of sessions that started in the last `days` and match the conditions now. `session_ids` holds at most
+         *     `limit` of them (newest first); `matched` is the total, and `truncated` says the scan stopped early.
          */
-        PreviewRequest: {
-            /**
-             * Days
-             * @default 30
-             */
+        Preview: {
+            /** Days */
             days: number;
-            /** Group Id */
-            group_id?: string | null;
-            /** Preset */
-            preset?: ("sensitive" | "balanced" | "conservative") | null;
-            values?: components["schemas"]["PolicyValues"] | null;
+            /** Limit */
+            limit: number;
+            /** Matched */
+            matched: number;
+            /** Session Ids */
+            session_ids: number[];
+            /** Truncated */
+            truncated: boolean;
         };
         /** PreviewResult */
         PreviewResult: {
@@ -1816,6 +1921,72 @@ export interface components {
             /** Host Tokens */
             host_tokens: number;
         };
+        /**
+         * Rule
+         * @description `active` is enabled and not yet expired, by the database clock: only an active rule matches.
+         *
+         *     `hit_count` counts sessions (once each per rule), not passes. `pattern` is matched against the redacted text of
+         *     the commands that are scored, and only when every one of them matches.
+         */
+        Rule: {
+            /** Active */
+            active: boolean;
+            /**
+             * Created At
+             * Format: date-time
+             */
+            created_at: string;
+            /** Created By */
+            created_by: string | null;
+            /**
+             * Effect
+             * @enum {string}
+             */
+            effect: "suppress" | "lower";
+            /** Enabled */
+            enabled: boolean;
+            /**
+             * Expires At
+             * Format: date-time
+             */
+            expires_at: string;
+            group: components["schemas"]["ScopeRef"] | null;
+            /** Hit Count */
+            hit_count: number;
+            host: components["schemas"]["ScopeRef"] | null;
+            /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
+            /** Last Hit At */
+            last_hit_at: string | null;
+            /** Name */
+            name: string;
+            /** Pattern */
+            pattern: string | null;
+            /** Pattern Kind */
+            pattern_kind: ("contains" | "prefix") | null;
+            /** Reason */
+            reason: string;
+            /** Uid */
+            uid: number | null;
+        };
+        /** RuleList */
+        RuleList: {
+            /** Items */
+            items: components["schemas"]["Rule"][];
+        };
+        /** ScopeRef */
+        ScopeRef: {
+            /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
+            /** Name */
+            name: string;
+        };
         /** SensorPackage */
         SensorPackage: {
             /**
@@ -1894,6 +2065,7 @@ export interface components {
              * Format: date-time
              */
             started_at: string;
+            suppressed_by: components["schemas"]["SuppressionRef"] | null;
             user: components["schemas"]["SessionUser"];
             /** Verdict */
             verdict: ("agent" | "human" | "mixed") | null;
@@ -2083,6 +2255,19 @@ export interface components {
             trace: components["schemas"]["TracePoint"];
         };
         /**
+         * SuppressionRef
+         * @description The suppression rule that decided a session's outcome, by id and name.
+         */
+        SuppressionRef: {
+            /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
+            /** Name */
+            name: string;
+        };
+        /**
          * Thresholds
          * @description P(AI) thresholds of one unit: `alert` and `balanced` (docs/model.md).
          */
@@ -2147,6 +2332,22 @@ export interface components {
             /** Name */
             name: string;
         };
+        /**
+         * UpdateRule
+         * @description Only the fields sent change; at least one. Conditions cannot change.
+         */
+        UpdateRule: {
+            /** Effect */
+            effect?: ("suppress" | "lower") | null;
+            /** Enabled */
+            enabled?: boolean | null;
+            /** Expires At */
+            expires_at?: string | null;
+            /** Name */
+            name?: string | null;
+            /** Reason */
+            reason?: string | null;
+        };
         /** UserOut */
         UserOut: {
             /** Email */
@@ -2203,6 +2404,41 @@ export interface components {
             status: "ok" | "stale" | "none";
             /** Workers */
             workers: number;
+        };
+        /**
+         * PreviewRequest
+         * @description With `group_id` the replay covers that group's hosts and compares with what the group is judged by now; without
+         *     it, every host not covered by a group override.
+         */
+        rogue_server__api__detection__schema__PreviewRequest: {
+            /**
+             * Days
+             * @default 30
+             */
+            days: number;
+            /** Group Id */
+            group_id?: string | null;
+            /** Preset */
+            preset?: ("sensitive" | "balanced" | "conservative") | null;
+            values?: components["schemas"]["PolicyValues"] | null;
+        };
+        /** PreviewRequest */
+        rogue_server__api__suppressions__schema__PreviewRequest: {
+            /**
+             * Days
+             * @default 7
+             */
+            days: number;
+            /** Group Id */
+            group_id?: string | null;
+            /** Host Id */
+            host_id?: string | null;
+            /** Pattern */
+            pattern?: string | null;
+            /** Pattern Kind */
+            pattern_kind?: ("contains" | "prefix") | null;
+            /** Uid */
+            uid?: number | null;
         };
     };
     responses: never;
@@ -2978,7 +3214,7 @@ export interface operations {
         };
         requestBody: {
             content: {
-                "application/json": components["schemas"]["PreviewRequest"];
+                "application/json": components["schemas"]["rogue_server__api__detection__schema__PreviewRequest"];
             };
         };
         responses: {
@@ -4497,6 +4733,390 @@ export interface operations {
                 };
             };
             /** @description Invalid request */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Too Many Requests */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
+    list_rules_api_v1_suppressions_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["RuleList"];
+                };
+            };
+            /** @description Unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Conflict */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Unprocessable Content */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Too Many Requests */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
+    create_rule_api_v1_suppressions_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["CreateRule"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Rule"];
+                };
+            };
+            /** @description Unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Conflict */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Unprocessable Content */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Too Many Requests */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
+    preview_rule_api_v1_suppressions_preview_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["rogue_server__api__suppressions__schema__PreviewRequest"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Preview"];
+                };
+            };
+            /** @description Unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Conflict */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Unprocessable Content */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Too Many Requests */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
+    delete_rule_api_v1_suppressions__rule_id__delete: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                rule_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Conflict */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Unprocessable Content */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Too Many Requests */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
+    update_rule_api_v1_suppressions__rule_id__patch: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                rule_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["UpdateRule"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Rule"];
+                };
+            };
+            /** @description Unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Conflict */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Unprocessable Content */
             422: {
                 headers: {
                     [name: string]: unknown;

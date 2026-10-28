@@ -476,6 +476,67 @@ A host group is a name (unique ignoring case, 1-64 characters), a description (u
 
 An unknown `group_id` is `404 group_not_found`. Group names and descriptions are free text: the UI renders them as text only, and audit details hold ids, field names and lengths (a renamed group's old and new name are the exception).
 
+### Suppression rules
+
+A rule keeps a known-benign pattern of activity (a lab's provisioning script, a vulnerability scanner) from opening
+or raising alerts. It never hides data: the session is still scored and stored, the replay shows every score, and the
+session detail names the rule (`suppressed_by`).
+
+**Conditions** are ANDed, and at least one is required: `host_id`, `group_id` (the host's group now), `uid`, and a
+command `pattern`. Nothing else can be matched: no parent process, TTY, harness name or other capture context, and
+the worker role has no privilege on the context tables, so a rule cannot reach them.
+
+**Pattern semantics.**
+
+- The pattern is a literal, case-sensitive text of 3 to 200 characters (no control characters except tab, not
+  blank), tested as `contains` (default) or `prefix`. It is not a regular expression or a glob, so there is nothing
+  to backtrack and no timeout to tune. Conditions cannot be edited after creation; delete the rule and create another.
+- It is tested against the redacted text of the units the model scores (typed lines and `sh -c` strings that are not
+  nested in another unit), the same text the worker scores.
+- **A session matches only when every one of those commands matches, and there is at least one.** Matching a single
+  command would let an agent switch suppression on for a whole session by running one `echo <pattern>`; requiring
+  all of them means any other command ends the exemption. Consequences, stated in the UI: a long interactive
+  session that mixes the pattern with other commands is not suppressed; a session with a command over 4096
+  characters, or more than 5000 scored commands never matches a pattern. A session with a quarantined (scrub
+  evasion) event is never suppressed by any rule, whatever its conditions.
+- Because the session is judged as a whole each pass, a session that matched can stop matching when a later
+  command arrives. Such a pass is evaluated as if no rule existed; an alert that already opened stays (below).
+
+**Effects.** `suppress`: no alert opens, reopens or rises. `lower`: the alert the policy calls for is capped one
+level down (high to medium, medium to low, low and info to info) and then follows the normal rules. If several rules
+match, a `suppress` rule decides over a `lower` one, the oldest first among equals, but every matching rule counts a
+hit. Rules act after the detection policy and never change it, the statistic or the stored score.
+
+**Open alerts are untouched.** A rule never closes, lowers or changes the status of an alert that already exists.
+With `suppress`, an open alert simply stops being refreshed by that session's later passes; a closed alert stays
+closed. With `lower`, an open alert can still rise, but only to the lowered level. The score of such a session
+carries `suppressed_by`; the alert's snapshot carries `suppressed_by {id, name, effect, original_severity}` when a
+`lower` rule set its level.
+
+**Lifetime and hits.** Every rule has a reason (1 to 500 characters), an `expires_at` at most 90 days ahead
+(UTC, timezone required), and an `enabled` flag. Expiry is checked against the database clock on each pass, so an
+expired rule stops matching with no job. `hit_count` counts sessions, once per (rule, session) however many passes
+there are, from `suppression_hits`; `last_hit_at` is the latest pass that matched. Deleting a rule deletes its hit rows
+and nulls `session_scores.suppressed_by`; an alert keeps the name it was given in its snapshot. At most 200 rules.
+
+**Privileges.** The API role reads and manages `suppression_rules` and reads `suppression_hits`. The worker role
+reads rules, inserts and updates hits, and may update only `hit_count` and `last_hit_at` of a rule.
+
+**API.** Under `/api/v1/suppressions`; analysts read and preview, admins write with CSRF. Each write is one
+transaction with its audit row (`suppression.created`, `.updated`, `.deleted`), which holds ids, the effect, the
+pattern kind and lengths, never the pattern or the reason.
+
+| Route | Notes |
+|---|---|
+| `GET /suppressions` | Rules with `hit_count`, `last_hit_at` and `active` (enabled and not expired). |
+| `POST /suppressions` | Create. `422 unknown_host` / `unknown_group`, `409 too_many_rules`. |
+| `PATCH /suppressions/{id}` | Only `name`, `effect`, `reason`, `expires_at`, `enabled`; no audit row when nothing changes. |
+| `DELETE /suppressions/{id}` | `204`. |
+| `POST /suppressions/preview` | Conditions plus `days` (1 to 30): ids of the sessions of that period (by last activity) the conditions match now, newest first. It scans at most 5000 sessions and returns at most 100 ids (`matched`, `truncated`). Writes nothing and counts no hit. |
+
+`GET /sessions/{id}` and `GET /alerts/{id}` expose `suppressed_by {id, name}`, and `GET /overview` has
+`suppressed_sessions_7d` (sessions a rule matched in the last 7 days, test hosts only with `include_test`).
+
 ## 6. Web app
 
 - **Stack.** React, Vite and TypeScript in strict mode, in `web/` with its own `package.json`. TanStack Query for data (10 s polling on the alert queue; SSE later). `openapi-typescript` and `openapi-fetch` generate the typed client in `web/src/api/` from `web/openapi.json`. `just web-lint`, `web-test` and `web-e2e` wrap the npm scripts; once `web/` exists, `just lint` and `just test` cover it.
