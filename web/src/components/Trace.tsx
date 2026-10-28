@@ -13,7 +13,6 @@ import { Icon } from "./Icon";
 export const RULE = 60;
 const LEFT = 8;
 const RIGHT = 92;
-const DOT_Y = 13;
 
 export type TraceScale = {
   tr: number | null;
@@ -89,86 +88,43 @@ export function crossingLabel(c: Crossing): string {
   return c.up ? `AI-like from #${c.seq}` : `Back below at #${c.seq}`;
 }
 
-const mid = (a: number | null, b: number) => (a === null ? b : (a + b) / 2);
+const CHART_W = 320;
+const CHART_H = 96;
 
-function Pen({
-  prev,
-  cur,
-  next,
-  className,
-}: {
-  prev: number | null;
-  cur: number;
-  next: number | null;
-  className: string;
-}) {
-  return (
-    <>
-      {prev !== null && (
-        <line className={className} x1={`${mid(prev, cur)}%`} y1="0" x2={`${cur}%`} y2={DOT_Y} />
-      )}
-      {next !== null && (
-        <line className={className} x1={`${cur}%`} y1={DOT_Y} x2={`${mid(next, cur)}%`} y2="100%" />
-      )}
-    </>
-  );
-}
-
-/** One row's slice of the trace. `prev`/`next` are the neighbours' points, so the pen is continuous across rows. */
-export function TraceCell({
-  prev,
-  cur,
-  next,
+/**
+ * The session trace as one chart: R (solid) and S (dotted) over the command sequence on the threshold-normalised axis,
+ * so the dashed rule is each statistic's own alert level. Text alternatives are the label and the crossings list.
+ */
+export function TraceChart({
+  points,
   scale,
-  notches,
 }: {
-  prev: S["TracePoint"] | null;
-  cur: S["TracePoint"];
-  next: S["TracePoint"] | null;
+  points: { seq: number; trace: S["TracePoint"] }[];
   scale: TraceScale;
-  notches: Crossing[];
 }) {
-  const rx = (p: S["TracePoint"] | null) =>
-    p === null || p.rolling === null ? null : rollingX(p.rolling, scale);
-  const cx = (p: S["TracePoint"] | null) =>
-    p === null || p.cusum === null ? null : cusumX(p.cusum, scale);
-  const r = rx(cur);
-  const c = cx(cur);
-  const above = cur.rolling !== null && scale.tr !== null && cur.rolling >= scale.tr;
-  const warming = cur.n_kept > 0 && cur.n_kept < scale.nMin;
+  const n = points.length;
+  const x = (i: number) => (n <= 1 ? CHART_W / 2 : 4 + (i / (n - 1)) * (CHART_W - 8));
+  const y = (axis: number) => CHART_H - (axis / 100) * CHART_H;
+  const line = (axis: (p: S["TracePoint"]) => number | null) =>
+    points
+      .flatMap((p, i) => {
+        const v = axis(p.trace);
+        return v === null ? [] : [`${x(i).toFixed(1)},${y(v).toFixed(1)}`];
+      })
+      .join(" ");
+  const r = line((p) => (p.rolling === null ? null : rollingX(p.rolling, scale)));
+  const s = line((p) => (p.cusum === null ? null : cusumX(p.cusum, scale)));
   return (
-    <td className="trace">
-      <svg className="trace__svg" aria-hidden="true" focusable="false">
-        <line className="trace__thr" x1={`${RULE}%`} x2={`${RULE}%`} y1="0" y2="100%" />
-        {c !== null && <Pen prev={cx(prev)} cur={c} next={cx(next)} className="trace__cusum" />}
-        {r !== null && <Pen prev={rx(prev)} cur={r} next={rx(next)} className="trace__line" />}
-        {r !== null && (
-          <svg x={`${r}%`} y={DOT_Y} overflow="visible">
-            {above ? (
-              <polygon
-                className={`trace__dot trace__dot--ai${warming ? " is-warming" : ""}`}
-                points="0,-3.5 3.5,2.5 -3.5,2.5"
-              />
-            ) : (
-              <circle
-                className={`trace__dot trace__dot--human${warming ? " is-warming" : ""}`}
-                r="2.5"
-              />
-            )}
-          </svg>
-        )}
-      </svg>
-      {notches.map((n) => (
-        <a
-          key={n.stat}
-          className={`notch ${n.up ? "notch--up" : "notch--down"}`}
-          href={`#cmd-${n.seq}`}
-          style={{ left: `${RULE}%` }}
-        >
-          <span className="sr-only">{crossingText(n)}</span>
-        </a>
-      ))}
-    </td>
+    <svg
+      className="trace-chart"
+      viewBox={`0 0 ${CHART_W} ${CHART_H}`}
+      role="img"
+      aria-label={`Trace of ${n} commands: rolling mean R and CUSUM S against their alert levels`}
+    >
+      <line className="trace__thr" x1="0" x2={CHART_W} y1={y(RULE)} y2={y(RULE)} />
+      {s && <polyline className="trace__cusum" points={s} fill="none" />}
+      {r && <polyline className="trace__line" points={r} fill="none" />}
+    </svg>
   );
 }
 
@@ -198,7 +154,7 @@ export function TraceLegend({ scale }: { scale: TraceScale }) {
         )}
         <span className="lg-rule" aria-hidden="true" /> The dashed rule is each line's own alert
         level; right of it, the distance is the severity margin. Neither alerts before {scale.nMin}{" "}
-        scored commands (hollow dot).
+        scored commands.
       </p>
     );
   }

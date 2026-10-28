@@ -1,7 +1,7 @@
 import { Fragment, type ReactNode } from "react";
 import { ApiError } from "../api/client";
 import type { S, Severity as Sev } from "../api/queries";
-import { age, prob, SEV_LABEL, utc } from "../lib/format";
+import { age, prob, SEV_LABEL, stat, utc } from "../lib/format";
 import { BAND_CLS, BAND_LABEL, commandBand } from "../lib/likelihood";
 import { splitRedactions } from "../lib/redact";
 import { Icon, type IconName } from "./Icon";
@@ -54,11 +54,13 @@ export function CommandBand({
   verdict,
   thresholds,
   raw = false,
+  logodds,
 }: {
   p: number;
   verdict: "ai" | "lean_ai" | "human" | null;
   thresholds: S["Thresholds"] | null;
   raw?: boolean;
+  logodds?: number | null;
 }) {
   const band = commandBand(p, verdict, thresholds);
   let thr = "";
@@ -74,6 +76,7 @@ export function CommandBand({
       <span className="score__label">{band ? BAND_LABEL[band] : "Not judged"}</span>
       {raw && (
         <span className="score__thr">
+          {logodds != null && `log-odds ${stat(logodds)} · P(AI) `}
           {prob(p)}
           {thr}
         </span>

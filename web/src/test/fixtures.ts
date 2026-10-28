@@ -264,7 +264,7 @@ export const STRIP: S["Strip"] = {
   ).map((band, i) => ({
     band,
     seq: i + 1,
-    trace: { cusum: null, n_kept: 0, rolling: null },
+    trace: i === 0 ? { cusum: 0, n_kept: 1, rolling: -2 } : { cusum: 9.1, n_kept: 6, rolling: 2.1 },
   })),
   truncated: false,
 };

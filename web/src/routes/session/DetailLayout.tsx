@@ -1,4 +1,12 @@
-import { useCallback, useMemo, useRef, useState, type FormEvent } from "react";
+import {
+  useCallback,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+  type FormEvent,
+  type RefObject,
+} from "react";
 import { Link } from "react-router";
 import {
   useAddNote,
@@ -15,7 +23,6 @@ import {
   TestBadge,
   UserLabel,
   describeError,
-  Fact,
 } from "../../components/bits";
 import {
   ModelFooter,
@@ -25,9 +32,11 @@ import {
 } from "../../components/Evidence";
 import { Icon } from "../../components/Icon";
 import { SessionStrip } from "../../components/SessionStrip";
-import { age, pct, SEV_LABEL, shortUtc, stat, utc } from "../../lib/format";
+import { age, SEV_LABEL, shortUtc, stat, utc } from "../../lib/format";
 import { sessionLikelihood } from "../../lib/likelihood";
-import { ContextBlock, TechnicalDetails, analysedText, verdictLabel } from "./panels";
+import { useShowTechnical } from "../../prefs/technical";
+import { ContextBlock, analysedText, verdictLabel } from "./panels";
+import { TechnicalDrawer } from "./TechnicalDrawer";
 import { Timeline, type Jump } from "./Timeline";
 
 const NOTE_MAX = 500;
@@ -37,6 +46,28 @@ const RESOLUTIONS: { v: Verdict; label: string; hint?: string }[] = [
   { v: "human", label: "Human (false alarm)" },
   { v: "mixed", label: "Both", hint: "A person and an AI agent took turns." },
 ];
+
+/** Closes a `<details>` menu on an outside click or Escape; Escape returns focus to its summary. */
+function useDismissMenu(menu: RefObject<HTMLDetailsElement | null>) {
+  useEffect(() => {
+    const onDown = (e: MouseEvent) => {
+      const el = menu.current;
+      if (el?.open && e.target instanceof Node && !el.contains(e.target)) el.open = false;
+    };
+    const onKey = (e: KeyboardEvent) => {
+      const el = menu.current;
+      if (e.key !== "Escape" || !el?.open) return;
+      el.open = false;
+      el.querySelector("summary")?.focus();
+    };
+    document.addEventListener("mousedown", onDown);
+    document.addEventListener("keydown", onKey);
+    return () => {
+      document.removeEventListener("mousedown", onDown);
+      document.removeEventListener("keydown", onKey);
+    };
+  }, [menu]);
+}
 
 /**
  * Header actions: Start review, "Close as ▾" (secondary, never the red or primary fill) and Reopen. Closing records the
@@ -48,6 +79,7 @@ function TriageActions({ a }: { a: S["AlertDetail"] }) {
   const verdict = useSetVerdict(a.id);
   const [said, setSaid] = useState("");
   const menu = useRef<HTMLDetailsElement>(null);
+  useDismissMenu(menu);
   const busy = status.isPending || verdict.isPending;
   const current = a.session.verdict;
   const closed = a.status === "closed";
@@ -73,7 +105,10 @@ function TriageActions({ a }: { a: S["AlertDetail"] }) {
     });
   };
   const resolve = async (v: Verdict) => {
-    if (menu.current) menu.current.open = false;
+    if (menu.current?.open) {
+      menu.current.open = false;
+      menu.current.querySelector("summary")?.focus();
+    }
     const label = verdictLabel(v);
     try {
       await verdict.mutateAsync(v);
@@ -148,33 +183,14 @@ function TriageActions({ a }: { a: S["AlertDetail"] }) {
   );
 }
 
-/** The alert snapshot's raw numbers, at the top of Technical details. */
-function SnapshotFacts({ a }: { a: S["AlertDetail"] }) {
-  const s = a.snapshot;
+/** The R and S summary line of the verdict area, shown only with "Show technical details inline". */
+function InlineStats({ d }: { d: S["AlertSnapshot"] | S["SessionScore"] | null | undefined }) {
+  if (!d) return null;
   return (
-    <>
-      <Fact k="Trigger">
-        {a.trigger} at <a href={`#cmd-${a.trigger_seq}`}>#{a.trigger_seq}</a>
-        {s.margin != null && ` · margin ${stat(s.margin)}`}
-      </Fact>
-      {a.trigger === "scrub_evasion" ? (
-        <Fact k="Quarantined">{s.scrub_quarantined ?? a.session.scrub_quarantined} commands</Fact>
-      ) : (
-        <>
-          <Fact k="Rolling mean">
-            peak {stat(s.rolling_max)} · alert ≥ {stat(s.rolling_threshold)}
-          </Fact>
-          <Fact k="CUSUM">
-            peak {stat(s.cusum_max)} · alert ≥ {stat(s.cusum_threshold)}
-          </Fact>
-        </>
-      )}
-      <Fact k="Tuning">
-        {s.provisional ? "Preliminary" : s.provisional === false ? "Final" : "—"}
-        {s.alpha != null && ` · target ${pct(s.alpha, 0)} false alarms`}
-      </Fact>
-      <Fact k="Opened">{utc(a.opened_at)}</Fact>
-    </>
+    <p className="verdict-tech">
+      R peak {stat(d.rolling_max)} (alert ≥ {stat(d.rolling_threshold)}) · S peak{" "}
+      {stat(d.cusum_max)} (alert ≥ {stat(d.cusum_threshold)}) · margin {stat(d.margin)}
+    </p>
   );
 }
 
@@ -313,6 +329,8 @@ export function DetailLayout({
   const activity = useActivityLine(s?.id, s?.release);
   const strip = useStrip(s?.id ?? 0);
   const [jump, setJump] = useState<Jump | null>(null);
+  const [drawer, setDrawer] = useState(false);
+  const inline = useShowTechnical();
   const onJump = useCallback((seq: number) => {
     setJump((j) => ({ seq, n: (j?.n ?? 0) + 1 }));
   }, []);
@@ -362,22 +380,35 @@ export function DetailLayout({
           )}
           {!a && s && <> · {analysedText(s.counts)}</>}
         </p>
-        {a ? (
-          <TriageActions a={a} />
-        ) : (
-          s?.alert && (
-            <Link className="btn head-action" to={`/alerts/${s.alert.id}`}>
-              View alert{" "}
-              <span className="cell-pair">
-                <Severity value={s.alert.severity} /> <Status value={s.alert.status} />
-              </span>
-            </Link>
-          )
-        )}
+        <div className="head-actions">
+          <button
+            type="button"
+            className="btn"
+            aria-haspopup="dialog"
+            onClick={() => {
+              setDrawer(true);
+            }}
+          >
+            Technical details
+          </button>
+          {a ? (
+            <TriageActions a={a} />
+          ) : (
+            s?.alert && (
+              <Link className="btn" to={`/alerts/${s.alert.id}`}>
+                View alert{" "}
+                <span className="cell-pair">
+                  <Severity value={s.alert.severity} /> <Status value={s.alert.status} />
+                </span>
+              </Link>
+            )
+          )}
+        </div>
       </div>
       {lk && (
         <div className="summary-card">
           <VerdictSentence lk={lk} trigger={a?.trigger} activity={activity} />
+          {inline && a?.trigger !== "scrub_evasion" && <InlineStats d={snap ?? s?.score} />}
         </div>
       )}
       <div className="detail-grid">
@@ -421,11 +452,17 @@ export function DetailLayout({
           <ContextBlock h={s?.heuristic ?? base.heuristic} />
           {a && <Notes a={a} />}
           {a && <Activity items={a.history} />}
-          <TechnicalDetails s={s ?? null} score={s?.score ?? null} release={s?.release ?? null}>
-            {a && <SnapshotFacts a={a} />}
-          </TechnicalDetails>
         </div>
       </div>
+      {drawer && (
+        <TechnicalDrawer
+          a={a}
+          s={s}
+          onClose={() => {
+            setDrawer(false);
+          }}
+        />
+      )}
       <ModelFooter
         tag={snap?.release_tag ?? s?.release?.tag}
         cal={cal}

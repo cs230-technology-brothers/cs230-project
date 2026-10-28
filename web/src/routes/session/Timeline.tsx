@@ -1,16 +1,9 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { useEvents, type S } from "../../api/queries";
 import { CommandBand, CommandText, ErrorNotice } from "../../components/bits";
-import {
-  TraceCell,
-  TraceLegend,
-  crossingLabel,
-  crossingText,
-  crossings,
-  traceScale,
-} from "../../components/Trace";
 import { count, prob, utc, utcTime } from "../../lib/format";
 import { commandBand } from "../../lib/likelihood";
+import { useShowTechnical } from "../../prefs/technical";
 
 export type Filter = "all" | "ai" | "driving";
 
@@ -82,7 +75,13 @@ function ScoreCell({
   if (e.scoring === "scored" && e.p_ai !== null) {
     return (
       <>
-        <CommandBand p={e.p_ai} verdict={e.verdict} thresholds={thresholds} raw={raw} />
+        <CommandBand
+          p={e.p_ai}
+          verdict={e.verdict}
+          thresholds={thresholds}
+          raw={raw}
+          logodds={e.logodds}
+        />
         {raw && e.pieces.length > 1 && <PieceList pieces={e.pieces} thresholds={thresholds} />}
       </>
     );
@@ -101,7 +100,7 @@ function CommandNotes({ e }: { e: S["EventItem"] }) {
   return <span className="cmd-note">{notes.join(" · ")}</span>;
 }
 
-/** The session timeline. The trace gutter is opt-in; thresholds and release come from the events page itself. */
+/** The session timeline. Raw scores follow the "Show technical details inline" preference; thresholds come from the events page itself. */
 export function Timeline({
   sessionId,
   release,
@@ -118,8 +117,7 @@ export function Timeline({
   jump: Jump | null;
 }) {
   const [withExec, setWithExec] = useState(false);
-  const [raw, setRaw] = useState(false);
-  const [trace, setTrace] = useState(false);
+  const raw = useShowTechnical();
   const [filter, setFilter] = useState<Filter>("all");
   const handled = useRef(0);
   const [seenJump, setSeenJump] = useState(0);
@@ -132,14 +130,6 @@ export function Timeline({
   const events = useMemo(() => q.data?.pages.flatMap((p) => p.items) ?? [], [q.data]);
   const first = q.data?.pages[0];
   const thresholds = first?.command_thresholds ?? release?.thresholds?.commands ?? null;
-  const cal = (first?.release ?? release)?.calibration;
-  const scale = useMemo(() => traceScale(cal), [cal]);
-  const cross = useMemo(() => crossings(events, scale), [events, scale]);
-  const bySeq = useMemo(() => {
-    const m = new Map<number, typeof cross>();
-    for (const c of cross) m.set(c.seq, [...(m.get(c.seq) ?? []), c]);
-    return m;
-  }, [cross]);
   const total = withExec ? nAll : nScoredKinds;
   const shown = (e: S["EventItem"]) =>
     filter === "all" ||
@@ -203,26 +193,6 @@ export function Timeline({
         <label className="check">
           <input
             type="checkbox"
-            checked={raw}
-            onChange={(e) => {
-              setRaw(e.target.checked);
-            }}
-          />
-          Show scores
-        </label>
-        <label className="check">
-          <input
-            type="checkbox"
-            checked={trace}
-            onChange={(e) => {
-              setTrace(e.target.checked);
-            }}
-          />
-          Show trace
-        </label>
-        <label className="check">
-          <input
-            type="checkbox"
             checked={withExec}
             onChange={(e) => {
               setWithExec(e.target.checked);
@@ -231,43 +201,16 @@ export function Timeline({
           Show child processes (not scored)
         </label>
       </div>
-      {trace && <TraceLegend scale={scale} />}
-      {trace && cross.length > 0 && (
-        <nav className="crossings" aria-label="Where the session crossed its alert level">
-          <ul>
-            {cross
-              .filter((c, i) => cross.findIndex((d) => d.seq === c.seq && d.up === c.up) === i)
-              .map((c) => (
-                <li key={`${c.seq}-${c.stat}`}>
-                  <a href={`#cmd-${c.seq}`} title={crossingText(c)}>
-                    {crossingLabel(c)}
-                    <span className="sr-only"> ({crossingText(c)})</span>
-                  </a>
-                </li>
-              ))}
-          </ul>
-        </nav>
-      )}
       {q.isError && (
         <ErrorNotice what="the timeline" error={q.error} retry={() => void q.refetch()} />
       )}
       <div className="panel timeline-panel">
         <table className="timeline">
           <caption className="sr-only">
-            Commands of the session in order, with the model's P(AI) per command and the session
-            trace.
+            Commands of the session in order, with the model's judgement of each.
           </caption>
           <thead>
             <tr>
-              {trace && (
-                <th scope="col" className="trace-h">
-                  <span className="sr-only">
-                    Trace: rolling mean and CUSUM of AI evidence against their alert levels; notches
-                    mark crossings
-                  </span>
-                  <span aria-hidden="true">Trace</span>
-                </th>
-              )}
               <th scope="col" className="col-n">
                 #
               </th>
@@ -286,7 +229,7 @@ export function Timeline({
                 AI likelihood
                 {raw && thresholds && (
                   <span className="th-note">
-                    P(AI); alert at {prob(thresholds.alert)} · balanced at{" "}
+                    log-odds, P(AI); alert at {prob(thresholds.alert)} · balanced at{" "}
                     {prob(thresholds.balanced)}
                   </span>
                 )}
@@ -294,7 +237,7 @@ export function Timeline({
             </tr>
           </thead>
           <tbody>
-            {events.map((e, i) =>
+            {events.map((e) =>
               shown(e) ? (
                 <tr
                   key={e.seq}
@@ -302,15 +245,6 @@ export function Timeline({
                   tabIndex={-1}
                   className={driving.has(e.seq) ? "is-driving" : undefined}
                 >
-                  {trace && (
-                    <TraceCell
-                      prev={events[i - 1]?.trace ?? null}
-                      cur={e.trace}
-                      next={events[i + 1]?.trace ?? null}
-                      scale={scale}
-                      notches={bySeq.get(e.seq) ?? []}
-                    />
-                  )}
                   <th scope="row" className="col-n" title={utc(e.ts)}>
                     {e.seq}
                   </th>
@@ -331,7 +265,6 @@ export function Timeline({
             )}
             {!q.isPending && events.length > 0 && visible.length === 0 && (
               <tr>
-                {trace && <td className="trace" />}
                 <td colSpan={5} className="empty-row">
                   No loaded commands match this filter.
                 </td>
@@ -339,7 +272,6 @@ export function Timeline({
             )}
             {!q.isPending && events.length === 0 && !q.isError && (
               <tr>
-                {trace && <td className="trace" />}
                 <td colSpan={5} className="empty-row">
                   No commands recorded in this session yet. Typed lines and sh -c commands appear
                   here as they run.

@@ -115,13 +115,14 @@ describe("session detail", () => {
     expect(document.querySelector(".model-footer")).toHaveTextContent(
       "Detection model v2026-10-24 · Preliminary tuning",
     );
-    const tech = document.querySelector("details.tech")!;
-    expect(tech).not.toHaveAttribute("open");
-    expect(tech).toHaveTextContent("2 commands from 3 lines (1 typed, 2 via sh -c)");
-    expect(tech).toHaveTextContent("1 masked");
-    expect(tech).toHaveTextContent("4 child processes, never scored");
-    expect(tech).toHaveTextContent("peak 2.50 · alert ≥ 1.20");
-    expect(tech).toHaveTextContent("peak 9.10 · alert ≥ 8.00");
+    expect(document.querySelector("details.tech")).toBeNull();
+    expect(screen.queryByText(/peak 9\.10/)).toBeNull();
+    await userEvent.click(screen.getByRole("button", { name: "Technical details" }));
+    const drawer = screen.getByRole("dialog", { name: "Technical details" });
+    expect(drawer).toHaveTextContent("peak 2.50 · alert ≥ 1.20");
+    expect(drawer).toHaveTextContent("peak 9.10 · alert ≥ 8.00");
+    expect(drawer).toHaveTextContent("Scored2 commands");
+    await userEvent.click(within(drawer).getByRole("button", { name: "Close" }));
     expect(screen.getByRole("link", { name: /View alert/ })).toHaveAttribute(
       "href",
       `/alerts/${DETAIL.alert!.id}`,

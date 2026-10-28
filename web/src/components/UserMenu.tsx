@@ -3,6 +3,7 @@ import { Link } from "react-router";
 import { useModel } from "../api/queries";
 import { useLogout, type Session } from "../auth/session";
 import { modelVersion } from "../lib/format";
+import { setShowTechnical, useShowTechnical } from "../prefs/technical";
 import { ThemeChoice } from "../theme/ThemeToggle";
 import { Icon } from "./Icon";
 
@@ -30,6 +31,7 @@ function MenuModel() {
 export function UserMenu({ session }: { session: Session }) {
   const logout = useLogout();
   const [open, setOpen] = useState(false);
+  const inline = useShowTechnical();
   return (
     <details
       className="user-menu"
@@ -48,6 +50,18 @@ export function UserMenu({ session }: { session: Session }) {
           <span className="user-menu__role">{session.user.role}</span>
         </p>
         <ThemeChoice />
+        <div className="menu-section">
+          <label className="check">
+            <input
+              type="checkbox"
+              checked={inline}
+              onChange={(e) => {
+                setShowTechnical(e.target.checked);
+              }}
+            />
+            Show technical details inline
+          </label>
+        </div>
         {open && <MenuModel />}
         <div className="menu-section">
           <Link className="menu-item" to="/password">

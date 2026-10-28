@@ -59,9 +59,13 @@ describe("alert detail", () => {
     expect(row2).toHaveTextContent("Very likely");
     expect(row2).not.toHaveTextContent("0.9981");
     expect(row3).toHaveTextContent("Masked: nothing left to score after cleaning");
-    await userEvent.click(screen.getByLabelText("Show scores"));
-    expect(row1).toHaveTextContent("Unlikely0.12 · balanced at 0.50");
-    expect(row2).toHaveTextContent("Very likely0.9981 · alert at 0.9964");
+    expect(screen.queryByLabelText("Show scores")).toBeNull();
+    await userEvent.click(screen.getByLabelText(/^Account menu/));
+    await userEvent.click(screen.getByLabelText("Show technical details inline"));
+    expect(row1).toHaveTextContent(/Unlikely.*log-odds −2\.00 · P\(AI\) 0\.12 · balanced at 0\.50/);
+    expect(row2).toHaveTextContent(
+      /Very likely.*log-odds 6\.20 · P\(AI\) 0\.9981 · alert at 0\.9964/,
+    );
   });
 
   it("leads with a verdict sentence and states preliminary tuning once", async () => {
@@ -83,19 +87,15 @@ describe("alert detail", () => {
       "Tuned on a small test set (120 human sessions).",
     );
     expect(document.querySelector("details.trace-legend")).toBeNull();
-    await userEvent.click(screen.getByLabelText("Show trace"));
-    const legend = document.querySelector("details.trace-legend")!;
+    await userEvent.click(screen.getByRole("button", { name: "Technical details" }));
+    const drawer = screen.getByRole("dialog", { name: "Technical details" });
+    const legend = drawer.querySelector("details.trace-legend")!;
     expect(legend).not.toHaveAttribute("open");
     expect(legend).toHaveTextContent("About this chart");
     expect(legend).toHaveTextContent("alert level 1.20 (TR)");
     expect(legend).toHaveTextContent("alert level 8.00 (h)");
-    expect(screen.getByRole("link", { name: /^AI-like from #2/ })).toHaveAttribute(
-      "href",
-      "#cmd-2",
-    );
-    const tech = document.querySelector("details.tech")!;
-    expect(tech).toHaveTextContent("Rolling mean");
-    expect(tech).toHaveTextContent("95% upper bound, 0 of 120 held-out");
+    expect(drawer).toHaveTextContent("AI-like from #2");
+    expect(drawer).toHaveTextContent("95% upper bound, 0 of 120 held-out");
   });
 
   it("keeps context signals in their own block, apart from the AI score", async () => {
