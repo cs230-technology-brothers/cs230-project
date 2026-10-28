@@ -195,6 +195,48 @@ describe("alert detail", () => {
     expect(body).toEqual({ status: "triaged" });
   });
 
+  const pick = async (item: string) => {
+    const group = await screen.findByRole("group", { name: /^Assignee:/ });
+    await userEvent.click(group.closest("details")!.querySelector("summary")!);
+    await userEvent.click(await within(group).findByRole("button", { name: item }));
+  };
+
+  it("assigns to me, to someone else, and back to nobody", async () => {
+    const bodies: unknown[] = [];
+    server.use(
+      ...detailHandlers(),
+      http.put("/api/v1/alerts/:id/assignee", async ({ request }) => {
+        const body = (await request.json()) as { user_id: string | null };
+        bodies.push(body);
+        const email = body.user_id === "u2" ? "ben@lab.example" : "ana@lab.example";
+        return HttpResponse.json({
+          ...ALERT_DETAIL,
+          assignee: body.user_id ? { id: body.user_id, email } : null,
+        });
+      }),
+    );
+    renderApp(PATH);
+    await pick("Assign to me");
+    expect(await screen.findByText("Assigned to ana@lab.example.")).toBeInTheDocument();
+    await pick("ben@lab.example");
+    expect(await screen.findByText("Assigned to ben@lab.example.")).toBeInTheDocument();
+    await pick("Unassigned");
+    expect(await screen.findByText("Alert is now unassigned.")).toBeInTheDocument();
+    expect(bodies).toEqual([{ user_id: "u1" }, { user_id: "u2" }, { user_id: null }]);
+  });
+
+  it("says plainly when the chosen assignee is no longer valid", async () => {
+    server.use(
+      ...detailHandlers(),
+      http.put("/api/v1/alerts/:id/assignee", () =>
+        HttpResponse.json({ error: "invalid_assignee" }, { status: 422 }),
+      ),
+    );
+    renderApp(PATH);
+    await pick("Assign to me");
+    expect(await screen.findByText(/Couldn't change the assignee: .*disabled/)).toBeInTheDocument();
+  });
+
   it("has no accessibility violations", async () => {
     server.use(...detailHandlers());
     const { container } = renderApp(PATH);

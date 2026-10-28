@@ -170,6 +170,38 @@ describe("alerts queue", () => {
     expect(queries.at(-1)).toBeNull();
   });
 
+  it("shows who each alert is assigned to, and filters by it through the URL", async () => {
+    const mine = { ...ALERT, assignee: { id: "u1", email: "ana@lab.example" } };
+    const seen: (string | null)[] = [];
+    server.use(
+      ...signedIn(),
+      http.get("/api/v1/alerts", ({ request }) => {
+        const u = new URL(request.url).searchParams;
+        if (u.get("limit") === "1") return HttpResponse.json(alertPage([], 1));
+        seen.push(u.get("assignee"));
+        return HttpResponse.json(alertPage([u.get("assignee") === "none" ? ALERT : mine], 1));
+      }),
+    );
+    renderApp("/alerts?assignee=me");
+    const row = (await screen.findByRole("link", { name: "lab-vm-1" })).closest("tr")!;
+    expect(row).toHaveTextContent("ana@lab.example");
+    expect(seen[0]).toBe("me");
+    const chips = screen.getByRole("group", { name: "Filter by assignee" });
+    expect(within(chips).getByRole("button", { name: "Assigned to me" })).toHaveAttribute(
+      "aria-pressed",
+      "true",
+    );
+    await userEvent.click(within(chips).getByRole("button", { name: "Unassigned" }));
+    await waitFor(() => {
+      expect(seen.at(-1)).toBe("none");
+    });
+    expect(await screen.findByText("Unassigned", { selector: ".none" })).toBeInTheDocument();
+    await userEvent.click(within(chips).getByRole("button", { name: "Unassigned" }));
+    await waitFor(() => {
+      expect(seen.at(-1)).toBeNull();
+    });
+  });
+
   it("loads the next page through the cursor", async () => {
     const second = { ...ALERT, id: `${ALERT.id.slice(0, -1)}8` };
     const cursors: (string | null)[] = [];

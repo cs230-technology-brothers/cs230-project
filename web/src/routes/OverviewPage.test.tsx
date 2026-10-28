@@ -3,7 +3,7 @@ import userEvent from "@testing-library/user-event";
 import { axe } from "jest-axe";
 import { HttpResponse, http } from "msw";
 import { describe, expect, it } from "vitest";
-import { OVERVIEW, signedIn } from "../test/fixtures";
+import { OVERVIEW, overviewHandler, signedIn } from "../test/fixtures";
 import { renderApp } from "../test/render";
 import { server } from "../test/server";
 
@@ -146,6 +146,27 @@ describe("overview", () => {
     renderApp("/overview");
     await screen.findByRole("region", { name: "Open alerts" });
     expect(screen.queryByText(/suppressed in the last/)).not.toBeInTheDocument();
+  });
+
+  it("marks the attention items assigned to you", async () => {
+    const [first, ...rest] = OVERVIEW.attention;
+    server.use(
+      ...signedIn(),
+      overviewHandler({
+        ...OVERVIEW,
+        attention: [{ ...first!, assigned_to_you: true }, ...rest],
+      }),
+    );
+    renderApp("/overview");
+    const attention = await screen.findByRole("region", { name: "Needs attention" });
+    expect(within(attention).getAllByText("Assigned to you")).toHaveLength(1);
+    expect(
+      within(
+        within(attention)
+          .getByRole("link", { name: "AI agent activity on lab-vm-1" })
+          .closest("li")!,
+      ).getByText("Assigned to you"),
+    ).toBeInTheDocument();
   });
 
   it("says when nothing needs attention", async () => {

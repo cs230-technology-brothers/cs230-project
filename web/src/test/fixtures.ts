@@ -285,6 +285,14 @@ export function signedIn(role: "analyst" | "admin" = "analyst") {
     ),
     http.get("/api/v1/model", () => HttpResponse.json(MODEL)),
     http.get("/api/v1/sessions/:id/strip", () => HttpResponse.json(STRIP)),
+    http.get("/api/v1/users/assignable", () =>
+      HttpResponse.json({
+        items: [
+          { id: SESSION.user.id, email: SESSION.user.email },
+          { id: "u2", email: "ben@lab.example" },
+        ],
+      }),
+    ),
   ];
 }
 
