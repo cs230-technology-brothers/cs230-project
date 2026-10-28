@@ -60,7 +60,7 @@ def test_the_overview_needs_an_analyst_session(authapp: AuthApp, path: str) -> N
 
 
 @pytest.mark.parametrize("days", [0, 91, -1, "x"])
-def test_days_is_bounded(authapp: AuthApp, days: object) -> None:
+def test_days_is_bounded(authapp: AuthApp, days: int | str) -> None:
     assert authapp.signed_in("analyst")[0].get(OVERVIEW, params={"days": days}).status_code == 422
 
 
