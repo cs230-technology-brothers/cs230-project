@@ -273,10 +273,11 @@ def test_the_preview_lists_the_sessions_the_conditions_match_by_id_only(rules: A
     c = commands(seed, two, "apt-get update", uid=0)
     old = commands(seed, one, "apt-get update", days_ago=20)
     admin = rules.signed_in("admin")
-    by_pattern = preview(rules, admin, pattern="apt-get ", pattern_kind="prefix")
-    assert set(by_pattern["session_ids"]) == {a, c} and b not in by_pattern["session_ids"]
-    assert old not in by_pattern["session_ids"] and by_pattern["matched"] == 2
-    assert set(preview(rules, admin, pattern="apt-get", days=30)["session_ids"]) == {a, c, old}
+    by_pattern = preview(rules, admin, pattern="apt-get ", pattern_kind="prefix", host_id=one)
+    assert set(by_pattern["session_ids"]) == {a} and b not in by_pattern["session_ids"]
+    assert old not in by_pattern["session_ids"] and by_pattern["matched"] == 1
+    assert set(preview(rules, admin, pattern="apt-get", host_id=one, days=30)["session_ids"]) == {a, old}
+    assert set(preview(rules, admin, pattern="apt-get", uid=0)["session_ids"]) == {c}
     assert set(preview(rules, admin, host_id=one, pattern="apt-get")["session_ids"]) == {a}
     assert set(preview(rules, admin, uid=0)["session_ids"]) == {c}
     assert set(preview(rules, admin, host_id=one)["session_ids"]) == {a, b}
@@ -296,14 +297,14 @@ def test_the_preview_uses_the_workers_semantics(rules: AuthApp) -> None:
     empty = seed.session(host, last=datetime.now(UTC))
     long_line = commands(seed, host, "apt-get " + "x" * suppression.MAX_EVENT_CHARS)
     admin = rules.signed_in("admin")
-    found = set(preview(rules, admin, pattern="apt-get")["session_ids"])
+    found = set(preview(rules, admin, host_id=host, pattern="apt-get")["session_ids"])
     assert mixed not in found  # one command does not match
     assert nested in found  # a nested unit is not scored, so only the typed line counts
     assert quarantined not in found and exec_only not in found and empty not in found and long_line not in found
-    assert set(preview(rules, admin, pattern="APT-GET")["session_ids"]) == set()  # case-sensitive
-    assert set(preview(rules, admin, pattern="apt-get", pattern_kind="prefix")["session_ids"]) == {nested}
-    assert preview(rules, admin, pattern="%%%")["session_ids"] == []  # a literal, not a LIKE wildcard
-    assert preview(rules, admin, pattern=".*.*")["session_ids"] == []  # not a regular expression
+    assert set(preview(rules, admin, host_id=host, pattern="APT-GET")["session_ids"]) == set()  # case-sensitive
+    assert set(preview(rules, admin, host_id=host, pattern="apt-get", pattern_kind="prefix")["session_ids"]) == {nested}
+    assert preview(rules, admin, host_id=host, pattern="%%%")["session_ids"] == []  # a literal, not a LIKE wildcard
+    assert preview(rules, admin, host_id=host, pattern=".*.*")["session_ids"] == []  # not a regular expression
 
 
 def test_the_preview_is_bounded_and_validated(rules: AuthApp, monkeypatch: pytest.MonkeyPatch) -> None:
@@ -321,6 +322,26 @@ def test_the_preview_is_bounded_and_validated(rules: AuthApp, monkeypatch: pytes
     for bad in ({}, {"uid": 1000, "days": 0}, {"uid": 1000, "days": 31}, {"pattern": "ab"}, {"uid": 1000, "x": 1}):
         assert rules.send(admin[0], "POST", f"{RULES}/preview", admin[1], bad).status_code == 422, bad
     assert rules.new_client().post(f"{RULES}/preview", json={"uid": 1}).status_code == 401
+
+
+@pytest.mark.parametrize("route", ["create", "preview"])
+def test_a_pattern_alone_needs_a_host_group_or_user_scope(rules: AuthApp, route: str) -> None:
+    admin = rules.signed_in("admin")
+    seed = Seed(rules)
+    host = seed.host()
+    group = rules.q("INSERT INTO host_groups (name) VALUES (:n) RETURNING id", n=unique("g"))[0].id
+
+    def send(**conditions: Any) -> Any:
+        if route == "preview":
+            return rules.send(admin[0], "POST", f"{RULES}/preview", admin[1], conditions)
+        return rules.send(admin[0], "POST", RULES, admin[1], {**body(), "uid": None, **conditions})
+
+    refused = send(pattern="apt-get", pattern_kind="prefix")
+    assert (refused.status_code, refused.json()) == (422, {"error": "pattern_needs_scope"})
+    assert rules.q("SELECT count(*) AS n FROM suppression_rules")[0].n == 0
+    for scope in ({"host_id": host}, {"group_id": str(group)}, {"uid": 0}):
+        assert send(pattern="apt-get", **scope).status_code in (200, 201), scope
+    assert send(uid=1000).status_code in (200, 201)  # a scope alone is fine
 
 
 def test_the_preview_filters_by_host_group(rules: AuthApp) -> None:

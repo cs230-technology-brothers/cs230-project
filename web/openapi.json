@@ -11034,7 +11034,7 @@
         ]
       },
       "post": {
-        "description": "Conditions are ANDed. A pattern is a literal (`contains` or `prefix`, case-sensitive) and the session matches\nonly when every command that would be scored matches it. `expires_at` is required, at most 90 days ahead.\n422 `unknown_host` / `unknown_group` for a missing target; 409 `too_many_rules` at the cap.",
+        "description": "Conditions are ANDed. A pattern is a literal (`contains` or `prefix`, case-sensitive) and the session matches\nonly when every command that would be scored matches it. `expires_at` is required, at most 90 days ahead.\nA pattern needs a host, host group or user id as well (422 `pattern_needs_scope`).\n422 `unknown_host` / `unknown_group` for a missing target; 409 `too_many_rules` at the cap.",
         "operationId": "create_rule_api_v1_suppressions_post",
         "requestBody": {
           "content": {
@@ -11136,7 +11136,7 @@
     },
     "/api/v1/suppressions/preview": {
       "post": {
-        "description": "Which sessions of the last `days` (1 to 30) the conditions would match now. Session ids only. 429\n`preview_busy` when two previews are running; 503 `preview_timeout` when the scan exceeds its time limit.",
+        "description": "Which sessions of the last `days` (1 to 30) the conditions would match now. Session ids only. 429\n`preview_busy` when two previews are running; 503 `preview_timeout` when the scan exceeds its time limit.\nThe same 422 `pattern_needs_scope` as create.",
         "operationId": "preview_rule_api_v1_suppressions_preview_post",
         "requestBody": {
           "content": {

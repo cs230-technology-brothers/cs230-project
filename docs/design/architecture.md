@@ -492,7 +492,9 @@ or raising alerts. It never hides data: the session is still scored and stored, 
 session detail names the rule (`suppressed_by`).
 
 **Conditions** are ANDed, and at least one is required: `host_id`, `group_id` (the host's group now), `uid`, and a
-command `pattern`. Nothing else can be matched: no parent process, TTY, harness name or other capture context, and
+command `pattern`. A `pattern` needs at least one of `host_id`, `group_id` or `uid` beside it (`422 pattern_needs_scope`,
+on create and on preview): a pattern-only rule would let an agent that knows the pattern append it to every command and
+switch suppression on for every host. Nothing else can be matched: no parent process, TTY, harness name or other capture context, and
 the worker role has no privilege on the context tables, so a rule cannot reach them.
 
 **Pattern semantics.**
@@ -538,10 +540,10 @@ pattern kind and lengths, never the pattern or the reason.
 | Route | Notes |
 |---|---|
 | `GET /suppressions` | Rules with `hit_count`, `last_hit_at` and `active` (enabled and not expired). |
-| `POST /suppressions` | Create. `422 unknown_host` / `unknown_group`, `409 too_many_rules`. |
+| `POST /suppressions` | Create. `422 pattern_needs_scope`, `422 unknown_host` / `unknown_group`, `409 too_many_rules`. |
 | `PATCH /suppressions/{id}` | Only `name`, `effect`, `reason`, `expires_at`, `enabled`; no audit row when nothing changes. |
 | `DELETE /suppressions/{id}` | `204`. |
-| `POST /suppressions/preview` | Conditions plus `days` (1 to 30): ids of the sessions of that period (by last activity) the conditions match now, newest first. It scans at most 5000 sessions and returns at most 100 ids (`matched`, `truncated`). Writes nothing and counts no hit. |
+| `POST /suppressions/preview` | Conditions (same `422 pattern_needs_scope`) plus `days` (1 to 30): ids of the sessions of that period (by last activity) the conditions match now, newest first. It scans at most 5000 sessions and returns at most 100 ids (`matched`, `truncated`). Writes nothing and counts no hit. |
 
 `GET /sessions/{id}` and `GET /alerts/{id}` expose `suppressed_by {id, name}`, and `GET /overview` has
 `suppressed_sessions_7d` (sessions a rule matched in the last 7 days, test hosts only with `include_test`).

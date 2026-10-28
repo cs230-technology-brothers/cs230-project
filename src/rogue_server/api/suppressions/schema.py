@@ -86,6 +86,11 @@ class Conditions(Strict):
             raise ValueError("at least one condition")
         return self
 
+    @property
+    def pattern_without_scope(self) -> bool:
+        """A pattern alone would let an agent that knows it append the pattern to every command."""
+        return self.pattern is not None and self.host_id is None and self.group_id is None and self.uid is None
+
 
 class CreateRule(Conditions):
     name: Name
