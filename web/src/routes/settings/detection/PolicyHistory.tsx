@@ -1,5 +1,5 @@
 import { Fragment, useId, useState } from "react";
-import { useRestorePolicy, usePolicyHistory, type S } from "../../../api/queries";
+import { useRestorePolicy, usePolicyHistory, type S, type Scope } from "../../../api/queries";
 import { ConfirmDialog } from "../../../components/ConfirmDialog";
 import { describeError, ErrorNotice } from "../../../components/bits";
 import { shortUtc, utc } from "../../../lib/format";
@@ -77,9 +77,9 @@ function Values({ v }: { v: Version }) {
   );
 }
 
-export function PolicyHistory({ canEdit }: { canEdit: boolean }) {
+export function PolicyHistory({ canEdit, groupId = null }: { canEdit: boolean; groupId?: Scope }) {
   const id = useId();
-  const history = usePolicyHistory();
+  const history = usePolicyHistory(groupId);
   const [restoring, setRestoring] = useState<Version | null>(null);
   const [said, setSaid] = useState<string | null>(null);
   const items = history.data?.items ?? [];
@@ -97,7 +97,11 @@ export function PolicyHistory({ canEdit }: { canEdit: boolean }) {
           retry={() => void history.refetch()}
         />
       )}
-      {history.data && items.length === 0 && <p className="meta">No versions saved yet.</p>}
+      {history.data && items.length === 0 && (
+        <p className="meta">
+          {groupId ? "This group has never had a setting of its own." : "No versions saved yet."}
+        </p>
+      )}
       {items.length > 0 && (
         <div
           className="table-scroll panel"

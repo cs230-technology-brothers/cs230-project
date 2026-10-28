@@ -40,7 +40,7 @@ function Confirm({
   onDone: (saved: S["ActivePolicy"]) => void;
   onCancel: () => void;
 }) {
-  const save = useSavePolicy();
+  const save = useSavePolicy(form.groupId);
   const choice = form.choice;
   if (!choice) return null;
   const required = result.acknowledgements_required;
@@ -67,8 +67,25 @@ function Confirm({
       }}
     >
       <p>
-        Replace <strong>{now}</strong> with <strong>{target}</strong>. New sessions are judged by it
-        right away; alerts already raised keep the setting they fired under.
+        {form.inherited && form.group ? (
+          <>
+            Give <strong>{form.group.name}</strong> its own setting, <strong>{target}</strong>,
+            instead of the global <strong>{now}</strong>.
+          </>
+        ) : (
+          <>
+            Replace <strong>{now}</strong> with <strong>{target}</strong>
+            {form.group && (
+              <>
+                {" "}
+                for hosts in <strong>{form.group.name}</strong>
+              </>
+            )}
+            .
+          </>
+        )}{" "}
+        New sessions are judged by it right away; alerts already raised keep the setting they fired
+        under.
       </p>
       {result.impact ? (
         <ImpactHeadline impact={result.impact} />
@@ -189,7 +206,7 @@ export function SavePanel({ form, active }: { form: DetectionForm; active: S["Ac
             setNote("");
             form.clear();
             setSaved(
-              `Saved: ${done.name}${done.version === null ? "" : ` v${String(done.version)}`} is now in force. Alerts already raised keep the setting they fired under.`,
+              `Saved: ${done.name}${done.version === null ? "" : ` v${String(done.version)}`} is now in force${form.group ? ` for ${form.group.name}` : ""}. Alerts already raised keep the setting they fired under.`,
             );
           }}
         />

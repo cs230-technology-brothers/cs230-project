@@ -305,33 +305,46 @@ async function mustPolicy<T>(call: Promise<Result<T>>): Promise<T> {
   throw new ApiError(response.status, errorCode(error));
 }
 
-export const policyKey = ["detection", "policy"] as const;
-export const policyHistoryKey = ["detection", "history"] as const;
+/** `groupId` null is the global policy; otherwise that group's override, or the global one it inherits. */
+export type Scope = string | null;
 
-export function usePolicy() {
+export function usePolicy(groupId: Scope = null) {
   return useQuery({
-    queryKey: policyKey,
-    queryFn: () => must(api.GET("/api/v1/detection/policy")),
+    queryKey: ["detection", "policy", groupId ?? "global"],
+    queryFn: () =>
+      must(
+        api.GET("/api/v1/detection/policy", {
+          params: { query: groupId ? { group_id: groupId } : {} },
+        }),
+      ),
   });
 }
 
-export function usePolicyHistory() {
+export function usePolicyHistory(groupId: Scope = null) {
   return useQuery({
-    queryKey: policyHistoryKey,
-    queryFn: () => must(api.GET("/api/v1/detection/policy/history")),
+    queryKey: ["detection", "history", groupId ?? "global"],
+    queryFn: () =>
+      must(
+        api.GET("/api/v1/detection/policy/history", {
+          params: { query: groupId ? { group_id: groupId } : {} },
+        }),
+      ),
   });
 }
 
 export type PolicyChoice = { preset: PresetName } | { values: PolicyValues };
 
 /** Stateless: never changes the policy. Invalid values answer 200 with `valid: false`. */
-export function usePolicyPreview() {
+export function usePolicyPreview(groupId: Scope = null) {
   return useMutation({
     mutationFn: ({ choice, days }: { choice: PolicyChoice; days: number }) =>
       must(
         api.POST("/api/v1/detection/policy/preview", {
-          body:
-            "preset" in choice ? { preset: choice.preset, days } : { values: choice.values, days },
+          body: {
+            ...("preset" in choice ? { preset: choice.preset } : { values: choice.values }),
+            days,
+            ...(groupId ? { group_id: groupId } : {}),
+          },
         }),
       ),
   });
@@ -343,11 +356,12 @@ function usePolicyChange<V>(call: (v: V) => Promise<S["ActivePolicy"]>) {
     mutationFn: call,
     onSuccess: () => {
       void qc.invalidateQueries({ queryKey: ["detection"] });
+      void qc.invalidateQueries({ queryKey: groupsKey });
     },
   });
 }
 
-export function useSavePolicy() {
+export function useSavePolicy(groupId: Scope = null) {
   return usePolicyChange(
     (v: {
       choice: PolicyChoice;
@@ -362,6 +376,7 @@ export function useSavePolicy() {
             note: v.note,
             acknowledged_warnings: v.acknowledged,
             confirmation: v.confirmation ?? null,
+            ...(groupId ? { group_id: groupId } : {}),
           },
         }),
       ),
@@ -434,6 +449,17 @@ export function useSetHostGroup() {
       api.PUT("/api/v1/hosts/{host_id}/group", {
         params: { path: { host_id: v.hostId } },
         body: { group_id: v.groupId },
+      }),
+    ),
+  );
+}
+
+/** Back to the global policy for a group's hosts; answers the global ActivePolicy. */
+export function useRemoveOverride() {
+  return usePolicyChange((v: { groupId: string; note: string }) =>
+    mustPolicy(
+      api.POST("/api/v1/detection/policy/inherit", {
+        body: { group_id: v.groupId, note: v.note },
       }),
     ),
   );

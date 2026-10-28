@@ -1,5 +1,11 @@
 import { useState } from "react";
-import { usePolicyPreview, type PolicyChoice, type PresetName, type S } from "../../../api/queries";
+import {
+  usePolicyPreview,
+  type PolicyChoice,
+  type PresetName,
+  type S,
+  type Scope,
+} from "../../../api/queries";
 import { fromDraft, sameValues, toDraft, type Draft, type NumberKey } from "./copy";
 
 type Picked = PresetName | "advanced" | null;
@@ -12,7 +18,7 @@ export const DETECTION_OFF_PHRASE = "turn off detection";
  * The admin's working copy of a detection change: which preset card or advanced values are the candidate, the
  * last preview for exactly that candidate, and the warnings the admin has ticked.
  */
-export function useDetectionForm(overview: Overview) {
+export function useDetectionForm(overview: Overview, groupId: Scope = null) {
   const [picked, setPicked] = useState<Picked>(null);
   const [base, setBase] = useState<PresetName | null>(null);
   const [draftState, setDraft] = useState<Draft | null>(null);
@@ -20,7 +26,7 @@ export function useDetectionForm(overview: Overview) {
   const [result, setResult] = useState<{ key: string; data: S["PreviewResult"] } | null>(null);
   const [acked, setAcked] = useState<string[]>([]);
   const [confirmation, setConfirmation] = useState("");
-  const preview = usePolicyPreview();
+  const preview = usePolicyPreview(groupId);
 
   const presets = overview?.presets ?? [];
   const active = overview?.active;
@@ -36,11 +42,14 @@ export function useDetectionForm(overview: Overview) {
   if (picked !== null && picked !== "advanced") choice = { preset: picked };
   else if (parsed?.values) choice = { values: parsed.values };
 
+  // A group that inherits has no setting of its own, so even a copy of the global one is a change.
+  const inherited = overview?.inherited ?? false;
   const unchanged =
     choice === null ||
-    ("preset" in choice
-      ? choice.preset === activePreset
-      : active !== undefined && sameValues(choice.values, active.values));
+    (!inherited &&
+      ("preset" in choice
+        ? choice.preset === activePreset
+        : active !== undefined && sameValues(choice.values, active.values)));
   const key = JSON.stringify({ choice, days });
   const current = result?.key === key ? result.data : null;
 
@@ -60,6 +69,9 @@ export function useDetectionForm(overview: Overview) {
   }
 
   return {
+    groupId,
+    group: overview?.group ?? null,
+    inherited,
     selected: picked === "advanced" ? null : (picked ?? activePreset),
     advanced: picked === "advanced",
     pick,

@@ -149,7 +149,7 @@ function hint(form: DetectionForm): string | null {
   return null;
 }
 
-export function PreviewPanel({ form }: { form: DetectionForm }) {
+export function PreviewPanel({ form, scopeNote }: { form: DetectionForm; scopeNote?: string }) {
   const id = useId();
   const why = hint(form);
   const result = form.current;
@@ -158,6 +158,7 @@ export function PreviewPanel({ form }: { form: DetectionForm }) {
       <h2 className="detection-h" id={`${id}-h`}>
         Preview impact
       </h2>
+      {scopeNote && <p className="meta">{scopeNote}</p>}
       <div className="preview__controls">
         <div className="field">
           <label htmlFor={`${id}-days`}>Look back</label>

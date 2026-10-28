@@ -422,3 +422,11 @@
   white-space: normal;
   vertical-align: top;
 }
+
+.scope {
+  max-width: 36rem;
+  margin: 0 0 var(--sp-4);
+}
+.detection > .meta {
+  margin: 0;
+}
