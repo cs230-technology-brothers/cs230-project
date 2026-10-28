@@ -417,6 +417,40 @@ The worker verifies at startup, and again on a release change, before loading an
 
 Host-health conditions (sensor silent, capture loss, scrubber mismatch, late redactions, clock skew) are warnings on the Hosts view, not alerts. Whether any should raise an alert is an open question.
 
+### Detection policies
+
+A policy is the editable part of the alert rule: `k`, `n_min`, `T_R`, `h`, `kappa`, the severity `bands` and the switches `rolling`, `cusum`, `scrub_evasion` (`rogue_server/policy.py`; the rule itself is `aggregate.apply_policy`). The calibration still fixes `clip`, `A_ref`, the model release and the scrubber, so a policy never changes what the model scores, only when a session alerts and how severe the alert is. Validation returns hard errors (not saved) and warnings (saved once the admin acknowledges their codes; turning detection off also needs the typed confirmation `turn off detection`). Messages are fixed text and never echo input.
+
+**Presets and their basis.** Each release ships three presets in a sealed file next to its calibration, `calibration/<tag>.presets.json` (`just server-presets` writes it; no training data needed).
+
+| Preset | `n_min` | `k` | `T_R` | `h` | Basis |
+|---|---|---|---|---|---|
+| Sensitive | 3 | 10 | -2.0 | 10 | estimated |
+| Balanced | 5 | 10 | -0.892 | 20.2 | calibrated: it is the calibration as released, and the file's values are checked against it |
+| Conservative | 10 | 20 | 0.0 | 40 | estimated |
+
+Sensitive and Conservative are set from a stress model on the development split, not calibrated: that split has too few human sessions (26 with at least 5 commands, all from cyber exercises) for an empirical quantile at any useful false-alarm rate, so the file's false-alarm figures are optimistic estimates and each preset carries its `basis` (`calibrated` or `estimated`). Replace them with measured quantiles once 150-300 lab human sessions are captured. "Advanced" is any other set of values and is always marked as such.
+
+**Storage.**
+
+- The presets file is separate from the calibration file, so `calibration_hash`, which every released score and alert already carries, does not change. It is sealed with its own `presets_hash` and bound to the calibration by `base_calibration_hash`.
+- `policies` holds immutable versions: `version` (numbered under a lock), `kind` (`preset` or `advanced`), `preset`, `values`, `base_calibration_hash`, a unique `policy_hash` over all of these, a note of 1-500 characters, `created_by`, `created_at`. A trigger rejects `UPDATE`, `DELETE` and `TRUNCATE` for every role, the owner included. `group_id` (null for all hosts) is reserved for per-group policies.
+- `active_policy` is a one-row table (`id = 1`) pointing at the version in force, with `activated_at` and `activated_by`. Only `api` moves the pointer. `worker` has `SELECT` on both tables and writes neither.
+- `migrate` seeds Balanced for the pinned release and points `active_policy` at it. Running it again keeps whatever an admin activated.
+- Every create and restore is one transaction: the new version, the pointer move and an `audit_log` row (`policy.create`, `policy.restore`). The audit detail holds codes, ids and the note's length, never the note.
+- Restoring an old version copies it as a new version, so history is never rewritten. A version bound to another calibration cannot be restored (409 `other_calibration`).
+
+**Provenance.** `session_scores` carries `policy_id`, `policy_version` and `policy_hash`, and its unique key includes `policy_hash`. The alert `snapshot` records the policy that set its severity. Session and alert detail return it as `policy` (`name`, `version`, `kind`), and the alert list as `policy_*` fields. `version` is null for the implicit Balanced and `policy` is null for scores and alerts that predate policies. The worker resolves the active policy through a cache on every pass. It re-checks the seal and the calibration binding. A stored policy that is another calibration's, has a wrong hash or fails validation is ignored: the worker falls back to the implicit Balanced and the overview reports the stored one as `refused`. An open alert keeps the severity and the policy snapshot that set it (severity never falls while open), so a stricter policy cannot silently hide it.
+
+**Preview.** `POST /api/v1/detection/policy/preview` (admin only) shows what a candidate would have done next to the policy in force, over the last `days` (1-90, default 30). It is stateless and bounded:
+
+- It replays each session with the worker's own `KEPT_SCORES` query and `apply_policy`, so it can only count what the stored log-odds show.
+- Sessions whose production state it cannot reproduce (closed alerts, held severities, sessions still being scored) are counted apart as excluded and left out of the alert counts.
+- It looks at no more than 5000 sessions, within a 10 s time budget and an 8 s statement timeout, and at most two previews run at once.
+- It reads ids, verdicts and log-odds only, never command text. Invalid values return 200 with `valid: false` and the error codes.
+
+**Activation does not rescore the past.** Activating or restoring a policy changes what the worker applies from its next pass on. Existing `session_scores` rows and alerts are not recomputed, and no job is enqueued. A session is evaluated under the new policy the next time it receives events, and then gets a new `session_scores` row under the new `policy_hash` (the old row stays as history). To look at past sessions under a candidate, use the preview.
+
 ## 6. Web app
 
 - **Stack.** React, Vite and TypeScript in strict mode, in `web/` with its own `package.json`. TanStack Query for data (10 s polling on the alert queue; SSE later). `openapi-typescript` and `openapi-fetch` generate the typed client in `web/src/api/` from `web/openapi.json`. `just web-lint`, `web-test` and `web-e2e` wrap the npm scripts; once `web/` exists, `just lint` and `just test` cover it.
