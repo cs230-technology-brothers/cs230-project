@@ -2784,7 +2784,7 @@
         "type": "object"
       },
       "HostCounts": {
-        "description": "The Hosts page's health rules: `reporting` is active and heard from within three heartbeats (healthy or with\na warning), `pending` never enrolled or token revoked. Replay (test) hosts count only with `include_test`; `test`\nis how many there are either way.",
+        "description": "The Hosts page's health rules: `reporting` is active and heard from within three heartbeats (healthy or with\na warning), `pending` never enrolled or token revoked. A replay (test) host is counted in `test` only, never in\nthe other states; `total` includes the test hosts only with `include_test`.",
         "properties": {
           "disabled": {
             "title": "Disabled",

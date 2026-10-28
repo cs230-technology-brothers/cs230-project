@@ -97,10 +97,12 @@ def _hosts(conn: Connection, *, include_test: bool) -> tuple[HostCounts, list[An
         ),
         {"silent": SILENT_AFTER_S},
     ).all()
-    counts = Counter({"test": sum(1 for r in rows if r.kind == "replay")})
+    counts: Counter[str] = Counter()
     silent = []
     for r in rows:
-        if r.kind == "replay" and not include_test:
+        if r.kind == "replay":  # a test host is in `test` only, whatever its health
+            counts["test"] += 1
+            counts["total"] += include_test
             continue
         counts["total"] += 1
         if r.status == "disabled":

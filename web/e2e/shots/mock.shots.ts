@@ -297,7 +297,13 @@ const HOSTS = [
       status: "silent",
     },
   }),
-  host(3, { kind: "replay", name: "replay", enrollment_token: { status: "unused" } }),
+  host(3, {
+    cause: "Replayed demo data. No sensor is expected.",
+    enrollment_token: { status: "unused" },
+    kind: "replay",
+    name: "replay",
+    state: "test",
+  }),
 ];
 
 const pkg = (version: string, sha256: string, built: number): S["SensorPackage"] => ({

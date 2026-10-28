@@ -259,7 +259,7 @@ def test_host_counts_follow_the_hosts_page_and_test_hosts_are_opt_in(authapp: Au
     assert body["hosts"] == {"total": 6, "reporting": 2, "silent": 2, "pending": 1, "disabled": 1, "test": 1}
     with_test = get(authapp, include_test="true")
     assert with_test["include_test"] is True
-    assert with_test["hosts"] == {"total": 7, "reporting": 3, "silent": 2, "pending": 1, "disabled": 1, "test": 1}
+    assert with_test["hosts"] == {"total": 7, "reporting": 2, "silent": 2, "pending": 1, "disabled": 1, "test": 1}
 
     client = authapp.signed_in("analyst")[0]
     states = [h["state"] for h in pages(client, HOSTS, {})]
@@ -267,6 +267,7 @@ def test_host_counts_follow_the_hosts_page_and_test_hosts_are_opt_in(authapp: Au
     assert states.count("not_enrolled") + states.count("revoked") == body["hosts"]["pending"]
     assert states.count("disabled") == body["hosts"]["disabled"]
     assert states.count("healthy") + states.count("warning") == body["hosts"]["reporting"]
+    assert states.count("test") == body["hosts"]["test"] == with_test["hosts"]["test"]
 
 
 def test_replay_sessions_and_alerts_are_left_out_unless_asked_for(authapp: AuthApp, slate: Seed) -> None:

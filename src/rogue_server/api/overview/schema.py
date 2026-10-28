@@ -14,8 +14,8 @@ DEFAULT_DAYS = 14
 
 class HostCounts(BaseModel):
     """The Hosts page's health rules: `reporting` is active and heard from within three heartbeats (healthy or with
-    a warning), `pending` never enrolled or token revoked. Replay (test) hosts count only with `include_test`; `test`
-    is how many there are either way."""
+    a warning), `pending` never enrolled or token revoked. A replay (test) host is counted in `test` only, never in
+    the other states; `total` includes the test hosts only with `include_test`."""
 
     total: int
     reporting: int
