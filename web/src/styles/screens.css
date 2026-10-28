@@ -1729,8 +1729,9 @@ table.alerts tbody tr:focus-visible {
     grid-column: 1 / -1;
   }
 }
-neutral,
-like alert status */ .ustatus {
+
+/* Users: status text with a glyph; neutral, like alert status */
+.ustatus {
   display: inline-flex;
   align-items: center;
   gap: var(--sp-1h);
