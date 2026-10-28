@@ -2,7 +2,7 @@ import { screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { axe } from "jest-axe";
 import { HttpResponse, http } from "msw";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import type { S } from "../api/queries";
 import { HOST, signedIn } from "../test/fixtures";
 import { renderApp } from "../test/render";
@@ -32,7 +32,8 @@ async function addHost(name: string) {
   await userEvent.click(await screen.findByRole("button", { name: "Add host" }));
   await userEvent.type(screen.getByLabelText("Host name"), name);
   await userEvent.click(screen.getByRole("button", { name: "Add host and issue token" }));
-  return screen.findByRole("region", { name: `Enrollment token for ${name}` });
+  await screen.findByRole("region", { name: `Enrollment token for ${name}` });
+  return screen.getByRole("region", { name: "Add host" });
 }
 const SILENT = {
   ...HOST,
@@ -263,9 +264,43 @@ describe("hosts", () => {
     expect(csrf).toBe("csrf-1");
     expect(await axe(container)).toHaveNoViolations();
 
-    await userEvent.click(within(reveal).getByRole("button", { name: "Done, hide the token" }));
+    await userEvent.click(screen.getByRole("button", { name: "Done, hide the token" }));
     expect(screen.queryByDisplayValue(SECRET)).not.toBeInTheDocument();
     expect(screen.getByRole("button", { name: "Add host" })).toHaveFocus();
+  });
+
+  it("never writes the token to web storage or the query cache", async () => {
+    const sets: string[] = [];
+    const spy = vi.spyOn(Storage.prototype, "setItem").mockImplementation((k, v) => {
+      sets.push(`${k}=${v}`);
+    });
+    server.use(
+      ...signedIn("admin"),
+      http.get("/api/v1/hosts", () => HttpResponse.json({ items: [], next_cursor: null })),
+      created,
+      packages(PACKAGES),
+    );
+    const { client } = renderApp("/hosts");
+    await addHost("lab-vm-9");
+
+    expect(sets.join("\n")).not.toContain(SECRET);
+    expect(JSON.stringify(localStorage)).not.toContain(SECRET);
+    expect(JSON.stringify(sessionStorage)).not.toContain(SECRET);
+    expect(
+      JSON.stringify(
+        client
+          .getQueryCache()
+          .getAll()
+          .map((q) => q.state.data),
+      ),
+    ).not.toContain(SECRET);
+    expect(
+      client
+        .getMutationCache()
+        .getAll()
+        .map((m) => m.state.data),
+    ).not.toContainEqual(expect.objectContaining({ enrollment_token: SECRET }));
+    spy.mockRestore();
   });
 
   it("focuses the name field on open and returns focus on cancel", async () => {
@@ -285,11 +320,33 @@ describe("hosts", () => {
       HttpResponse.json({ items: [], next_cursor: null }),
     );
 
+    it("gives one copy-paste script by default, with the checksum check and the token left out", async () => {
+      const user = userEvent.setup();
+      server.use(...signedIn("admin"), hosts, created, packages(PACKAGES));
+      const { container } = renderApp("/hosts");
+      const reveal = await addHost("lab-vm-9");
+
+      const script = await within(reveal).findByLabelText("install script");
+      const base = "http://proxy:8080/downloads/sensor";
+      expect(script).toHaveTextContent(
+        `curl -fsSLO ${base}/${PKG.file} && curl -fsSLO ${base}/SHA256SUMS && sha256sum -c --ignore-missing SHA256SUMS && tar xzf ${PKG.file} && sudo ./rogue-sensor-0.3.0/install.sh --allow-insecure-http && sudo rogue-sensor enroll --server http://proxy:8080`,
+      );
+      expect(script).not.toHaveTextContent(SECRET);
+      expect(reveal).toHaveTextContent(SHA);
+      expect(within(reveal).queryByRole("list", { name: /Install the sensor/ })).toBeNull();
+      expect(within(reveal).getByRole("radio", { name: "One script" })).toBeChecked();
+      expect(await axe(container)).toHaveNoViolations();
+
+      await user.click(within(reveal).getByRole("button", { name: "Copy install script" }));
+      expect(await navigator.clipboard.readText()).toContain("sha256sum -c");
+    });
+
     it("fills the steps from the API and copies each command", async () => {
       const user = userEvent.setup();
       server.use(...signedIn("admin"), hosts, created, packages(PACKAGES));
       const { container } = renderApp("/hosts");
       const reveal = await addHost("lab-vm-9");
+      await user.click(await within(reveal).findByRole("radio", { name: "Step by step" }));
 
       const steps = await within(reveal).findByRole("list", {
         name: "Install the sensor on the host",
@@ -335,8 +392,9 @@ describe("hosts", () => {
       renderApp("/hosts");
       const reveal = await addHost("lab-vm-9");
 
-      const install = await within(reveal).findByLabelText("install command");
-      expect(install).toHaveTextContent(/^sudo \.\/rogue-sensor-0\.3\.0\/install\.sh$/);
+      const script = await within(reveal).findByLabelText("install script");
+      expect(script).toHaveTextContent(/sudo \.\/rogue-sensor-0\.3\.0\/install\.sh &&/);
+      expect(script).not.toHaveTextContent("--allow-insecure-http");
       expect(reveal).not.toHaveTextContent("plain http");
     });
 
@@ -355,7 +413,7 @@ describe("hosts", () => {
       const reveal = await addHost("lab-vm-9");
       const origin = window.location.origin;
 
-      expect(await within(reveal).findByLabelText("enroll command")).toHaveTextContent(
+      expect(await within(reveal).findByLabelText("install script")).toHaveTextContent(
         `--server ${origin}`,
       );
       expect(within(reveal).getByText(/2 builds published/)).toHaveTextContent("uname -m");
@@ -363,7 +421,7 @@ describe("hosts", () => {
         within(reveal).getByLabelText("Package"),
         "rogue-sensor-0.3.0-linux-amd64.tar.gz",
       );
-      expect(within(reveal).getByLabelText("download commands")).toHaveTextContent(
+      expect(within(reveal).getByLabelText("install script")).toHaveTextContent(
         `${origin}/downloads/sensor/rogue-sensor-0.3.0-linux-amd64.tar.gz`,
       );
     });
@@ -389,9 +447,7 @@ describe("hosts", () => {
 
       list = [PKG];
       await userEvent.click(within(reveal).getByRole("button", { name: "Check again" }));
-      expect(
-        await within(reveal).findByRole("list", { name: "Install the sensor on the host" }),
-      ).toBeInTheDocument();
+      expect(await within(reveal).findByLabelText("install script")).toBeInTheDocument();
       expect(within(reveal).getByLabelText("Enrollment token")).toHaveValue(SECRET);
     });
 

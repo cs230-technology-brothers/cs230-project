@@ -1,178 +1,15 @@
-import { useEffect, useRef, useState, type FormEvent, type RefObject } from "react";
+import { useEffect, useRef, useState } from "react";
 import { useSearchParams } from "react-router";
-import { useCreateHost, useHosts, useIssueEnrollment, useRevokeHost, type S } from "../api/queries";
+import { useHosts, useIssueEnrollment, useRevokeHost, type S } from "../api/queries";
 import { useSession } from "../auth/session";
 import { ErrorNotice, RelTime, TestBadge, describeError } from "../components/bits";
 import { ConfirmDialog } from "../components/ConfirmDialog";
 import { Icon } from "../components/Icon";
-import { count, duration, utc } from "../lib/format";
+import { count } from "../lib/format";
 import { usePageTitle } from "../lib/title";
+import { AddHostWizard, type Issued } from "./hosts/AddHostWizard";
 import { HostDrawer } from "./hosts/HostDrawer";
-import { InstallSteps } from "./hosts/InstallSteps";
 import { STATE_FIX, STATE_GLYPH, STATE_LABEL, needsAttention, summarize } from "./hosts/state";
-
-type Issued = S["EnrollmentIssued"] & { name: string };
-
-/** The one-time secret. It lives only in this component's state; leaving the page drops it. */
-function TokenReveal({ issued, onDone }: { issued: Issued; onDone: () => void }) {
-  const [copied, setCopied] = useState("");
-  const [left] = useState(() => (new Date(issued.expires_at).getTime() - Date.now()) / 1000);
-  const heading = useRef<HTMLHeadingElement>(null);
-  useEffect(() => {
-    heading.current?.focus();
-  }, []);
-  return (
-    <div className="panel reveal" role="region" aria-labelledby="reveal-h">
-      <h2 id="reveal-h" ref={heading} tabIndex={-1}>
-        Enrollment token for {issued.name}
-      </h2>
-      <p className="reveal-warn">
-        <strong>Shown once.</strong> Copy it now and use it to enroll the sensor on this host. ROGUE
-        keeps only a hash and cannot show it again. It expires {utc(issued.expires_at)}
-        {left > 0 && ` (in ${duration(left)})`}.
-      </p>
-      <div className="reveal-row">
-        <input
-          className="reveal-token"
-          readOnly
-          value={issued.enrollment_token}
-          aria-label="Enrollment token"
-          spellCheck={false}
-          autoComplete="off"
-          onFocus={(e) => {
-            e.target.select();
-          }}
-        />
-        <button
-          type="button"
-          className="btn"
-          onClick={() => {
-            navigator.clipboard.writeText(issued.enrollment_token).then(
-              () => {
-                setCopied("Copied to the clipboard.");
-              },
-              () => {
-                setCopied("Couldn't copy: select the token and copy it by hand.");
-              },
-            );
-          }}
-        >
-          Copy
-        </button>
-      </div>
-      <p className="verdict-status" role="status">
-        {copied}
-      </p>
-      <InstallSteps />
-      <div className="reveal-done">
-        <button type="button" className="btn" onClick={onDone}>
-          Done, hide the token
-        </button>
-      </div>
-    </div>
-  );
-}
-
-function AddHost({
-  onIssued,
-  opener,
-}: {
-  onIssued: (i: Issued) => void;
-  opener: RefObject<HTMLButtonElement | null>;
-}) {
-  const create = useCreateHost();
-  // The Overview's "Add your first host" links here with ?add=1.
-  const [params] = useSearchParams();
-  const [open, setOpen] = useState(params.get("add") === "1");
-  const [name, setName] = useState("");
-  const cancelled = useRef(false);
-  const input = useRef<HTMLInputElement>(null);
-  useEffect(() => {
-    if (open) input.current?.focus();
-    else if (cancelled.current) {
-      cancelled.current = false;
-      opener.current?.focus();
-    }
-  }, [open, opener]);
-  const submit = (e: FormEvent) => {
-    e.preventDefault();
-    const n = name.trim();
-    create.mutate(n, {
-      onSuccess: (data) => {
-        onIssued({ ...data, name: n });
-        create.reset();
-        setName("");
-        setOpen(false);
-      },
-    });
-  };
-  if (!open) {
-    return (
-      <button
-        type="button"
-        className="btn btn--primary head-action"
-        ref={opener}
-        onClick={() => {
-          setOpen(true);
-        }}
-      >
-        <Icon name="plus" />
-        Add host
-      </button>
-    );
-  }
-  return (
-    <form className="panel add-host" onSubmit={submit} aria-labelledby="add-h">
-      <h2 id="add-h">Add host</h2>
-      <div className="field">
-        <label htmlFor="host-name">Host name</label>
-        <input
-          id="host-name"
-          ref={input}
-          required
-          maxLength={64}
-          pattern="[A-Za-z0-9][A-Za-z0-9._ \-]*"
-          aria-describedby="host-name-hint"
-          value={name}
-          onChange={(e) => {
-            setName(e.target.value);
-          }}
-        />
-        <span id="host-name-hint" className="field__hint">
-          Letters, digits, dot, dash, underscore and space; up to 64. Adding a host issues a
-          one-time enrollment token.
-        </span>
-      </div>
-      {create.isError && (
-        <p className="notice" role="alert">
-          Couldn't add the host:{" "}
-          {create.error instanceof Error &&
-          "code" in create.error &&
-          create.error.code === "conflict"
-            ? "that name is taken"
-            : describeError(create.error)}
-          .
-        </p>
-      )}
-      <div className="form-actions">
-        <button type="submit" className="btn btn--primary" disabled={create.isPending}>
-          Add host and issue token
-        </button>
-        <button
-          type="button"
-          className="btn btn--ghost"
-          onClick={() => {
-            cancelled.current = true;
-            setOpen(false);
-            create.reset();
-          }}
-        >
-          Cancel
-        </button>
-      </div>
-    </form>
-  );
-}
 
 /** The `⋯` menu of a row: re-enroll with a new token, or disconnect after a confirmation. */
 function RowMenu({
@@ -369,9 +206,19 @@ export function HostsPage() {
   const q = useHosts();
   const { session } = useSession();
   const admin = session?.user.role === "admin";
-  const [issued, setIssued] = useState<Issued | null>(null);
-  const [said, setSaid] = useState("");
   const [params, setParams] = useSearchParams();
+  // The Overview's "Add your first host" links here with ?add=1. `start` is a token already issued (re-enroll).
+  const [wizard, setWizard] = useState<{ start: Issued | null } | null>(
+    admin && params.get("add") === "1" ? { start: null } : null,
+  );
+  const [said, setSaid] = useState("");
+  const closed = useRef(false);
+  useEffect(() => {
+    if (!wizard && closed.current) {
+      closed.current = false;
+      (opener.current ?? document.getElementById("main"))?.focus();
+    }
+  }, [wizard]);
   const opened = params.get("host");
   const opener = useRef<HTMLButtonElement>(null);
   const items = q.data?.items ?? [];
@@ -387,15 +234,28 @@ export function HostsPage() {
             ? "Loading…"
             : `${count(items.length, "host")}${warn.length ? ` · ${warn.length} ${warn.length === 1 ? "needs" : "need"} attention` : ""}`}
         </p>
-        {admin && <AddHost onIssued={setIssued} opener={opener} />}
+        {admin && !wizard && (
+          <button
+            type="button"
+            className="btn btn--primary head-action"
+            ref={opener}
+            onClick={() => {
+              setWizard({ start: null });
+            }}
+          >
+            <Icon name="plus" />
+            Add host
+          </button>
+        )}
+        {!admin && <p className="meta head-action">Only admins can add hosts.</p>}
       </div>
-      {issued && (
-        <TokenReveal
-          key={`${issued.host_id}-${issued.expires_at}`}
-          issued={issued}
-          onDone={() => {
-            setIssued(null);
-            (opener.current ?? document.getElementById("main"))?.focus();
+      {wizard && (
+        <AddHostWizard
+          key={wizard.start ? `${wizard.start.host_id}-${wizard.start.expires_at}` : "new"}
+          start={wizard.start}
+          onClose={() => {
+            closed.current = true;
+            setWizard(null);
           }}
         />
       )}
@@ -439,7 +299,9 @@ export function HostsPage() {
                 key={h.id}
                 h={h}
                 admin={admin}
-                onIssued={setIssued}
+                onIssued={(i) => {
+                  setWizard({ start: i });
+                }}
                 onSaid={setSaid}
                 onOpen={(id) => {
                   setParams((p) => {

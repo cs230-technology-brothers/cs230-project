@@ -767,15 +767,66 @@ table.timeline tbody tr:focus {
   align-items: center;
   gap: 0.375rem;
 }
-.add-host {
+.wizard {
   flex-basis: 100%;
   display: grid;
-  grid-template-columns: minmax(0, 32rem);
+  grid-template-columns: minmax(0, 1fr);
   gap: 0.75rem;
   padding: 0.75rem 1rem 1rem;
 }
-.add-host h2,
-.reveal h2 {
+.wizard > h2,
+.wizard h3 {
+  font-size: 0.875rem;
+  font-weight: 700;
+}
+.wizard__steps {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.25rem 1.25rem;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  font-size: var(--fs-sm);
+  color: var(--text-2);
+}
+.wizard__steps li {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.375rem;
+}
+.wizard__steps [aria-current="step"] {
+  color: var(--text);
+  font-weight: 700;
+}
+.wizard__n {
+  display: inline-grid;
+  place-items: center;
+  min-width: 1.25rem;
+  height: 1.25rem;
+  border: 1px solid currentcolor;
+  border-radius: 50%;
+  font-size: var(--fs-sm);
+}
+.wizard__body {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 0.75rem;
+}
+.wizard form.wizard__body {
+  grid-template-columns: minmax(0, 32rem);
+}
+.wizard h3:focus:not(:focus-visible) {
+  outline: none;
+}
+.wizard__ok {
+  color: var(--ok);
+  font-weight: 700;
+}
+.install .install__mode {
+  margin-left: 0;
+  justify-self: start;
+}
+.reveal h3 {
   font-size: 0.875rem;
   font-weight: 700;
 }
@@ -790,9 +841,6 @@ table.timeline tbody tr:focus {
   gap: 0.5rem;
   padding: 0.75rem 1rem;
   border-color: var(--sev-medium);
-}
-.reveal h2:focus:not(:focus-visible) {
-  outline: none;
 }
 .reveal-done {
   padding-top: 0.75rem;

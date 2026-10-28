@@ -24,19 +24,30 @@ export function needsInsecureHttpFlag(server: string) {
 export function installCommands(server: string, p: Pkg, checksums: string) {
   const base = `${server}/downloads/sensor`;
   const flag = needsInsecureHttpFlag(server) ? " --allow-insecure-http" : "";
-  return {
+  const c = {
     download: `curl -fsSLO ${base}/${p.file}\ncurl -fsSLO ${base}/${checksums}`,
     verify: `sha256sum -c --ignore-missing ${checksums}`,
     unpack: `tar xzf ${p.file}`,
     install: `sudo ./rogue-sensor-${p.version}/install.sh${flag}`,
     enroll: `sudo rogue-sensor enroll --server ${server}`,
   };
+  // `&&` stops at the first failure, so a checksum mismatch never reaches install.
+  const script = [
+    `curl -fsSLO ${base}/${p.file}`,
+    `curl -fsSLO ${base}/${checksums}`,
+    c.verify,
+    c.unpack,
+    c.install,
+    c.enroll,
+  ].join(" &&\n");
+  return { ...c, script };
 }
 
 /** Numbered steps shown with the one-time token. Packages and the server URL come from the API. */
 export function InstallSteps() {
   const q = useSensorPackages();
   const [chosen, setChosen] = useState("");
+  const [mode, setMode] = useState<"script" | "steps">("script");
   if (q.isPending) return <p className="cell-sub">Loading install steps…</p>;
   if (q.isError) {
     return (
@@ -97,8 +108,55 @@ export function InstallSteps() {
               </span>
             </div>
           )}
-          <Steps server={server} pkg={pkg} checksums={checksums} />
+          <fieldset className="segmented install__mode">
+            <legend className="sr-only">How to install</legend>
+            {(
+              [
+                ["script", "One script"],
+                ["steps", "Step by step"],
+              ] as const
+            ).map(([value, label]) => (
+              <label key={value}>
+                <input
+                  type="radio"
+                  name="install-mode"
+                  checked={mode === value}
+                  onChange={() => {
+                    setMode(value);
+                  }}
+                />
+                {label}
+              </label>
+            ))}
+          </fieldset>
+          {mode === "script" ? (
+            <Script server={server} pkg={pkg} checksums={checksums} />
+          ) : (
+            <Steps server={server} pkg={pkg} checksums={checksums} />
+          )}
         </>
+      )}
+    </div>
+  );
+}
+
+function Script({ server, pkg, checksums }: { server: string; pkg: Pkg; checksums: string }) {
+  const c = installCommands(server, pkg, checksums);
+  return (
+    <div className="install__script">
+      <p>
+        Paste this into a terminal on the host. It stops at the first error, including a failed
+        checksum, and asks for the enrollment token above at the end.
+      </p>
+      <CodeBlock label="install script" text={c.script} />
+      <p className="steps__aside">
+        Expected SHA256 of {pkg.file} <code className="hash">{pkg.sha256}</code>
+      </p>
+      {needsInsecureHttpFlag(server) && (
+        <p className="steps__aside">
+          The script allows plain http to this server. Use it in the lab only; an https server URL
+          needs no flag.
+        </p>
       )}
     </div>
   );
@@ -141,8 +199,9 @@ function Steps({ server, pkg, checksums }: { server: string; pkg: Pkg; checksums
       </li>
       <li>
         <p>
-          Check the host list below. The host shows as <strong>Not enrolled yet</strong> until the
-          sensor enrolls, then as <strong>Healthy</strong> once it reports in.
+          Continue to the next step, which waits for the sensor. The host shows as{" "}
+          <strong>Not enrolled yet</strong> until the sensor enrolls, then as{" "}
+          <strong>Healthy</strong> once it reports in.
         </p>
       </li>
     </ol>
