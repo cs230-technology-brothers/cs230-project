@@ -5,10 +5,15 @@ One tick, in order:
 2. `enqueue`: one outbox row per (rule, alert event) that matches a rule. The UNIQUE (rule_id, alert_event_id) makes
    this safe to repeat and safe with two notifiers. An event from before the rule existed, from an analyst or older
    than `LOOKBACK` never matches.
-3. `send_immediate`: one row per transaction, claimed with FOR UPDATE SKIP LOCKED. A rule over its hourly cap moves its
+3. `send_immediate`: one row per claim, taken with FOR UPDATE SKIP LOCKED. A rule over its hourly cap moves its
    queued rows to the digest.
 4. `send_digests`: for each rule whose digest time has passed, one email for all its queued digest rows.
 5. `housekeeping`: delivery rows past `RETENTION_DAYS` are deleted.
+
+A send is three steps: claim (build the mail, mark the rows `sending` with a lease, commit), send with no
+transaction open, then mark the rows sent, failed or queued again in a second transaction. If the notifier dies in
+between, the lease runs out and `reclaim` puts the rows back (a row whose send did get out is then sent again: this
+is at-least-once, and the window is the lease, not the SMTP call).
 
 The database is the only input: the SMTP settings come from the environment, never from a row. Logs carry counts and
 error codes only: no address, host name, subject or command text.
@@ -19,6 +24,7 @@ import threading
 import time
 from dataclasses import dataclass
 from datetime import datetime
+from email.message import EmailMessage
 from typing import Any
 
 from sqlalchemy import Connection, Engine, text
@@ -36,6 +42,7 @@ RETENTION_EVERY = 3600.0
 MAX_IMMEDIATE_PER_TICK = 20
 MAX_DIGEST_ROWS = 500
 MAX_ATTEMPTS = 5
+LEASE_SECONDS = 120  # well over the SMTP timeout (15 s) plus a TLS handshake and login
 BACKOFF_SECONDS = (60, 300, 900, 3600)
 SEVERITIES = "ARRAY['info', 'low', 'medium', 'high']"
 
@@ -55,6 +62,14 @@ SETTLE_STALE = text(
         last_error = CASE WHEN o.rule_id IS NULL THEN 'rule_deleted' ELSE 'rule_disabled' END
     WHERE o.status = 'queued' AND o.kind = 'alert'
       AND (o.rule_id IS NULL OR NOT EXISTS (SELECT 1 FROM notification_rules r WHERE r.id = o.rule_id AND r.enabled))
+    """
+)
+RECLAIM = text(
+    """
+    UPDATE notification_outbox SET attempts = attempts + 1, lease_expires_at = NULL, last_error = 'lease_expired',
+        status = CASE WHEN attempts + 1 >= :max_attempts THEN 'failed' ELSE 'queued' END,
+        next_attempt_at = now()
+    WHERE status = 'sending' AND lease_expires_at < now()
     """
 )
 # Only what the worker decided (no analyst action): an alert opened or reopened, or its severity raised.
@@ -101,7 +116,8 @@ CLAIM_IMMEDIATE = text(
 RULE = text("SELECT recipients, include_commands FROM notification_rules WHERE id = :id AND enabled")
 SENT_LAST_HOUR = text(
     "SELECT count(*) FROM notification_outbox"
-    " WHERE rule_id = :rule AND status = 'sent' AND mode = 'immediate' AND sent_at > now() - interval '1 hour'"
+    " WHERE rule_id = :rule AND mode = 'immediate'"
+    " AND (status = 'sending' OR (status = 'sent' AND sent_at > now() - interval '1 hour'))"
 )
 ROLL_INTO_DIGEST = text(
     "UPDATE notification_outbox SET mode = 'digest'"
@@ -133,16 +149,24 @@ CLAIM_DIGEST = text(
     ORDER BY o.created_at LIMIT {MAX_DIGEST_ROWS} FOR UPDATE OF o SKIP LOCKED
     """
 )
+LEASE = text(
+    """
+    UPDATE notification_outbox SET status = 'sending', lease_expires_at = now() + make_interval(secs => :lease)
+    WHERE id = ANY (CAST(:ids AS uuid[])) AND status = 'queued'
+    """
+)
+# `:was` guards the move: a row whose lease was reclaimed meanwhile is not overwritten by a late finish.
 MARK = text(
     """
     UPDATE notification_outbox SET status = :status, attempts = attempts + :attempt, last_error = :error,
-        next_attempt_at = now() + make_interval(secs => :delay),
+        next_attempt_at = now() + make_interval(secs => :delay), lease_expires_at = NULL,
         sent_at = CASE WHEN :status = 'sent' THEN now() END
-    WHERE id = ANY (CAST(:ids AS uuid[]))
+    WHERE id = ANY (CAST(:ids AS uuid[])) AND status = :was
     """
 )
 PURGE = text(
-    "DELETE FROM notification_outbox WHERE status <> 'queued' AND created_at < now() - make_interval(days => :days)"
+    "DELETE FROM notification_outbox WHERE status NOT IN ('queued', 'sending')"
+    " AND created_at < now() - make_interval(days => :days)"
 )
 
 
@@ -154,9 +178,21 @@ class Counts:
     rolled: int = 0
     digests: int = 0
     skipped: int = 0
+    reclaimed: int = 0
 
     def total(self) -> int:
-        return self.enqueued + self.sent + self.failed + self.rolled + self.digests + self.skipped
+        return self.enqueued + self.sent + self.failed + self.rolled + self.digests + self.skipped + self.reclaimed
+
+
+@dataclass(frozen=True)
+class Outgoing:
+    """A claimed send: the rows (now `sending`), the message and the validated envelope recipients."""
+
+    ids: list[Any]
+    attempts: int
+    message: EmailMessage
+    recipients: list[str]
+    digest: bool
 
 
 class Notifier:
@@ -174,13 +210,14 @@ class Notifier:
                 counts = self.tick()
                 if counts.total():
                     log.info(
-                        "tick enqueued=%d sent=%d failed=%d rolled=%d digests=%d skipped=%d",
+                        "tick enqueued=%d sent=%d failed=%d rolled=%d digests=%d skipped=%d reclaimed=%d",
                         counts.enqueued,
                         counts.sent,
                         counts.failed,
                         counts.rolled,
                         counts.digests,
                         counts.skipped,
+                        counts.reclaimed,
                     )
             except Exception as exc:  # a database outage must not kill the loop
                 log.error("tick failed (%s)", type(exc).__name__)
@@ -190,6 +227,7 @@ class Notifier:
     def tick(self) -> Counts:
         counts = Counts()
         with self.engine.begin() as conn:
+            counts.reclaimed = conn.execute(RECLAIM, {"max_attempts": MAX_ATTEMPTS}).rowcount
             counts.skipped += conn.execute(SETTLE_STALE).rowcount
             if not self.settings.smtp_configured:
                 counts.skipped += conn.execute(SETTLE_ALL).rowcount
@@ -208,9 +246,11 @@ class Notifier:
                 row = conn.execute(CLAIM_IMMEDIATE).one_or_none()
                 if row is None:
                     return
-                self._immediate(conn, row, counts)
+                outgoing = self._immediate(conn, row, counts)
+            if outgoing is not None:
+                self._send(outgoing, counts)
 
-    def _immediate(self, conn: Connection, row: Any, counts: Counts) -> None:
+    def _immediate(self, conn: Connection, row: Any, counts: Counts) -> Outgoing | None:
         if row.kind == "test":
             recipients, include_commands = [row.recipient], False
             mail = render.sample_mail()
@@ -219,15 +259,15 @@ class Notifier:
             if rule is None:
                 self._mark(conn, [row.id], "skipped", "rule_disabled", attempt=0)
                 counts.skipped += 1
-                return
+                return None
             recipients, include_commands = list(rule.recipients), rule.include_commands
             sent = conn.execute(SENT_LAST_HOUR, {"rule": row.rule_id}).scalar_one()
             if sent >= self.settings.rogue_notify_max_per_rule_hour:
                 counts.rolled += conn.execute(ROLL_INTO_DIGEST, {"rule": row.rule_id}).rowcount
-                return
+                return None
             item = self._item(conn, row.alert_id, row.event, row.facts, include_commands)
             mail = render.alert_mail(item, self.settings.rogue_public_url, row.rule_name)
-        self._deliver(conn, [row.id], row.attempts, mail, recipients, counts)
+        return self._claim(conn, [row.id], row.attempts, mail, recipients, counts)
 
     # -- digest ------------------------------------------------------------------------------------------------------
 
@@ -241,7 +281,7 @@ class Notifier:
                     continue
                 items = [self._item(conn, r.alert_id, r.event, r.facts, False) for r in rows]
                 mail = render.digest_mail(items, self.settings.rogue_public_url, rows[0].rule_name)
-                self._deliver(
+                outgoing = self._claim(
                     conn,
                     [r.id for r in rows],
                     max(r.attempts for r in rows),
@@ -250,6 +290,8 @@ class Notifier:
                     counts,
                     digest=True,
                 )
+            if outgoing is not None:
+                self._send(outgoing, counts)
 
     # -- shared ------------------------------------------------------------------------------------------------------
 
@@ -272,7 +314,7 @@ class Notifier:
             commands=commands,
         )
 
-    def _deliver(
+    def _claim(
         self,
         conn: Connection,
         ids: list[Any],
@@ -281,7 +323,9 @@ class Notifier:
         recipients: list[str],
         counts: Counts,
         digest: bool = False,
-    ) -> None:
+    ) -> Outgoing | None:
+        """Check the envelope and build the message; a row that cannot be sent is marked now. Otherwise the rows become
+        `sending` with a lease, and the caller commits before the send."""
         valid = []
         for address in recipients:
             try:
@@ -291,31 +335,54 @@ class Notifier:
         if not valid:
             self._mark(conn, ids, "failed", "no_recipients", attempt=1)
             counts.failed += len(ids)
-            return
+            return None
         try:
             message = render.build_message(mail, self.settings.rogue_smtp_from, valid)
-            outcome = smtp.send(self.settings, message, valid)
-        except smtp.SendError as exc:
-            self._fail(conn, ids, attempts, exc, counts)
-            return
         except ValueError:  # a header the policy refuses: not retryable
             self._fail(conn, ids, attempts, smtp.SendError("bad_message", permanent=True), counts)
+            return None
+        conn.execute(LEASE, {"ids": [str(i) for i in ids], "lease": LEASE_SECONDS})
+        return Outgoing(ids, attempts, message, valid, digest)
+
+    def _send(self, outgoing: Outgoing, counts: Counts) -> None:
+        """The SMTP call, with no transaction open; the result is written in a new one."""
+        try:
+            outcome = smtp.send(self.settings, outgoing.message, outgoing.recipients)
+        except smtp.SendError as exc:
+            with self.engine.begin() as conn:
+                self._fail(conn, outgoing.ids, outgoing.attempts, exc, counts, was="sending")
             return
         error = f"partial_refused_{outcome.refused}" if outcome.refused else None
-        self._mark(conn, ids, "sent", error, attempt=1)
-        if digest:
+        with self.engine.begin() as conn:
+            self._mark(conn, outgoing.ids, "sent", error, attempt=1, was="sending")
+        if outgoing.digest:
             counts.digests += 1
-        counts.sent += len(ids)
+        counts.sent += len(outgoing.ids)
 
-    def _fail(self, conn: Connection, ids: list[Any], attempts: int, exc: smtp.SendError, counts: Counts) -> None:
+    def _fail(
+        self,
+        conn: Connection,
+        ids: list[Any],
+        attempts: int,
+        exc: smtp.SendError,
+        counts: Counts,
+        was: str = "queued",
+    ) -> None:
         if exc.permanent or attempts + 1 >= MAX_ATTEMPTS:
-            self._mark(conn, ids, "failed", exc.code, attempt=1)
+            self._mark(conn, ids, "failed", exc.code, attempt=1, was=was)
             counts.failed += len(ids)
         else:
-            self._mark(conn, ids, "queued", exc.code, attempt=1, delay=BACKOFF_SECONDS[min(attempts, 3)])
+            self._mark(conn, ids, "queued", exc.code, attempt=1, delay=BACKOFF_SECONDS[min(attempts, 3)], was=was)
 
     def _mark(
-        self, conn: Connection, ids: list[Any], status: str, error: str | None, attempt: int, delay: float = 0.0
+        self,
+        conn: Connection,
+        ids: list[Any],
+        status: str,
+        error: str | None,
+        attempt: int,
+        delay: float = 0.0,
+        was: str = "queued",
     ) -> None:
         conn.execute(
             MARK,
@@ -325,6 +392,7 @@ class Notifier:
                 "error": notify.clean_text(error, notify.MAX_ERROR) if error else None,
                 "delay": delay,
                 "ids": [str(i) for i in ids],
+                "was": was,
             },
         )
 

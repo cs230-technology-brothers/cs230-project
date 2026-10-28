@@ -285,14 +285,17 @@ def queue_test(engine: Engine, recipient: str, actor: Actor, own_email: str) -> 
     )
 
 
-def status(engine: Engine, settings: Settings) -> Status:
+def status(engine: Engine, settings: Settings, *, admin: bool) -> Status:
+    """`host`, `port` and `security` are the SMTP server's address: admins only. An analyst sees `configured`."""
     with engine.connect() as conn:
         counts = {
             r.status: r.n
             for r in conn.execute(
+                # A row being sent (`sending`, claimed by the notifier) is still `queued` to the API.
                 text(
-                    "SELECT status, count(*) AS n FROM notification_outbox"
-                    " WHERE created_at > now() - make_interval(hours => :hours) OR status = 'queued' GROUP BY status"
+                    "SELECT CASE status WHEN 'sending' THEN 'queued' ELSE status END AS status, count(*) AS n"
+                    " FROM notification_outbox WHERE created_at > now() - make_interval(hours => :hours)"
+                    " OR status IN ('queued', 'sending') GROUP BY 1"
                 ),
                 {"hours": STATUS_WINDOW_HOURS},
             )
@@ -309,9 +312,9 @@ def status(engine: Engine, settings: Settings) -> Status:
     return Status(
         configured=configured,
         from_address=settings.rogue_smtp_from or None if configured else None,
-        host=settings.rogue_smtp_host if configured else None,
-        port=settings.smtp_port if configured else None,
-        security=settings.rogue_smtp_security if configured else None,
+        host=settings.rogue_smtp_host if configured and admin else None,
+        port=settings.smtp_port if configured and admin else None,
+        security=settings.rogue_smtp_security if configured and admin else None,
         max_per_rule_hour=settings.rogue_notify_max_per_rule_hour,
         window_hours=STATUS_WINDOW_HOURS,
         counts=DeliveryCounts(
@@ -352,7 +355,7 @@ def deliveries(engine: Engine, after: str | None, limit: int) -> DeliveryPage:
             host=notify.clean_text(r.host, notify.MAX_HOST_IN_SUBJECT) if r.host else None,
             severity=r.severity,
             mode=r.mode,
-            status=r.status,
+            status="queued" if r.status == "sending" else r.status,
             attempts=r.attempts,
             last_error=r.last_error,
             recipient=r.recipient,

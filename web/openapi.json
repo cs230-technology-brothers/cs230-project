@@ -4779,11 +4779,16 @@
                 "type": "null"
               }
             ]
+          },
+          "scan_truncated": {
+            "title": "Scan Truncated",
+            "type": "boolean"
           }
         },
         "required": [
           "items",
           "next_cursor",
+          "scan_truncated",
           "release"
         ],
         "title": "SessionPage",
@@ -5224,7 +5229,7 @@
         "type": "object"
       },
       "Status": {
-        "description": "What the notifier is set up to do. Credentials never appear. `last_error` is a short code (`auth_failed`,\n`connect_failed`, ...) of the latest failed delivery.",
+        "description": "What the notifier is set up to do. Credentials never appear. `host`, `port` and `security` (the SMTP server's\naddress) are set for admins only; an analyst gets `configured` and the sender. `last_error` is a short code\n(`auth_failed`, `connect_failed`, ...) of the latest failed delivery.",
         "properties": {
           "configured": {
             "title": "Configured",
@@ -10133,7 +10138,7 @@
     },
     "/api/v1/notifications/status": {
       "get": {
-        "description": "Whether mail is set up (from the environment), the sender and host, and what the last 24 hours of deliveries\ncame to. No credentials.",
+        "description": "Whether mail is set up (from the environment), the sender, and what the last 24 hours of deliveries came to.\nThe SMTP host, port and security are shown to admins only. No credentials.",
         "operationId": "get_status_api_v1_notifications_status_get",
         "responses": {
           "200": {
@@ -11011,6 +11016,16 @@
               }
             },
             "description": "Too Many Requests"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Service Unavailable"
           }
         },
         "summary": "List Rules",
@@ -11101,6 +11116,16 @@
               }
             },
             "description": "Too Many Requests"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Service Unavailable"
           }
         },
         "summary": "Create Rule",
@@ -11111,7 +11136,7 @@
     },
     "/api/v1/suppressions/preview": {
       "post": {
-        "description": "Which sessions of the last `days` (1 to 30) the conditions would match now. Session ids only.",
+        "description": "Which sessions of the last `days` (1 to 30) the conditions would match now. Session ids only. 429\n`preview_busy` when two previews are running; 503 `preview_timeout` when the scan exceeds its time limit.",
         "operationId": "preview_rule_api_v1_suppressions_preview_post",
         "requestBody": {
           "content": {
@@ -11193,6 +11218,16 @@
               }
             },
             "description": "Too Many Requests"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Service Unavailable"
           }
         },
         "summary": "Preview Rule",
@@ -11280,6 +11315,16 @@
               }
             },
             "description": "Too Many Requests"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Service Unavailable"
           }
         },
         "summary": "Delete Rule",
@@ -11382,6 +11427,16 @@
               }
             },
             "description": "Too Many Requests"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Service Unavailable"
           }
         },
         "summary": "Update Rule",

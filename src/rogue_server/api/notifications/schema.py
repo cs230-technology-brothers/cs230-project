@@ -152,8 +152,9 @@ class DeliveryCounts(BaseModel):
 
 
 class Status(BaseModel):
-    """What the notifier is set up to do. Credentials never appear. `last_error` is a short code (`auth_failed`,
-    `connect_failed`, ...) of the latest failed delivery."""
+    """What the notifier is set up to do. Credentials never appear. `host`, `port` and `security` (the SMTP server's
+    address) are set for admins only; an analyst gets `configured` and the sender. `last_error` is a short code
+    (`auth_failed`, `connect_failed`, ...) of the latest failed delivery."""
 
     configured: bool
     from_address: str | None

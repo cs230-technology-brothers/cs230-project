@@ -1,6 +1,7 @@
 """Notification routes (architecture.md, "Notifications"): analysts read; admins write.
 
-The SMTP settings come from the environment and cannot be changed here; `/status` only says whether mail is set up.
+The SMTP settings come from the environment and cannot be changed here; `/status` says whether mail is set up (the
+SMTP address is for admins).
 Admin routes depend on `guard.admin`, which also enforces CSRF on the unsafe methods. Rules can be edited while mail is
 not configured; nothing is sent until it is.
 """
@@ -42,10 +43,10 @@ def _actor(request: Request, principal: session.Principal) -> Actor:
 
 
 @router.get("/status", response_model=Status)
-def get_status(request: Request, _: Analyst) -> Status:
-    """Whether mail is set up (from the environment), the sender and host, and what the last 24 hours of deliveries
-    came to. No credentials."""
-    return store.status(engine_of(request), settings_of(request))
+def get_status(request: Request, principal: Analyst) -> Status:
+    """Whether mail is set up (from the environment), the sender, and what the last 24 hours of deliveries came to.
+    The SMTP host, port and security are shown to admins only. No credentials."""
+    return store.status(engine_of(request), settings_of(request), admin=principal.role == "admin")
 
 
 @router.get("/rules", response_model=RuleList)

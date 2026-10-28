@@ -14,6 +14,7 @@ from sqlalchemy import Engine, text
 from sqlalchemy.exc import IntegrityError
 
 from rogue_server.migrate.roles import API, NOTIFIER, OWNER, WORKER
+from rogue_server.notifier import smtp
 from rogue_server.notifier.service import Notifier
 from rogue_server.settings import Settings
 from rogue_server.worker.health import WorkerHealth
@@ -421,6 +422,148 @@ def test_a_connection_failure_leaves_the_row_queued_with_a_code(
     notifier.tick()
     (row,) = outbox(owner)
     assert (row.status, row.last_error, row.attempts) == ("queued", "connect_failed", 1)
+
+
+# -- claim, send outside the transaction, mark ------------------------------------------------------
+
+
+def row_during_send(owner: Engine) -> dict[str, Any]:
+    """What another connection sees while the SMTP call runs: the row's state, and whether its lock is free."""
+    with owner.begin() as conn:
+        found = conn.execute(
+            text(
+                "SELECT status, lease_expires_at > now() AS leased, attempts FROM notification_outbox"
+                " FOR UPDATE NOWAIT"  # raises if the notifier still holds the row inside a transaction
+            )
+        ).all()
+    return {"rows": [(r.status, r.leased, r.attempts) for r in found]}
+
+
+@pytest.mark.parametrize("digest", [False, True])
+def test_the_smtp_call_runs_with_the_rows_claimed_and_no_lock_held(
+    migrated: Cluster,
+    engines: tuple[Engine, Engine, Engine],
+    smtp_server: FakeSmtp,
+    monkeypatch: pytest.MonkeyPatch,
+    digest: bool,
+) -> None:
+    api, notifier_engine, owner = engines
+    if digest:
+        add_rule(owner, mode="daily_digest", digest_hour=utc_hour(owner))
+    else:
+        add_rule(owner)
+    for _ in range(2 if digest else 1):
+        add_alert(api, owner)
+    notifier = notifier_for(migrated, notifier_engine, smtp_server)
+    seen: list[dict[str, Any]] = []
+    real_send = smtp.send
+
+    def spy(settings: Settings, message: Any, recipients: list[str]) -> Any:
+        seen.append(row_during_send(owner))
+        return real_send(settings, message, recipients)
+
+    monkeypatch.setattr(smtp, "send", spy)
+    notifier.tick()
+    if digest:
+        set_outbox(
+            owner, "UPDATE notification_outbox SET created_at = now() - interval '90 minutes' WHERE status = 'queued'"
+        )
+        notifier.tick()
+    expected = 2 if digest else 1
+    assert seen == [{"rows": [("sending", True, 0)] * expected}]
+    assert {(r.status, r.attempts) for r in outbox(owner)} == {("sent", 1)}
+    assert len(smtp_server.state.messages) == 1
+
+
+def test_a_notifier_that_dies_after_claiming_leaves_the_row_until_the_lease_ends_then_it_is_sent_once(
+    migrated: Cluster,
+    engines: tuple[Engine, Engine, Engine],
+    smtp_server: FakeSmtp,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    api, notifier_engine, owner = engines
+    add_rule(owner)
+    add_alert(api, owner)
+    notifier = notifier_for(migrated, notifier_engine, smtp_server)
+
+    def die(settings: Settings, message: Any, recipients: list[str]) -> Any:
+        raise KeyboardInterrupt  # not an Exception: nothing in the notifier catches it
+
+    with monkeypatch.context() as patch:
+        patch.setattr(smtp, "send", die)
+        with pytest.raises(KeyboardInterrupt):
+            notifier.tick()
+    (row,) = outbox(owner)
+    assert (row.status, row.attempts, smtp_server.state.messages) == ("sending", 0, [])
+    assert notifier.tick().total() == 0  # leased: another tick leaves it alone
+    set_outbox(owner, "UPDATE notification_outbox SET lease_expires_at = now() - interval '1 second'")
+    counts = notifier.tick()
+    assert (counts.reclaimed, counts.sent) == (1, 1)
+    (row,) = outbox(owner)
+    assert (row.status, row.attempts, row.last_error) == ("sent", 2, None)
+    assert len(smtp_server.state.messages) == 1
+
+
+def test_a_lease_that_expires_on_the_last_attempt_fails_the_row(
+    migrated: Cluster, engines: tuple[Engine, Engine, Engine], smtp_server: FakeSmtp
+) -> None:
+    api, notifier_engine, owner = engines
+    add_rule(owner)
+    add_alert(api, owner)
+    smtp_server.state.mode = "data_451"  # the first tick only has to leave a row behind
+    notifier = notifier_for(migrated, notifier_engine, smtp_server)
+    notifier.tick()
+    smtp_server.state.mode = "ok"
+    set_outbox(
+        owner,
+        "UPDATE notification_outbox SET status = 'sending', attempts = 4,"
+        " lease_expires_at = now() - interval '1 second'",
+    )
+    counts = notifier.tick()
+    assert (counts.reclaimed, counts.failed + counts.sent) == (1, 0)
+    (row,) = outbox(owner)
+    assert (row.status, row.attempts, row.last_error) == ("failed", 5, "lease_expired")
+    assert smtp_server.state.messages == []
+
+
+def test_a_finish_after_the_lease_was_reclaimed_does_not_overwrite_the_row(
+    migrated: Cluster,
+    engines: tuple[Engine, Engine, Engine],
+    smtp_server: FakeSmtp,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    api, notifier_engine, owner = engines
+    add_rule(owner)
+    add_alert(api, owner)
+    notifier = notifier_for(migrated, notifier_engine, smtp_server)
+    real_send = smtp.send
+
+    def slow(settings: Settings, message: Any, recipients: list[str]) -> Any:
+        set_outbox(  # another notifier reclaims this row while the send is still in flight
+            owner,
+            "UPDATE notification_outbox SET status = 'queued', lease_expires_at = NULL, last_error = 'lease_expired'",
+        )
+        return real_send(settings, message, recipients)
+
+    monkeypatch.setattr(smtp, "send", slow)
+    notifier.tick()
+    (row,) = outbox(owner)
+    assert (row.status, row.last_error) == ("queued", "lease_expired")
+
+
+def test_the_lease_columns_are_checked_by_the_table(engines: tuple[Engine, Engine, Engine]) -> None:
+    owner = engines[2]
+    set_outbox(
+        owner,
+        "INSERT INTO notification_outbox (kind, rule_name, recipient, mode)"
+        " VALUES ('test', 't', 'a@example.org', 'immediate')",
+    )
+    for bad in (
+        "UPDATE notification_outbox SET status = 'sending'",  # no lease
+        "UPDATE notification_outbox SET lease_expires_at = now()",  # a lease on a queued row
+    ):
+        with pytest.raises(IntegrityError), owner.begin() as conn:
+            conn.execute(text(bad))
 
 
 def test_a_recipient_written_around_the_api_never_reaches_the_envelope(

@@ -258,8 +258,15 @@ def test_a_denied_write_is_audited_as_denied(mail: AuthApp) -> None:
     assert mail.audit("authz.denied", target_id=f"POST {RULES}")
 
 
-def test_the_status_says_what_is_configured_without_credentials(mail: AuthApp) -> None:
+def test_an_analyst_sees_that_mail_is_configured_but_not_the_smtp_address(mail: AuthApp) -> None:
     got = mail.signed_in("analyst")[0].get(f"{BASE}/status").json()
+    assert got["configured"] is True
+    assert (got["from_address"], got["host"], got["port"], got["security"]) == ("rogue@lab.test", None, None, None)
+    assert "mail.lab.test" not in str(got)
+
+
+def test_the_status_says_what_is_configured_to_an_admin_without_credentials(mail: AuthApp) -> None:
+    got = mail.signed_in("admin")[0].get(f"{BASE}/status").json()
     assert got["configured"] is True
     assert (got["from_address"], got["host"], got["port"], got["security"]) == (
         "rogue@lab.test",
@@ -340,3 +347,12 @@ def test_the_deliveries_are_paged_newest_first(mail: AuthApp) -> None:
     assert who[0].get(f"{BASE}/deliveries", params={"cursor": "garbage"}).json() == {"error": "invalid_cursor"}
     assert who[0].get(f"{BASE}/deliveries", params={"limit": 0}).status_code == 422
     assert who[0].get(f"{BASE}/deliveries", params={"limit": 201}).status_code == 422
+
+
+def test_a_row_being_sent_is_queued_to_the_api(mail: AuthApp) -> None:
+    who = mail.signed_in("admin")
+    mail.send(who[0], "POST", f"{BASE}/test", who[1], {"recipient": who[2]})
+    mail.q("UPDATE notification_outbox SET status = 'sending', lease_expires_at = now() + interval '2 minutes'")
+    assert who[0].get(f"{BASE}/status").json()["counts"]["queued"] == 1
+    (item,) = who[0].get(f"{BASE}/deliveries").json()["items"]
+    assert (item["status"], item["last_error"]) == ("queued", None)
