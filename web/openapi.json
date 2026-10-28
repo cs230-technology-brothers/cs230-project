@@ -6515,7 +6515,7 @@
     },
     "/api/v1/sessions": {
       "get": {
-        "description": "Newest activity first (`last_event_at`, else the start).",
+        "description": "Newest activity first (`last_event_at`, else the start). `band` is the Overview bucket of the latest score.",
         "operationId": "list_sessions_api_v1_sessions_get",
         "parameters": [
           {
@@ -6593,6 +6593,28 @@
                 }
               ],
               "title": "Min Severity"
+            }
+          },
+          {
+            "in": "query",
+            "name": "band",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "enum": [
+                    "ai_like",
+                    "unclear",
+                    "human_like",
+                    "too_short"
+                  ],
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Band"
             }
           },
           {

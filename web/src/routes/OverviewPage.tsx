@@ -107,7 +107,7 @@ function AiTile({ w }: { w: Overview["sessions"]["last_7d"] }) {
   return (
     <section className="tile" aria-labelledby="tile-ai">
       <h2 id="tile-ai" className="tile__k">
-        <Link to="/sessions">AI-like sessions, 7 days</Link>
+        <Link to="/sessions?band=ai_like">AI-like sessions, 7 days</Link>
       </h2>
       <p className="tile__v">{w.ai_like}</p>
       <p className="tile__sub">

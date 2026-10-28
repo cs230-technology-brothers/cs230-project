@@ -39,6 +39,7 @@ describe("overview", () => {
 
     const ai = screen.getByRole("region", { name: "AI-like sessions, 7 days" });
     expect(ai).toHaveTextContent("7");
+    expect(within(ai).getByRole("link")).toHaveAttribute("href", "/sessions?band=ai_like");
     expect(ai).toHaveTextContent("of 40 sessions judged · 4 too short to judge");
 
     expect(screen.getByText(/^Last 14 days: .* 2 alerts opened\./)).toBeInTheDocument();

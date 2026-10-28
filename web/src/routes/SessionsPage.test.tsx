@@ -1,4 +1,4 @@
-import { screen, within } from "@testing-library/react";
+import { screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { axe } from "jest-axe";
 import { HttpResponse, http } from "msw";
@@ -42,6 +42,31 @@ describe("sessions list", () => {
 
     await userEvent.click(screen.getByRole("button", { name: "Clear filters" }));
     expect(await screen.findByRole("link", { name: "lab-vm-1" })).toBeInTheDocument();
+  });
+
+  it("filters by AI likelihood band from the URL and the select", async () => {
+    const bands: (string | null)[] = [];
+    server.use(
+      ...signedIn(),
+      http.get("/api/v1/hosts", () => HttpResponse.json({ items: [HOST], next_cursor: null })),
+      http.get("/api/v1/sessions", ({ request }) => {
+        bands.push(new URL(request.url).searchParams.get("band"));
+        return HttpResponse.json(sessionPage([SUMMARY]));
+      }),
+    );
+    renderApp("/sessions?band=ai_like");
+    await screen.findByRole("link", { name: "lab-vm-1" });
+    expect(bands[0]).toBe("ai_like");
+    const select = screen.getByLabelText("AI likelihood");
+    expect(select).toHaveValue("ai_like");
+    await userEvent.selectOptions(select, "too_short");
+    await waitFor(() => {
+      expect(bands.at(-1)).toBe("too_short");
+    });
+    await userEvent.selectOptions(select, "");
+    await waitFor(() => {
+      expect(bands.at(-1)).toBeNull();
+    });
   });
 
   it("marks root and replay hosts, and says a short ended session is too short to judge", async () => {

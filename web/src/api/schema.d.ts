@@ -451,7 +451,7 @@ export interface paths {
         };
         /**
          * List Sessions
-         * @description Newest activity first (`last_event_at`, else the start).
+         * @description Newest activity first (`last_event_at`, else the start). `band` is the Overview bucket of the latest score.
          */
         get: operations["list_sessions_api_v1_sessions_get"];
         put?: never;
@@ -3539,6 +3539,7 @@ export interface operations {
                 verdict?: ("agent" | "human" | "mixed" | "none") | null;
                 has_alert?: boolean | null;
                 min_severity?: ("info" | "low" | "medium" | "high") | null;
+                band?: ("ai_like" | "unclear" | "human_like" | "too_short") | null;
                 limit?: number;
                 cursor?: string | null;
             };

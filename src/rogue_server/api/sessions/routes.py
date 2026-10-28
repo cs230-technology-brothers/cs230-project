@@ -10,6 +10,7 @@ from rogue_server.api.deps import engine_of, not_found
 from rogue_server.api.sessions import store
 from rogue_server.api.sessions.schema import EventKind, EventPage, SessionDetail, SessionPage, Strip
 from rogue_server.api.shared import ErrorBody, Severity, VerdictFilter
+from rogue_server.likelihood import Bucket
 
 router = APIRouter(
     prefix="/api/v1/sessions",
@@ -30,16 +31,18 @@ def list_sessions(
     verdict: Annotated[VerdictFilter | None, Query()] = None,
     has_alert: Annotated[bool | None, Query()] = None,
     min_severity: Annotated[Severity | None, Query()] = None,
+    band: Annotated[Bucket | None, Query()] = None,
     limit: Annotated[int, Query(ge=1, le=MAX_PAGE)] = 50,
     cursor: Annotated[str | None, Query(max_length=256)] = None,
 ) -> SessionPage:
-    """Newest activity first (`last_event_at`, else the start)."""
+    """Newest activity first (`last_event_at`, else the start). `band` is the Overview bucket of the latest score."""
     return store.list_sessions(
         engine_of(request),
         host=str(host) if host else None,
         verdict=verdict,
         has_alert=has_alert,
         min_severity=min_severity,
+        band=band,
         after=cursor,
         limit=limit,
     )

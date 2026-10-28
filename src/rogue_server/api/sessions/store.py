@@ -7,6 +7,7 @@ from typing import Any
 
 from sqlalchemy import Connection, Engine, text
 
+from rogue_server import likelihood
 from rogue_server import policy as policies
 from rogue_server.aggregate import Params, driving, margin, session_stat
 from rogue_server.api import cursor, heuristic
@@ -42,6 +43,7 @@ from rogue_server.worker.alerts import KEPT_SCORES
 
 RECENT = 50
 STRIP_MAX = 20_000
+BAND_BATCH = 200
 BAND_OF_VERDICT: dict[str | None, StripBand] = {"ai": "very_likely", "lean_ai": "unclear", "human": "unlikely"}
 
 
@@ -183,6 +185,26 @@ def summaries(conn: Connection, rows: Sequence[Any], release: ReleaseRef | None)
     return [SessionSummary(**summary_fields(r, signals[r.id], release)) for r in rows]
 
 
+def bucket(row: Any, release: ReleaseRef | None) -> likelihood.Bucket:
+    """The Overview bucket of a row's latest score, judged against the levels the score was computed under."""
+    calibration = release.calibration if release else None
+    if calibration is None or row.n_kept is None:
+        return "too_short"
+    t_r, h, n_min = calibration.rolling_threshold, calibration.cusum_threshold, calibration.n_min
+    if row.policy_values:
+        t_r, h, n_min = row.policy_values["T_R"], row.policy_values["h"], row.policy_values["n_min"]
+    band = likelihood.session_band(
+        n_kept=row.n_kept,
+        n_min=n_min,
+        rolling_max=row.rolling_max,
+        rolling_threshold=t_r,
+        cusum_max=row.cusum_max,
+        cusum_threshold=h,
+        a_ref=calibration.a_ref,
+    )
+    return likelihood.bucket_of(band)
+
+
 def list_sessions(
     engine: Engine,
     *,
@@ -190,11 +212,12 @@ def list_sessions(
     verdict: str | None,
     has_alert: bool | None,
     min_severity: str | None,
+    band: likelihood.Bucket | None,
     after: str | None,
     limit: int,
 ) -> SessionPage:
     where = ["true"]
-    params: dict[str, Any] = {"recent": RECENT, "limit": limit + 1}
+    params: dict[str, Any] = {"recent": RECENT}
     if host is not None:
         where.append("s.host_id = :host")
         params["host"] = host
@@ -212,20 +235,31 @@ def list_sessions(
             f"a.id IS NOT NULL AND {severity_rank('a.severity')} >= {severity_rank('CAST(:min_severity AS text)')}"
         )
         params["min_severity"] = min_severity
-    if after is not None:
-        at, pk = cursor.decode(after, cursor.timestamp, cursor.integer)
-        where.append("(coalesce(s.last_event_at, s.started_at), s.id) < (:after_at, :after_id)")
-        params |= {"after_at": at, "after_id": pk}
+    position = cursor.decode(after, cursor.timestamp, cursor.integer) if after is not None else None
+    # The band comes from the score and its policy, so it is filtered in keyset batches here, not in SQL.
+    batch = limit + 1 if band is None else BAND_BATCH
     with engine.connect() as conn:
         release = load(conn)
-        rows = conn.execute(
-            text(
-                f"SELECT {COLUMNS}, coalesce(s.last_event_at, s.started_at) AS sort_at"
-                f" FROM sessions s LEFT JOIN alerts a ON a.session_pk = s.id {JOINS}"
-                f" WHERE {' AND '.join(where)} ORDER BY sort_at DESC, s.id DESC LIMIT :limit"
-            ),
-            {**params, **ReleaseKey.of(release).params()},
-        ).all()
+        key = ReleaseKey.of(release).params()
+        rows: list[Any] = []
+        while len(rows) <= limit:
+            page_where = list(where)
+            page_params = {**params, **key, "limit": batch}
+            if position is not None:
+                page_where.append("(coalesce(s.last_event_at, s.started_at), s.id) < (:after_at, :after_id)")
+                page_params |= {"after_at": position[0], "after_id": position[1]}
+            fetched = conn.execute(
+                text(
+                    f"SELECT {COLUMNS}, coalesce(s.last_event_at, s.started_at) AS sort_at"
+                    f" FROM sessions s LEFT JOIN alerts a ON a.session_pk = s.id {JOINS}"
+                    f" WHERE {' AND '.join(page_where)} ORDER BY sort_at DESC, s.id DESC LIMIT :limit"
+                ),
+                page_params,
+            ).all()
+            rows += [r for r in fetched if band is None or bucket(r, release) == band]
+            if len(fetched) < batch:
+                break
+            position = (fetched[-1].sort_at, fetched[-1].id)
         page = rows[:limit]
         items = summaries(conn, page, release)
     more = cursor.encode(page[-1].sort_at.isoformat(), page[-1].id) if len(rows) > limit else None

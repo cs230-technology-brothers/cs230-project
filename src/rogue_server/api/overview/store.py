@@ -27,7 +27,7 @@ from rogue_server.api.overview.schema import (
     TrendDay,
 )
 from rogue_server.api.release import ReleaseRef, load
-from rogue_server.api.sessions.store import ReleaseKey
+from rogue_server.api.sessions.store import ReleaseKey, bucket
 from rogue_server.api.shared import severity_rank
 
 QUEUE_STUCK_AFTER_S = 300.0
@@ -49,25 +49,6 @@ SESSION_ROWS_SQL = """
 """
 
 
-def _bucket(row: Any, release: ReleaseRef | None) -> likelihood.Bucket:
-    calibration = release.calibration if release else None
-    if calibration is None or row.n_kept is None:
-        return "too_short"
-    t_r, h, n_min = calibration.rolling_threshold, calibration.cusum_threshold, calibration.n_min
-    if row.policy_values:  # judged against the levels the score was computed under
-        t_r, h, n_min = row.policy_values["T_R"], row.policy_values["h"], row.policy_values["n_min"]
-    band = likelihood.session_band(
-        n_kept=row.n_kept,
-        n_min=n_min,
-        rolling_max=row.rolling_max,
-        rolling_threshold=t_r,
-        cusum_max=row.cusum_max,
-        cusum_threshold=h,
-        a_ref=calibration.a_ref,
-    )
-    return likelihood.bucket_of(band)
-
-
 def _daily(
     conn: Connection, release: ReleaseRef | None, first: date, *, include_test: bool
 ) -> dict[date, Counter[str]]:
@@ -75,7 +56,7 @@ def _daily(
     params = {**ReleaseKey.of(release).params(), "since": since, "include_test": include_test}
     per_day: dict[date, Counter[str]] = {}
     for row in conn.execute(text(SESSION_ROWS_SQL), params):
-        per_day.setdefault(row.day, Counter())[_bucket(row, release)] += 1
+        per_day.setdefault(row.day, Counter())[bucket(row, release)] += 1
     opened = conn.execute(
         text(
             "SELECT (a.opened_at AT TIME ZONE 'UTC')::date AS day, count(*) AS n FROM alerts a"

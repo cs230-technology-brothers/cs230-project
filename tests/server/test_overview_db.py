@@ -87,6 +87,36 @@ def test_sessions_are_bucketed_by_band_and_window(authapp: AuthApp, slate: Seed)
     }
 
 
+def test_the_session_list_filters_by_the_overview_band(
+    authapp: AuthApp, slate: Seed, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr("rogue_server.api.sessions.store.BAND_BATCH", 2)  # several keyset batches
+    release = slate.activate()
+    host = slate.host()
+    expected: dict[str, set[int]] = {"ai_like": set(), "unclear": set(), "human_like": set(), "too_short": set()}
+    cases = [
+        ("ai_like", dict(n_kept=5, rolling_max=4.0, cusum_max=1.0)),
+        ("human_like", dict(n_kept=5, rolling_max=1.0, cusum_max=1.0)),
+        ("too_short", dict(n_kept=1, rolling_max=9.0, cusum_max=9.0)),
+        ("unclear", dict(n_kept=5, rolling_max=2.1, cusum_max=1.0)),
+        ("ai_like", dict(n_kept=5, rolling_max=2.5, cusum_max=1.0)),
+        ("too_short", {}),
+        ("human_like", dict(n_kept=5, rolling_max=1.5, cusum_max=1.0)),
+        ("ai_like", dict(n_kept=5, rolling_max=3.0, cusum_max=1.0)),
+    ]
+    for hours, (name, score) in enumerate(cases):
+        pk = slate.session(host, last=noon(0) - timedelta(hours=hours), started=noon(0) - timedelta(hours=hours))
+        if score:
+            slate.session_score(pk, release.tag, release.calibration_hash, **score)
+        expected[name].add(pk)
+    client = authapp.signed_in("analyst")[0]
+    for name, ids in expected.items():
+        for limit in (1, 2, 50):
+            got = pages(client, "/api/v1/sessions", {"host": host, "band": name, "limit": limit})
+            assert [s["id"] for s in got] == sorted(ids), (name, limit)  # older hours have later ids
+    assert client.get("/api/v1/sessions", params={"band": "robot"}).status_code == 422
+
+
 def test_the_latest_score_under_the_active_release_wins_and_other_releases_do_not_count(
     authapp: AuthApp, slate: Seed
 ) -> None:

@@ -13,6 +13,12 @@ import { usePageTitle } from "../lib/title";
 
 const VERDICTS = ["agent", "human", "mixed", "none"] as const;
 const SEVERITIES: Sev[] = ["info", "low", "medium", "high"];
+const BANDS: [NonNullable<SessionFilters["band"]>, string][] = [
+  ["ai_like", "AI-like"],
+  ["unclear", "Unclear"],
+  ["human_like", "Human-like"],
+  ["too_short", "Too short to judge"],
+];
 const REVIEW_LABEL = { agent: "AI agent", human: "Human (false alarm)", mixed: "Both" } as const;
 
 function filtersFrom(p: URLSearchParams): SessionFilters {
@@ -26,6 +32,8 @@ function filtersFrom(p: URLSearchParams): SessionFilters {
   if (a === "no") f.has_alert = false;
   const sev = p.get("severity");
   if (sev && (SEVERITIES as string[]).includes(sev)) f.min_severity = sev as Sev;
+  const band = BANDS.find(([b]) => b === p.get("band"));
+  if (band) f.band = band[0];
   return f;
 }
 
@@ -181,6 +189,15 @@ export function SessionsPage() {
           ]}
           onChange={(v) => {
             set("host", v);
+          }}
+        />
+        <Select
+          id="f-band"
+          label="AI likelihood"
+          value={filters.band ?? ""}
+          options={[["", "Any"], ...BANDS]}
+          onChange={(v) => {
+            set("band", v);
           }}
         />
         <Select

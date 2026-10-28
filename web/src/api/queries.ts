@@ -106,6 +106,7 @@ export type SessionFilters = {
   verdict?: "agent" | "human" | "mixed" | "none";
   has_alert?: boolean;
   min_severity?: Severity;
+  band?: "ai_like" | "unclear" | "human_like" | "too_short";
 };
 
 export function useSessions(filters: SessionFilters) {
