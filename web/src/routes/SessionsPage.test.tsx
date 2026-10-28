@@ -113,7 +113,7 @@ describe("session detail", () => {
       "Likely An AI agent likely ran these commands.",
     );
     expect(document.querySelector(".model-footer")).toHaveTextContent(
-      "Judged by model v2026-10-24 · preliminary tuning",
+      "Detection model v2026-10-24 · Preliminary tuning",
     );
     const tech = document.querySelector("details.tech")!;
     expect(tech).not.toHaveAttribute("open");

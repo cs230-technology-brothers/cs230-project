@@ -76,12 +76,14 @@ describe("alert detail", () => {
         "1 of 2 commands look AI-written · AI-like activity flagged at command 2",
       );
     });
-    expect(screen.getAllByText("preliminary tuning")).toHaveLength(1);
+    expect(screen.getAllByText("Preliminary tuning")).toHaveLength(1);
     const tip = screen.getByRole("button", { name: "Preliminary tuning: what it means" });
     await userEvent.click(tip);
     expect(document.querySelector(".model-footer")).toHaveTextContent(
       "Tuned on a small test set (120 human sessions).",
     );
+    expect(document.querySelector("details.trace-legend")).toBeNull();
+    await userEvent.click(screen.getByLabelText("Show trace"));
     const legend = document.querySelector("details.trace-legend")!;
     expect(legend).not.toHaveAttribute("open");
     expect(legend).toHaveTextContent("About this chart");

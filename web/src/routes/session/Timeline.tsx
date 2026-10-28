@@ -122,6 +122,12 @@ export function Timeline({
   const [trace, setTrace] = useState(false);
   const [filter, setFilter] = useState<Filter>("all");
   const handled = useRef(0);
+  const [seenJump, setSeenJump] = useState(0);
+  // A new jump request widens the filter first, so the row exists once the effect below runs.
+  if (jump && jump.n !== seenJump) {
+    setSeenJump(jump.n);
+    setFilter("all");
+  }
   const q = useEvents(sessionId, withExec);
   const events = useMemo(() => q.data?.pages.flatMap((p) => p.items) ?? [], [q.data]);
   const first = q.data?.pages[0];
@@ -143,7 +149,7 @@ export function Timeline({
         e.p_ai !== null &&
         commandBand(e.p_ai, e.verdict, thresholds) === "very_likely");
 
-  // Go to the requested command: widen the filter, then load pages until its row exists.
+  // Go to the requested command, loading pages until its row exists.
   const { hasNextPage, isFetchingNextPage, fetchNextPage } = q;
   useEffect(() => {
     if (!jump || handled.current === jump.n) return;
@@ -152,14 +158,12 @@ export function Timeline({
       handled.current = jump.n;
       row.scrollIntoView?.({ block: "center" });
       row.focus();
-    } else if (filter !== "all") {
-      setFilter("all");
     } else if (hasNextPage) {
       if (!isFetchingNextPage) void fetchNextPage();
     } else if (!q.isPending) {
       handled.current = jump.n;
     }
-  }, [jump, events, filter, hasNextPage, isFetchingNextPage, fetchNextPage, q.isPending]);
+  }, [jump, events, hasNextPage, isFetchingNextPage, fetchNextPage, q.isPending]);
   const visible = events.filter(shown);
   const FILTERS: { key: Filter; label: string }[] = [
     { key: "all", label: "All" },

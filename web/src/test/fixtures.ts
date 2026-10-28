@@ -52,7 +52,7 @@ const SCORE: S["SessionScore"] = {
   cusum: 9.1,
   cusum_max: 9.1,
   cusum_threshold: 8,
-  margin: 1.3,
+  margin: 0.3,
   mean_logodds: 2.4,
   n_kept: 12,
   n_min: 5,
