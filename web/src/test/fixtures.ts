@@ -714,3 +714,44 @@ export const USERS = [USER_ME, USER_BEN, USER_LOCKED, USER_DISABLED, USER_NEW];
 
 export const usersHandler = (items = USERS) =>
   http.get("/api/v1/users", () => HttpResponse.json({ items }));
+
+// Audit log (Settings → Audit log).
+export const audit = (a: Partial<S["AuditItem"]> & Pick<S["AuditItem"], "id">): S["AuditItem"] => ({
+  action: "user.created",
+  actor_email: "ana@lab.example",
+  actor_id: "u1",
+  actor_type: "user",
+  ip: "10.0.0.5",
+  summary: "Created user (role analyst)",
+  target_id: "u2",
+  target_label: "ben@lab.example",
+  target_type: "user",
+  when: T0,
+  ...a,
+});
+
+export const AUDIT_ITEMS = [
+  audit({ id: 3 }),
+  audit({
+    id: 2,
+    action: "alert.status",
+    summary: "Changed alert status (from open; to in_review)",
+    target_type: "alert",
+    target_id: "a1b2c3d4-0000-4000-8000-000000000000",
+    target_label: null,
+    when: "2026-10-25T09:00:00Z",
+  }),
+  audit({
+    id: 1,
+    action: "host.enrolled",
+    actor_type: "host",
+    actor_id: "h1",
+    actor_email: null,
+    ip: null,
+    summary: "Sensor enrolled",
+    target_type: "host",
+    target_id: "h1",
+    target_label: "lab-01",
+    when: "2026-10-25T08:00:00Z",
+  }),
+];

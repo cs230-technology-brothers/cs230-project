@@ -20,6 +20,7 @@ import { DetectionPage } from "./routes/settings/DetectionPage";
 import { ModelPage } from "./routes/settings/ModelPage";
 import { SettingsLayout } from "./routes/settings/SettingsLayout";
 import { UsersPage } from "./routes/settings/UsersPage";
+import { AuditPage } from "./routes/settings/AuditPage";
 
 export function createQueryClient(): QueryClient {
   return new QueryClient({
@@ -65,6 +66,7 @@ export function AppRoutes() {
           <Route path="notifications" element={<NotificationsPage />} />
           <Route path="model" element={<ModelPage />} />
           <Route path="users" element={<UsersPage />} />
+          <Route path="audit" element={<AuditPage />} />
         </Route>
         <Route path="/password" element={<ChangePasswordPage />} />
         <Route path="*" element={<NotFound />} />

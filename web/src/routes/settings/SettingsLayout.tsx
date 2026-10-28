@@ -1,7 +1,7 @@
 import { NavLink, Outlet } from "react-router";
 import { useSession } from "../../auth/session";
 
-// Add an entry when its page exists (planned: Audit log). `admin` entries are hidden from analysts.
+// Add an entry when its page exists. `admin` entries are hidden from analysts.
 const SECTIONS: { to: string; label: string; admin?: true }[] = [
   { to: "/settings/detection", label: "Detection" },
   { to: "/settings/groups", label: "Host groups" },
@@ -9,6 +9,7 @@ const SECTIONS: { to: string; label: string; admin?: true }[] = [
   { to: "/settings/notifications", label: "Notifications" },
   { to: "/settings/model", label: "Model" },
   { to: "/settings/users", label: "Users", admin: true },
+  { to: "/settings/audit", label: "Audit log", admin: true },
 ];
 
 export function SettingsLayout() {

@@ -660,20 +660,27 @@ export function useUnlockUser() {
   );
 }
 
-// Audit log (Settings → Audit log, admin only), read with a cursor stack so the page can go back.
+// Audit log (Settings → Audit log, admin only).
 export type AuditItem = S["AuditItem"];
-export type AuditFilters = { actor?: string; action?: string; since?: string; until?: string };
-export const AUDIT_PAGE = 50;
+export type AuditFilters = {
+  actor?: string;
+  action?: string;
+  since?: string;
+  until?: string;
+};
+const AUDIT_PAGE = 50;
 
-export function useAudit(filters: AuditFilters, cursor: string | null) {
-  return useQuery({
-    queryKey: ["audit", filters, cursor],
-    queryFn: () =>
+export function useAudit(filters: AuditFilters, enabled: boolean) {
+  return useInfiniteQuery({
+    queryKey: ["audit", filters],
+    queryFn: ({ pageParam }) =>
       must(
         api.GET("/api/v1/audit", {
-          params: { query: { ...filters, limit: AUDIT_PAGE, cursor: cursor ?? undefined } },
+          params: { query: { ...filters, limit: AUDIT_PAGE, cursor: pageParam } },
         }),
       ),
-    placeholderData: keepPreviousData,
+    initialPageParam: null as string | null,
+    getNextPageParam: (last) => last.next_cursor,
+    enabled,
   });
 }

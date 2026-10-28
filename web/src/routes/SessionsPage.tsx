@@ -8,6 +8,7 @@ import {
 } from "../api/queries";
 import { ErrorNotice, RelTime, Severity, Status, TestBadge, UserLabel } from "../components/bits";
 import { ContextBadge, LikelihoodCell } from "../components/Evidence";
+import { Select } from "../components/Select";
 import { count, SEV_LABEL } from "../lib/format";
 import { usePageTitle } from "../lib/title";
 
@@ -105,39 +106,6 @@ function SessionRow({
         <RelTime iso={s.started_at} />
       </td>
     </tr>
-  );
-}
-
-function Select({
-  id,
-  label,
-  value,
-  options,
-  onChange,
-}: {
-  id: string;
-  label: string;
-  value: string;
-  options: [string, string][];
-  onChange: (v: string) => void;
-}) {
-  return (
-    <div className="field field--inline">
-      <label htmlFor={id}>{label}</label>
-      <select
-        id={id}
-        value={value}
-        onChange={(e) => {
-          onChange(e.target.value);
-        }}
-      >
-        {options.map(([v, l]) => (
-          <option key={v} value={v}>
-            {l}
-          </option>
-        ))}
-      </select>
-    </div>
   );
 }
 
