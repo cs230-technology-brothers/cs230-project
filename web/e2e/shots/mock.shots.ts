@@ -472,7 +472,7 @@ const SUMMARY_OVERVIEW: S["Overview"] = {
   hosts: { disabled: 0, pending: 0, reporting: 2, silent: 1, test: 1, total: 4 },
   include_test: false,
   likelihood: { ai_like_margin: 0.25, very_likely_margin: 0.5 },
-  suppressed_sessions_7d: 0,
+  suppressed_sessions_7d: 3,
   sessions: {
     last_30d: { ai_like: 9, human_like: 61, too_short: 8, unclear: 5 },
     last_7d: { ai_like: 4, human_like: 22, too_short: 3, unclear: 2 },
@@ -487,11 +487,200 @@ const SUMMARY_OVERVIEW: S["Overview"] = {
   })),
 };
 
-async function mock(page: Page, packages: S["SensorPackages"] = PACKAGES) {
+const GROUPS: S["HostGroup"][] = [
+  {
+    created_at: at(-86400 * 5),
+    created_by: "ana@lab.example",
+    description: "Public web tier",
+    id: "g0000000-0000-4000-8000-000000000001",
+    n_hosts: 2,
+    name: "web-servers",
+    override: null,
+  },
+  {
+    created_at: at(-86400 * 4),
+    created_by: "ana@lab.example",
+    description: "Throwaway test machines",
+    id: "g0000000-0000-4000-8000-000000000002",
+    n_hosts: 1,
+    name: "scratch",
+    override: { kind: "preset", name: "Conservative", version: 2 },
+  },
+  {
+    created_at: at(-86400),
+    created_by: "ana@lab.example",
+    description: "",
+    id: "g0000000-0000-4000-8000-000000000003",
+    n_hosts: 0,
+    name: "databases",
+    override: null,
+  },
+];
+
+type SuppressionRule = S["rogue_server__api__suppressions__schema__Rule"];
+const SUPPRESSIONS: SuppressionRule[] = [
+  {
+    active: true,
+    created_at: at(-86400 * 3),
+    created_by: "ana@lab.example",
+    effect: "suppress",
+    enabled: true,
+    expires_at: at(86400 * 12),
+    group: null,
+    hit_count: 14,
+    host: { id: HOSTS[0]!.id, name: "lab-vm-1" },
+    id: "r0000000-0000-4000-8000-000000000001",
+    last_hit_at: at(-3 * 3600),
+    name: "Ansible runs",
+    pattern: "ansible",
+    pattern_kind: "contains",
+    reason: "Nightly configuration management",
+    uid: 1000,
+  },
+  {
+    active: false,
+    created_at: at(-86400 * 40),
+    created_by: "ana@lab.example",
+    effect: "lower",
+    enabled: true,
+    expires_at: at(-86400 * 3),
+    group: { id: GROUPS[0]!.id, name: GROUPS[0]!.name },
+    hit_count: 0,
+    host: null,
+    id: "r0000000-0000-4000-8000-000000000002",
+    last_hit_at: null,
+    name: "Old backup job",
+    pattern: "rsync -a",
+    pattern_kind: "prefix",
+    reason: "Backups before the migration",
+    uid: null,
+  },
+];
+
+type MailRule = S["rogue_server__api__notifications__schema__Rule"];
+const MAIL_RULES: MailRule[] = [
+  {
+    created_at: at(-86400 * 2),
+    created_by: "ana@lab.example",
+    digest_hour: 8,
+    enabled: true,
+    events: ["opened", "severity_raised", "reopened"],
+    group: null,
+    id: "n0000000-0000-4000-8000-000000000001",
+    include_commands: false,
+    min_severity: "medium",
+    mode: "immediate",
+    name: "SOC on call",
+    recipients: ["soc@lab.example", "oncall@lab.example", "lead@lab.example", "audit@lab.example"],
+    updated_at: at(-86400 * 2),
+  },
+  {
+    created_at: at(-86400),
+    created_by: "ana@lab.example",
+    digest_hour: 7,
+    enabled: false,
+    events: ["opened"],
+    group: { id: GROUPS[0]!.id, name: GROUPS[0]!.name },
+    id: "n0000000-0000-4000-8000-000000000002",
+    include_commands: false,
+    min_severity: "high",
+    mode: "daily_digest",
+    name: "Web digest",
+    recipients: ["web-lead@lab.example"],
+    updated_at: at(-86400),
+  },
+];
+const MAIL_STATUS_ON: S["Status"] = {
+  configured: true,
+  counts: { failed: 1, queued: 0, sent: 11, skipped: 1 },
+  from_address: "rogue@lab.example",
+  host: "smtp.lab.example",
+  last_error: "connect_failed",
+  last_failed_at: at(-7200),
+  last_sent_at: at(-600),
+  max_per_rule_hour: 10,
+  port: 587,
+  security: "starttls",
+  window_hours: 24,
+};
+const MAIL_STATUS_OFF: S["Status"] = {
+  ...MAIL_STATUS_ON,
+  configured: false,
+  counts: { failed: 0, queued: 0, sent: 0, skipped: 0 },
+  from_address: null,
+  host: null,
+  last_error: null,
+  last_failed_at: null,
+  last_sent_at: null,
+  port: null,
+  security: null,
+};
+const DELIVERIES: S["Delivery"][] = [
+  {
+    alert_id: ALERT_ID,
+    attempts: 1,
+    created_at: at(184),
+    event: "opened",
+    host: "lab-vm-1",
+    id: "d0000000-0000-4000-8000-000000000001",
+    kind: "alert",
+    last_error: null,
+    mode: "immediate",
+    recipient: null,
+    rule: { id: MAIL_RULES[0]!.id, name: MAIL_RULES[0]!.name },
+    sent_at: at(186),
+    severity: "high",
+    status: "sent",
+  },
+  {
+    alert_id: "a1b2c3d4-0000-4000-8000-000000000002",
+    attempts: 3,
+    created_at: at(-3000),
+    event: "severity_raised",
+    host: "lab-vm-2",
+    id: "d0000000-0000-4000-8000-000000000002",
+    kind: "alert",
+    last_error: "connect_failed",
+    mode: "immediate",
+    recipient: null,
+    rule: { id: MAIL_RULES[0]!.id, name: MAIL_RULES[0]!.name },
+    sent_at: null,
+    severity: "medium",
+    status: "failed",
+  },
+  {
+    alert_id: null,
+    attempts: 1,
+    created_at: at(-9000),
+    event: null,
+    host: null,
+    id: "d0000000-0000-4000-8000-000000000003",
+    kind: "test",
+    last_error: null,
+    mode: "immediate",
+    recipient: "ana@lab.example",
+    rule: { id: null, name: "Test email" },
+    sent_at: at(-8990),
+    severity: null,
+    status: "sent",
+  },
+];
+
+async function mock(
+  page: Page,
+  packages: S["SensorPackages"] = PACKAGES,
+  mail: S["Status"] = MAIL_STATUS_ON,
+) {
   const json = (r: Route, body: unknown) => r.fulfill({ json: body });
   await page.route("**/api/v1/**", async (r) => {
     const u = new URL(r.request().url());
     const p = u.pathname;
+    if (p === "/api/v1/host-groups") return json(r, { items: GROUPS });
+    if (p === "/api/v1/suppressions") return json(r, { items: SUPPRESSIONS });
+    if (p === "/api/v1/notifications/status") return json(r, mail);
+    if (p === "/api/v1/notifications/rules") return json(r, { items: MAIL_RULES });
+    if (p === "/api/v1/notifications/deliveries")
+      return json(r, { items: DELIVERIES, next_cursor: null });
     if (p === "/api/v1/sensor/package") return json(r, packages);
     if (p === "/api/v1/hosts" && r.request().method() === "POST")
       return r.fulfill({
@@ -796,4 +985,44 @@ test("detection settings", async ({ page }) => {
       await capture(page, `${OUT}/62-detection-advanced-preview${sfx}-${theme}`);
     }
   }
+});
+
+// Settings → Host groups, Suppressions and Notifications as an admin, plus the new-rule dialog and the not-configured banner.
+test("groups, suppressions and notifications", async ({ page }) => {
+  test.setTimeout(180_000);
+  await mock(page);
+  const out = `${OUT}/p6`;
+  for (const [w, h, sfx] of [
+    [1440, 900, ""],
+    [390, 844, "-narrow"],
+  ] as const) {
+    await page.setViewportSize({ width: w, height: h });
+    for (const theme of ["dark", "light"]) {
+      await themed(page, theme, "/settings/groups");
+      await page.getByRole("rowheader", { name: "web-servers" }).waitFor();
+      await capture(page, `${out}/90-groups${sfx}-${theme}`);
+      await themed(page, theme, "/settings/suppressions");
+      await page.getByRole("rowheader", { name: /Ansible runs/ }).waitFor();
+      await capture(page, `${out}/91-suppressions${sfx}-${theme}`);
+      await page.getByRole("button", { name: "New rule" }).click();
+      await page.getByRole("dialog", { name: "New suppression rule" }).waitFor();
+      await page.waitForTimeout(300);
+      await page.screenshot({ path: `${out}/92-suppression-dialog${sfx}-${theme}.png` });
+      await themed(page, theme, "/settings/notifications");
+      await page.getByRole("rowheader", { name: /SOC on call/ }).waitFor();
+      await capture(page, `${out}/93-notifications${sfx}-${theme}`);
+      await page.getByRole("button", { name: "New rule" }).click();
+      const dialog = page.getByRole("dialog", { name: "New email rule" });
+      await dialog.waitFor();
+      await dialog.getByLabel("Recipients").fill("soc@lab.example,oncall@lab.example,");
+      await page.waitForTimeout(300);
+      await page.screenshot({ path: `${out}/94-notification-dialog${sfx}-${theme}.png` });
+    }
+  }
+  await page.unrouteAll();
+  await mock(page, PACKAGES, MAIL_STATUS_OFF);
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await themed(page, "dark", "/settings/notifications");
+  await page.getByText("Technical details").click();
+  await capture(page, `${out}/95-notifications-not-configured-dark`);
 });
