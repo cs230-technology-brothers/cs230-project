@@ -24,6 +24,16 @@ ACCOUNT_LIMIT = 50
 _BUCKET = "to_timestamp(floor(extract(epoch FROM now()) / CAST(:secs AS integer)) * CAST(:secs AS integer))"
 
 
+# SQL over `users u`: some source address is locked right now, or the account-wide hourly backstop is reached.
+LOCKED_SQL = (
+    "(EXISTS (SELECT 1 FROM rate_limits r WHERE r.key LIKE 'lock:' || u.id::text || ':%'"
+    f" AND r.window_start = to_timestamp(floor(extract(epoch FROM now()) / {LOCK_WINDOW_S}) * {LOCK_WINDOW_S})"
+    f" AND r.hits >= {LOCK_AFTER})"
+    " OR EXISTS (SELECT 1 FROM rate_limits r WHERE r.key = 'lockacct:' || u.id::text"
+    f" AND r.window_start = date_trunc('hour', now()) AND r.hits >= {ACCOUNT_LIMIT}))"
+)
+
+
 def _ip_key(user_key: str, ip: str | None) -> str:
     return f"lock:{user_key}:{ip or 'unknown'}"
 

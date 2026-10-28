@@ -27,6 +27,7 @@ from rogue_server.api import (
     sensor,
     sessions,
     suppressions,
+    users,
 )
 from rogue_server.api.auth import guard
 from rogue_server.api.bodylimit import BodyLimit
@@ -184,6 +185,7 @@ def create_app(settings: Settings, engine: Engine | None = None, pool: ScrubPool
     app.include_router(overview.router)
     app.include_router(sensor.router)
     app.include_router(sensor.downloads)
+    app.include_router(users.router)
     _error_schema(app)
 
     if not docs:
