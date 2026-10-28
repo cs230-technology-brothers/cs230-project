@@ -40,7 +40,14 @@ class HostHealth(BaseModel):
     conditions: list[HealthCondition]
 
 
+HostState = Literal["not_enrolled", "revoked", "test", "healthy", "warning", "silent", "disabled"]
+
+
 class Host(BaseModel):
+    """`state` is what to show (replay hosts are `test`, a pending host is `not_enrolled` or `revoked`) and `cause` a
+    plain sentence for it. `first_seen_at` is when the sensor first connected (its enrollment; a replay host's first
+    batch), null while none has: poll `GET /hosts/{id}` for it after issuing a token."""
+
     id: str
     name: str
     kind: Literal["sensor", "replay"]
@@ -58,6 +65,9 @@ class Host(BaseModel):
     host_token: TokenStatus
     enrollment_token: TokenStatus
     health: HostHealth
+    state: HostState
+    cause: str
+    first_seen_at: datetime | None
     n_sessions: int
     last_session_at: datetime | None
     open_alerts: int

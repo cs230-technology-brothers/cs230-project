@@ -12,7 +12,7 @@ import psycopg.errors
 from sqlalchemy import Connection, Engine, text
 from sqlalchemy.exc import IntegrityError
 
-from rogue_server.api.hosts.health import derive
+from rogue_server.api.hosts.health import derive, state_of
 from rogue_server.api.ingest.auth import audit, revoke_host_tokens
 from rogue_server.api.ingest.store import active_release
 from rogue_server.settings import Settings
@@ -53,6 +53,9 @@ HOST_SQL = (
     " (SELECT max(coalesce(s.last_event_at, s.started_at)) FROM sessions s WHERE s.host_id = h.id) AS last_session_at,"
     " (SELECT count(*) FROM alerts a JOIN sessions s ON s.id = a.session_pk"
     "   WHERE s.host_id = h.id AND a.status <> 'closed') AS open_alerts,"
+    " EXISTS (SELECT 1 FROM host_tokens t WHERE t.host_id = h.id) AS ever_enrolled,"
+    " coalesce((SELECT min(t.created_at) FROM host_tokens t WHERE t.host_id = h.id),"
+    "   (SELECT min(b.received_at) FROM ingest_batches b WHERE b.host_id = h.id)) AS first_seen_at,"
     " ht.status AS ht_status, ht.expires_at AS ht_expires_at, et.status AS et_status, et.expires_at AS et_expires_at"
     " FROM hosts h"
     " LEFT JOIN LATERAL (SELECT CASE WHEN t.expires_at <= now() THEN 'expired' ELSE t.status END AS status,"
@@ -85,8 +88,12 @@ def _row_to_host(row: Any, expected_scrubber: str) -> dict[str, Any]:
         "n_sessions": row.n_sessions,
         "last_session_at": row.last_session_at,
         "open_alerts": row.open_alerts,
+        "ever_enrolled": row.ever_enrolled,
+        "first_seen_at": row.first_seen_at,
     }
     host["health"] = derive(host, expected_scrubber=expected_scrubber, now=row.db_now)
+    host["state"], host["cause"] = state_of(host, host["health"], now=row.db_now)
+    del host["ever_enrolled"]
     return host
 
 
