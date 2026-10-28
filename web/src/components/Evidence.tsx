@@ -180,6 +180,11 @@ export function tuningText(cal: S["CalibrationSummary"] | null | undefined): str
   ].join(" ");
 }
 
+/** "Balanced v1"; no version means the default setting applied because none had been saved. */
+export function policyLabel(p: S["PolicyRef"]): string {
+  return p.version === null ? p.name : `${p.name} v${String(p.version)}`;
+}
+
 /**
  * The one honesty line per page: which model judged this, and whether its tuning is preliminary. Numbers are in
  * Technical details.
@@ -188,10 +193,12 @@ export function ModelFooter({
   tag,
   cal,
   provisional,
+  policy,
 }: {
   tag: string | null | undefined;
   cal: S["CalibrationSummary"] | null | undefined;
   provisional?: boolean | null;
+  policy?: S["PolicyRef"] | null;
 }) {
   const prelim = provisional ?? cal?.provisional ?? !cal;
   return (
@@ -205,6 +212,7 @@ export function ModelFooter({
           </Toggletip>
         </>
       ) : null}
+      {policy ? ` · policy ${policyLabel(policy)}` : null}
     </footer>
   );
 }

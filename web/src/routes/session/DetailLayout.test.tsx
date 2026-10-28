@@ -3,6 +3,7 @@ import userEvent from "@testing-library/user-event";
 import { axe } from "jest-axe";
 import { HttpResponse, http } from "msw";
 import { describe, expect, it } from "vitest";
+import type { S } from "../../api/queries";
 import { ALERT_DETAIL, DETAIL, EVENT_PAGE, SCRIPT_TEXT, signedIn } from "../../test/fixtures";
 import { renderApp } from "../../test/render";
 import { server } from "../../test/server";
@@ -10,11 +11,11 @@ import { server } from "../../test/server";
 const ALERT_PATH = `/alerts/${ALERT_DETAIL.id}`;
 const SESSION_PATH = `/sessions/${DETAIL.id}`;
 
-function handlers(alert = ALERT_DETAIL) {
+function handlers(alert = ALERT_DETAIL, session = DETAIL) {
   return [
     ...signedIn(),
     http.get("/api/v1/alerts/:id", () => HttpResponse.json(alert)),
-    http.get("/api/v1/sessions/:id", () => HttpResponse.json(DETAIL)),
+    http.get("/api/v1/sessions/:id", () => HttpResponse.json(session)),
     http.get("/api/v1/sessions/:id/events", () => HttpResponse.json(EVENT_PAGE)),
   ];
 }
@@ -178,5 +179,38 @@ describe("one layout, two routes", () => {
       "Detection model v2026-10-24",
     );
     expect(await axe(container)).toHaveNoViolations();
+  });
+});
+
+describe("policy in the model footer", () => {
+  const BALANCED: S["PolicyRef"] = { name: "Balanced", version: 1, kind: "preset" };
+
+  it("appends the policy an alert fired under", async () => {
+    server.use(...handlers({ ...ALERT_DETAIL, policy: BALANCED }));
+    renderApp(ALERT_PATH);
+    await screen.findByText(SCRIPT_TEXT);
+    expect(document.querySelector(".model-footer")).toHaveTextContent(
+      "Detection model v2026-10-24 · Preliminary tuning · policy Balanced v1",
+    );
+  });
+
+  it("appends the policy of a session, without a version for the implicit default", async () => {
+    server.use(
+      ...handlers(ALERT_DETAIL, {
+        ...DETAIL,
+        policy: { name: "Balanced", version: null, kind: "preset" },
+      }),
+    );
+    renderApp(SESSION_PATH);
+    await screen.findByText(SCRIPT_TEXT);
+    const footer = document.querySelector(".model-footer");
+    expect(footer).toHaveTextContent(/policy Balanced$/);
+  });
+
+  it("leaves the policy out when none was recorded", async () => {
+    server.use(...handlers());
+    renderApp(ALERT_PATH);
+    await screen.findByText(SCRIPT_TEXT);
+    expect(document.querySelector(".model-footer")).not.toHaveTextContent("policy");
   });
 });

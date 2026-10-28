@@ -467,6 +467,7 @@ export function DetailLayout({
         tag={snap?.release_tag ?? s?.release?.tag}
         cal={cal}
         provisional={snap?.provisional}
+        policy={a?.policy ?? s?.policy}
       />
     </>
   );

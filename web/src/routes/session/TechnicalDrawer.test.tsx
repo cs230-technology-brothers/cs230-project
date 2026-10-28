@@ -3,6 +3,7 @@ import userEvent from "@testing-library/user-event";
 import { axe } from "jest-axe";
 import { HttpResponse, http } from "msw";
 import { afterEach, describe, expect, it } from "vitest";
+import type { S } from "../../api/queries";
 import { TECH_KEY } from "../../prefs/technical";
 import { ALERT_DETAIL, DETAIL, EVENT_PAGE, SCRIPT_TEXT, signedIn } from "../../test/fixtures";
 import { renderApp } from "../../test/render";
@@ -10,18 +11,23 @@ import { server } from "../../test/server";
 
 const ALERT_PATH = `/alerts/${ALERT_DETAIL.id}`;
 
-function handlers() {
+function handlers(alert: S["AlertDetail"] = ALERT_DETAIL, session: S["SessionDetail"] = DETAIL) {
   return [
     ...signedIn(),
-    http.get("/api/v1/alerts/:id", () => HttpResponse.json(ALERT_DETAIL)),
-    http.get("/api/v1/sessions/:id", () => HttpResponse.json(DETAIL)),
+    http.get("/api/v1/alerts/:id", () => HttpResponse.json(alert)),
+    http.get("/api/v1/sessions/:id", () => HttpResponse.json(session)),
     http.get("/api/v1/sessions/:id/events", () => HttpResponse.json(EVENT_PAGE)),
   ];
 }
 
-async function open(user: ReturnType<typeof userEvent.setup>) {
-  server.use(...handlers());
-  const view = renderApp(ALERT_PATH);
+async function open(
+  user: ReturnType<typeof userEvent.setup>,
+  alert: S["AlertDetail"] = ALERT_DETAIL,
+  session: S["SessionDetail"] = DETAIL,
+  path = ALERT_PATH,
+) {
+  server.use(...handlers(alert, session));
+  const view = renderApp(path);
   await screen.findByText(SCRIPT_TEXT);
   const opener = await screen.findByRole("button", { name: "Technical details" });
   await user.click(opener);
@@ -44,6 +50,7 @@ describe("Technical details drawer", () => {
     expect(heads).toEqual([
       "Detection",
       "Calibration",
+      "Policy",
       "Model",
       "Capture",
       "Identifiers",
@@ -60,6 +67,41 @@ describe("Technical details drawer", () => {
     expect(drawer).toHaveTextContent("Unwrap versionunwrap-2");
     expect(drawer).toHaveTextContent("Scrubber versionscrub-3");
     expect(await axe(document.body)).toHaveNoViolations();
+  });
+
+  it("says when no policy was recorded", async () => {
+    const user = userEvent.setup();
+    const { drawer } = await open(user);
+    expect(drawer).toHaveTextContent("No policy was recorded for this score.");
+  });
+
+  it("names the policy an alert fired under, with its kind and hash", async () => {
+    const user = userEvent.setup();
+    const alert: S["AlertDetail"] = {
+      ...ALERT_DETAIL,
+      policy: { name: "Balanced", version: 1, kind: "preset" },
+      snapshot: { ...ALERT_DETAIL.snapshot, policy_hash: "ab12cd34ef56ab12cd34ef56" },
+    };
+    const { drawer } = await open(user, alert);
+    const group = within(drawer).getByRole("heading", { name: "Policy" }).parentElement!;
+    expect(group).toHaveTextContent("NameBalanced");
+    expect(group).toHaveTextContent("Versionv1");
+    expect(group).toHaveTextContent("KindPreset");
+    expect(group).toHaveTextContent("Hashab12cd34ef56ab12cd34ef56");
+  });
+
+  it("shows an advanced policy on a session, and the default when none was saved", async () => {
+    const user = userEvent.setup();
+    const session: S["SessionDetail"] = {
+      ...DETAIL,
+      policy: { name: "Advanced", version: null, kind: "advanced" },
+    };
+    const { drawer } = await open(user, ALERT_DETAIL, session, `/sessions/${DETAIL.id}`);
+    const group = within(drawer).getByRole("heading", { name: "Policy" }).parentElement!;
+    expect(group).toHaveTextContent("NameAdvanced");
+    expect(group).toHaveTextContent("Versiondefault (none saved)");
+    expect(group).toHaveTextContent("KindAdvanced");
+    expect(group).toHaveTextContent("Hash—");
   });
 
   it("keeps the raw numbers out of the page until opened", async () => {

@@ -138,6 +138,7 @@ export function TechnicalDrawer({
   const c = s?.counts;
   const alertId = a?.id ?? s?.alert?.id;
   const raw = snap ?? score ?? null;
+  const policy = a?.policy ?? s?.policy;
   const hash = snap?.calibration_hash ?? a?.calibration_hash ?? cal?.calibration_hash;
   return (
     <Drawer title="Technical details" onClose={onClose}>
@@ -150,6 +151,22 @@ export function TechnicalDrawer({
           <Fact k="clip">{num(cal?.clip)}</Fact>
           <Fact k="A_ref">{num(snap?.a_ref ?? score?.a_ref ?? cal?.a_ref)}</Fact>
         </Facts>
+      </Group>
+      <Group title="Policy">
+        {policy ? (
+          <Facts>
+            <Fact k="Name">{policy.name}</Fact>
+            <Fact k="Version">
+              {policy.version === null ? "default (none saved)" : `v${String(policy.version)}`}
+            </Fact>
+            <Fact k="Kind">{policy.kind === "preset" ? "Preset" : "Advanced"}</Fact>
+            <Fact k="Hash">
+              {snap?.policy_hash ? <code className="id">{snap.policy_hash}</code> : "—"}
+            </Fact>
+          </Facts>
+        ) : (
+          <p className="meta">No policy was recorded for this score.</p>
+        )}
       </Group>
       <Group title="Model">
         <Facts>
