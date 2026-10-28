@@ -44,6 +44,14 @@ export function useDetectionForm(overview: Overview) {
   const key = JSON.stringify({ choice, days });
   const current = result?.key === key ? result.data : null;
 
+  async function check(): Promise<S["PreviewResult"] | null> {
+    if (!choice || unchanged) return null;
+    const requestKey = key;
+    const data = await preview.mutateAsync({ choice, days });
+    setResult({ key: requestKey, data });
+    return data;
+  }
+
   function pick(name: PresetName) {
     const values = presets.find((p) => p.name === name)?.values;
     setPicked(name);
@@ -73,17 +81,10 @@ export function useDetectionForm(overview: Overview) {
     current,
     running: preview.isPending,
     runError: preview.error,
+    /** Previews the candidate; rejects when the server could not answer. */
+    check,
     run: () => {
-      if (!choice || unchanged) return;
-      const requestKey = key;
-      preview.mutate(
-        { choice, days },
-        {
-          onSuccess: (data) => {
-            setResult({ key: requestKey, data });
-          },
-        },
-      );
+      check().catch(() => undefined);
     },
     acked,
     toggleAck(code: string) {
@@ -106,11 +107,14 @@ export function useDetectionForm(overview: Overview) {
 export type DetectionForm = ReturnType<typeof useDetectionForm>;
 
 /** Warning codes still to tick, and whether the typed confirmation is still missing. */
-export function outstanding(form: DetectionForm): { codes: string[]; phrase: boolean } {
-  const required = form.current?.acknowledgements_required ?? [];
+export function outstanding(
+  result: S["PreviewResult"],
+  acked: string[],
+  confirmation: string,
+): { codes: string[]; phrase: boolean } {
+  const required = result.acknowledgements_required;
   return {
-    codes: required.filter((c) => c !== DETECTION_OFF_CONFIRMATION && !form.acked.includes(c)),
-    phrase:
-      required.includes(DETECTION_OFF_CONFIRMATION) && form.confirmation !== DETECTION_OFF_PHRASE,
+    codes: required.filter((c) => c !== DETECTION_OFF_CONFIRMATION && !acked.includes(c)),
+    phrase: required.includes(DETECTION_OFF_CONFIRMATION) && confirmation !== DETECTION_OFF_PHRASE,
   };
 }

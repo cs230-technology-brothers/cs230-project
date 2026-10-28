@@ -4,8 +4,10 @@ import { ErrorNotice } from "../../components/bits";
 import { usePageTitle } from "../../lib/title";
 import { AdvancedForm } from "./detection/AdvancedForm";
 import { useDetectionForm } from "./detection/form";
+import { PolicyHistory } from "./detection/PolicyHistory";
 import { PreviewPanel } from "./detection/PreviewPanel";
 import { ActiveSummary, PresetCards } from "./detection/PresetCards";
+import { SavePanel } from "./detection/SavePanel";
 
 export function DetectionPage() {
   usePageTitle("Detection settings");
@@ -42,6 +44,8 @@ export function DetectionPage() {
           {canEdit && (
             <AdvancedForm form={form} intro={overview.advanced_one_liner} onCheck={form.run} />
           )}
+          {canEdit && <SavePanel form={form} active={overview.active} />}
+          <PolicyHistory canEdit={canEdit} />
           <p className="meta">{overview.footnote}</p>
         </div>
       )}

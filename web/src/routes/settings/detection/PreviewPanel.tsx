@@ -75,21 +75,11 @@ function Mix({ now, candidate }: { now: S["AlertCounts"]; candidate: S["AlertCou
   );
 }
 
-function ImpactSummary({ impact }: { impact: S["Impact"] }) {
-  const { added, removed, excluded } = impact;
-  const changed = added.count + removed.count;
-  const human =
-    (impact.changed_verdicts["added"]?.human ?? 0) +
-    (impact.changed_verdicts["removed"]?.human ?? 0);
-  const left = [
-    excluded.closed > 0 && `${count(excluded.closed, "session")} closed by analysts`,
-    excluded.held > 0 &&
-      `${count(excluded.held, "session")} already alerting under an earlier setting`,
-    excluded.scoring > 0 && `${count(excluded.scoring, "session")} still being scored`,
-  ].filter((x): x is string => x !== false);
-
+/** The partial-preview notice and the one-sentence result; the save dialog repeats it. */
+export function ImpactHeadline({ impact }: { impact: S["Impact"] }) {
+  const { added, removed } = impact;
   return (
-    <div className="preview__result">
+    <>
       {impact.truncated && (
         <p className="notice" role="note">
           {impact.truncated_reason === "time_budget"
@@ -109,6 +99,26 @@ function ImpactSummary({ impact }: { impact: S["Impact"] }) {
           ): +{added.count} new, −{removed.count} fewer.
         </p>
       )}
+    </>
+  );
+}
+
+function ImpactSummary({ impact }: { impact: S["Impact"] }) {
+  const { added, removed, excluded } = impact;
+  const changed = added.count + removed.count;
+  const human =
+    (impact.changed_verdicts["added"]?.human ?? 0) +
+    (impact.changed_verdicts["removed"]?.human ?? 0);
+  const left = [
+    excluded.closed > 0 && `${count(excluded.closed, "session")} closed by analysts`,
+    excluded.held > 0 &&
+      `${count(excluded.held, "session")} already alerting under an earlier setting`,
+    excluded.scoring > 0 && `${count(excluded.scoring, "session")} still being scored`,
+  ].filter((x): x is string => x !== false);
+
+  return (
+    <div className="preview__result">
+      <ImpactHeadline impact={impact} />
       <Mix now={impact.now} candidate={impact.candidate} />
       {changed > 0 && (
         <p>

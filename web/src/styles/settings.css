@@ -327,3 +327,84 @@
   min-width: 2ch;
   font-variant-numeric: tabular-nums;
 }
+
+.save {
+  display: grid;
+  gap: var(--sp-3);
+  justify-items: start;
+}
+.save .field {
+  width: min(100%, 36rem);
+}
+.save .notice,
+.history .notice {
+  margin: 0;
+}
+.history {
+  display: grid;
+  gap: var(--sp-3);
+}
+.history__table {
+  width: 100%;
+  min-width: 52rem;
+}
+.history__table td {
+  white-space: normal;
+  vertical-align: top;
+}
+.history__table tbody th {
+  vertical-align: top;
+}
+.history__table .tag {
+  margin-left: var(--sp-1h);
+}
+.history__values summary {
+  cursor: pointer;
+}
+.history__values .facts {
+  margin-top: var(--sp-1);
+}
+
+.dialog-scrim {
+  position: fixed;
+  inset: 0;
+  z-index: 60;
+  display: grid;
+  place-items: center;
+  padding: var(--sp-3);
+  background: rgb(0 0 0 / 0.4);
+}
+.dialog {
+  display: grid;
+  gap: var(--sp-3);
+  width: min(36rem, 100%);
+  max-height: 100%;
+  overflow-y: auto;
+  padding: var(--sp-4);
+  background: var(--elevated);
+  border: 1px solid var(--divider);
+  border-radius: var(--r-md);
+  box-shadow: var(--shadow-overlay);
+}
+.dialog h2 {
+  margin: 0;
+  font-size: var(--fs-md);
+  font-weight: 600;
+}
+.dialog__body {
+  display: grid;
+  gap: var(--sp-2);
+}
+.dialog__body p,
+.dialog__body ul {
+  margin: 0;
+}
+.dialog__body ul {
+  padding-left: var(--sp-4);
+}
+.dialog__actions {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  gap: var(--sp-2);
+}

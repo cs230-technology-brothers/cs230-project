@@ -155,6 +155,9 @@ const ERROR_TEXT: Record<string, string> = {
   invalid_transition: "the alert changed meanwhile; reload it",
   preview_busy: "another preview is running; try again in a few seconds",
   no_calibration: "the model has no calibration to preview against",
+  other_calibration: "it was made for another model calibration",
+  hash_mismatch: "its stored values no longer match their checksum",
+  invalid_policy: "its values are no longer valid",
 };
 
 export function describeError(error: unknown): string {

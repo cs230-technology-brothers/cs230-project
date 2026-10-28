@@ -71,6 +71,7 @@ describe("detection settings: summary and presets", () => {
           },
         }),
       ),
+      ...detectionHandlers(),
     );
     renderApp("/settings/detection");
     expect(await screen.findByText(/Nothing has been saved yet/)).toBeInTheDocument();
@@ -83,6 +84,7 @@ describe("detection settings: summary and presets", () => {
       http.get("/api/v1/detection/policy", () =>
         HttpResponse.json({ ...POLICY_OVERVIEW, active: { ...ACTIVE_POLICY, state: "refused" } }),
       ),
+      ...detectionHandlers(),
     );
     renderApp("/settings/detection");
     expect(await screen.findByText(/cannot be applied to this model/)).toBeInTheDocument();

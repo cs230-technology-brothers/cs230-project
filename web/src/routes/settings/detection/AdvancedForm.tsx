@@ -1,7 +1,7 @@
 import { useId, useState, type ReactNode } from "react";
 import type { S } from "../../../api/queries";
 import { Toggletip } from "../../../components/Toggletip";
-import { PRESET_LABEL, type Draft, type NumberKey, type SwitchKey } from "./copy";
+import { fmt, PRESET_LABEL, type Draft, type NumberKey, type SwitchKey } from "./copy";
 import { DETECTION_OFF_PHRASE, type DetectionForm } from "./form";
 
 type FieldDef = { key: NumberKey; label: string; help: string; attr: string; note?: string };
@@ -78,10 +78,6 @@ const TRIGGERS: { key: SwitchKey; label: string; help: string }[] = [
     help: "Alerts when a session sent commands the host could not safely redact. This is a security control: turn it off only on purpose.",
   },
 ];
-
-function fmt(n: number): string {
-  return String(Math.round(n * 1000) / 1000);
-}
 
 function defaultOf(key: NumberKey, v: S["PolicyValues"]): number {
   switch (key) {

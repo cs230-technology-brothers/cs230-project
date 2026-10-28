@@ -89,3 +89,23 @@ export function sameValues(a: PolicyValues, b: PolicyValues): boolean {
     a.bands.every((x, i) => x === b.bands[i])
   );
 }
+
+export function fmt(n: number): string {
+  return String(Math.round(n * 1000) / 1000);
+}
+
+/** Labelled values for a read-only view, in the order of the Advanced form. */
+export function valueRows(v: PolicyValues): [string, string][] {
+  const on = (b: boolean) => (b ? "On" : "Off");
+  return [
+    ["Commands before alerting", String(v.n_min)],
+    ["Window size", String(v.k)],
+    ["Sustained-activity threshold", fmt(v.T_R)],
+    ["Build-up threshold", fmt(v.h)],
+    ["Drift", fmt(v.kappa)],
+    ["Severity bands", v.bands.map(fmt).join(" / ")],
+    ["Sustained activity", on(v.rolling)],
+    ["Build-up", on(v.cusum)],
+    ["Redaction blocked commands", on(v.scrub_evasion)],
+  ];
+}
