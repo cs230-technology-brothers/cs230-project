@@ -294,3 +294,136 @@ export const sessionPage = (items: S["SessionSummary"][]): S["SessionPage"] => (
   next_cursor: null,
   release: RELEASE,
 });
+
+// Detection policy (Settings → Detection).
+const BANDS = [0.25, 0.5, 1];
+
+export const BALANCED_VALUES: S["PolicyValues"] = {
+  k: 10,
+  n_min: 5,
+  T_R: -0.892191,
+  h: 20.203121,
+  kappa: 0.828125,
+  bands: BANDS,
+  rolling: true,
+  cusum: true,
+  scrub_evasion: true,
+};
+
+const METRICS = (delay: number, handoff: number): S["PresetMetrics"] => ({
+  alert_delay_commands: delay,
+  detection_with_half_human_looking_commands: 0.98,
+  dev_ai_sessions_alerting_share: 0.99,
+  dev_exercise_humans_alerting: { alerted: 0, n: 26 },
+  false_alarm_estimate: { developer_like: 0.21 },
+  handoff_delay_commands: handoff,
+});
+
+export const PRESETS: S["PresetInfo"][] = [
+  {
+    name: "sensitive",
+    label: "Sensitive",
+    one_liner:
+      "Flags possible AI activity after about 3 commands. Catches more, but expect more alerts to review.",
+    basis: "estimated",
+    values: { ...BALANCED_VALUES, n_min: 3, T_R: -2, h: 10 },
+    metrics: METRICS(3, 2),
+  },
+  {
+    name: "balanced",
+    label: "Balanced",
+    one_liner: "The setting the model was tuned with: alerts after about 5 commands.",
+    basis: "calibrated",
+    values: BALANCED_VALUES,
+    metrics: METRICS(5, 3),
+  },
+  {
+    name: "conservative",
+    label: "Conservative",
+    one_liner: "Waits for about 10 commands and stronger evidence before alerting.",
+    basis: "estimated",
+    values: { ...BALANCED_VALUES, k: 20, n_min: 10, T_R: 0, h: 40 },
+    metrics: METRICS(10, 5),
+  },
+];
+
+export const ACTIVE_POLICY: S["ActivePolicy"] = {
+  activated_at: "2026-10-26T09:00:00Z",
+  activated_by: "admin@lab.example",
+  active: true,
+  base_calibration_hash: CALIBRATION.calibration_hash,
+  basis: "calibrated",
+  created_at: "2026-10-26T09:00:00Z",
+  created_by: "admin@lab.example",
+  id: 1,
+  kind: "preset",
+  name: "Balanced",
+  note: "Initial setting",
+  policy_hash: "ab12cd34ef56ab12cd34ef56",
+  preset: "balanced",
+  state: "stored",
+  values: BALANCED_VALUES,
+  version: 1,
+};
+
+export const POLICY_OVERVIEW: S["PolicyOverview"] = {
+  active: ACTIVE_POLICY,
+  advanced_one_liner:
+    "Set each number yourself. Use the preview to see how past sessions would have been handled.",
+  calibration_hash: CALIBRATION.calibration_hash,
+  footnote:
+    "All settings are early estimates based on limited test data. Check the preview before saving.",
+  notes: [],
+  presets: PRESETS,
+  presets_hash: "f00d",
+  preview_default_days: 30,
+  preview_max_days: 90,
+  release_tag: RELEASE.tag,
+};
+
+export const POLICY_VERSION: S["PolicyVersion"] = {
+  ...ACTIVE_POLICY,
+  version: 1,
+};
+
+export const POLICY_HISTORY: S["PolicyHistory"] = { items: [POLICY_VERSION] };
+
+export const IMPACT: S["Impact"] = {
+  added: { count: 4, example_session_ids: [11, 12] },
+  candidate: { by_severity: { high: 1, info: 0, low: 2, medium: 4 }, total: 7 },
+  changed_verdicts: {
+    added: { agent: 1, human: 1, mixed: 0, unmarked: 2 },
+    removed: { agent: 0, human: 0, mixed: 0, unmarked: 1 },
+  },
+  compared: 40,
+  days: 30,
+  elapsed_ms: 120,
+  excluded: { closed: 1, held: 2, scoring: 0 },
+  median_delay_commands: { candidate: 4, now: 5 },
+  now: { by_severity: { high: 1, info: 0, low: 1, medium: 1 }, total: 3 },
+  removed: { count: 1, example_session_ids: [13] },
+  session_cap: 5000,
+  sessions_evaluated: 40,
+  sessions_in_window: 40,
+  since: "2026-09-25T10:00:00Z",
+  truncated: false,
+  truncated_reason: null,
+};
+
+export const PREVIEW_RESULT: S["PreviewResult"] = {
+  acknowledgements_required: [],
+  candidate: PRESETS[0]!.values,
+  candidate_kind: "preset",
+  errors: [],
+  impact: IMPACT,
+  impact_warnings: [],
+  valid: true,
+  warnings: [],
+};
+
+export function detectionHandlers(overview: S["PolicyOverview"] = POLICY_OVERVIEW) {
+  return [
+    http.get("/api/v1/detection/policy", () => HttpResponse.json(overview)),
+    http.get("/api/v1/detection/policy/history", () => HttpResponse.json(POLICY_HISTORY)),
+  ];
+}

@@ -232,3 +232,102 @@ export function useRevokeHost() {
     onSuccess: () => void qc.invalidateQueries({ queryKey: ["hosts"] }),
   });
 }
+
+// Detection policy (Settings → Detection). A 422 about the policy keeps its body, so the form can show each reason.
+export type PolicyValues = S["PolicyValues"];
+export type PresetName = S["PresetInfo"]["name"];
+
+export class PolicyRejectedError extends ApiError {
+  constructor(
+    status: number,
+    readonly rejected: S["PolicyRejected"],
+  ) {
+    super(status, rejected.error);
+    this.name = "PolicyRejectedError";
+  }
+}
+
+function isRejected(body: unknown): body is S["PolicyRejected"] {
+  return typeof body === "object" && body !== null && "errors" in body && "error" in body;
+}
+
+async function mustPolicy<T>(call: Promise<Result<T>>): Promise<T> {
+  const { data, error, response } = await call;
+  if (data !== undefined) return data;
+  if (response.status === 422 && isRejected(error)) throw new PolicyRejectedError(422, error);
+  throw new ApiError(response.status, errorCode(error));
+}
+
+export const policyKey = ["detection", "policy"] as const;
+export const policyHistoryKey = ["detection", "history"] as const;
+
+export function usePolicy() {
+  return useQuery({
+    queryKey: policyKey,
+    queryFn: () => must(api.GET("/api/v1/detection/policy")),
+  });
+}
+
+export function usePolicyHistory() {
+  return useQuery({
+    queryKey: policyHistoryKey,
+    queryFn: () => must(api.GET("/api/v1/detection/policy/history")),
+  });
+}
+
+export type PolicyChoice = { preset: PresetName } | { values: PolicyValues };
+
+/** Stateless: never changes the policy. Invalid values answer 200 with `valid: false`. */
+export function usePolicyPreview() {
+  return useMutation({
+    mutationFn: ({ choice, days }: { choice: PolicyChoice; days: number }) =>
+      must(
+        api.POST("/api/v1/detection/policy/preview", {
+          body:
+            "preset" in choice ? { preset: choice.preset, days } : { values: choice.values, days },
+        }),
+      ),
+  });
+}
+
+function usePolicyChange<V>(call: (v: V) => Promise<S["ActivePolicy"]>) {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: call,
+    onSuccess: () => {
+      void qc.invalidateQueries({ queryKey: ["detection"] });
+    },
+  });
+}
+
+export function useSavePolicy() {
+  return usePolicyChange(
+    (v: {
+      choice: PolicyChoice;
+      note: string;
+      acknowledged: string[];
+      confirmation?: string | undefined;
+    }) =>
+      mustPolicy(
+        api.POST("/api/v1/detection/policy", {
+          body: {
+            ...("preset" in v.choice ? { preset: v.choice.preset } : { values: v.choice.values }),
+            note: v.note,
+            acknowledged_warnings: v.acknowledged,
+            confirmation: v.confirmation ?? null,
+          },
+        }),
+      ),
+  );
+}
+
+export function useRestorePolicy() {
+  return usePolicyChange((v: { id: number; note: string }) =>
+    mustPolicy(
+      api.POST("/api/v1/detection/policy/{policy_id}/restore", {
+        params: { path: { policy_id: v.id } },
+        body: { note: v.note },
+      }),
+    ),
+  );
+}
