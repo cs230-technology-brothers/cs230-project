@@ -51,7 +51,7 @@ test("live screens", async ({ page }) => {
     ["40-session-ai", ai],
     ["41-session-human", human],
     ["50-hosts", "/hosts"],
-    ["60-model", "/model"],
+    ["60-model", "/settings/model"],
   ] as const) {
     if (path) await shoot(page, name, path);
   }

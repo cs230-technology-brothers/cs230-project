@@ -3,6 +3,7 @@ import { describe, expect, it } from "vitest";
 const read = (f: string) => readFileSync(new URL(f, import.meta.url), "utf8");
 const base = read("./base.css");
 const screens = read("./screens.css");
+const settings = read("./settings.css");
 const shell = read("./shell.css");
 const tokens = read("./tokens.css");
 
@@ -16,7 +17,7 @@ describe("type size floor", () => {
   it("has no font-size or size token below 13 px", () => {
     expect(screens.length).toBeGreaterThan(1000);
     const small: string[] = [];
-    for (const [name, css] of Object.entries({ base, screens, shell, tokens })) {
+    for (const [name, css] of Object.entries({ base, screens, settings, shell, tokens })) {
       for (const m of css.matchAll(/(font-size|--fs-[\w-]+)\s*:\s*([\d.]+)(rem|px)\b/g)) {
         if (px(m[2]!, m[3]!) < FLOOR_PX) small.push(`${name}: ${m[0]}`);
       }

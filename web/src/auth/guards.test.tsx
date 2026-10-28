@@ -33,7 +33,7 @@ describe("route guard", () => {
     );
     renderApp("/alerts");
     const nav = await screen.findByRole("navigation", { name: "Primary" });
-    expect(nav).toHaveTextContent(/Alerts\s*Sessions\s*Hosts\s*Model/);
+    expect(nav).toHaveTextContent(/Alerts\s*Sessions\s*Hosts\s*Settings/);
     expect(screen.getByRole("link", { name: "Alerts" })).toHaveAttribute("aria-current", "page");
     expect(screen.getByRole("heading", { name: "Alerts" })).toBeInTheDocument();
   });

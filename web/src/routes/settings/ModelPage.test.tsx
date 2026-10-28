@@ -2,9 +2,9 @@ import { screen } from "@testing-library/react";
 import { axe } from "jest-axe";
 import { HttpResponse, http } from "msw";
 import { describe, expect, it } from "vitest";
-import { MODEL, RELEASE, signedIn } from "../test/fixtures";
-import { renderApp } from "../test/render";
-import { server } from "../test/server";
+import { MODEL, RELEASE, signedIn } from "../../test/fixtures";
+import { renderApp } from "../../test/render";
+import { server } from "../../test/server";
 
 const RELEASES = {
   items: [
@@ -28,7 +28,7 @@ describe("model page", () => {
       ...signedIn(),
       http.get("/api/v1/model/releases", () => HttpResponse.json(RELEASES)),
     );
-    const { container } = renderApp("/model");
+    const { container } = renderApp("/settings/model");
     const block = (await screen.findByRole("heading", { name: "Active model" })).parentElement!;
     expect(block).toHaveTextContent("v2026-10-24");
     expect(block).toHaveTextContent("Preliminary tuning");
@@ -61,7 +61,7 @@ describe("model page", () => {
       ...signedIn(),
       http.get("/api/v1/model/releases", () => HttpResponse.json({ items: [] })),
     );
-    renderApp("/model");
+    renderApp("/settings/model");
     expect(await screen.findByText("Detection stopped")).toBeInTheDocument();
     expect(screen.getByText(/Nothing is scoring/)).toBeInTheDocument();
     expect(screen.getByText(/No models registered yet/)).toBeInTheDocument();
@@ -73,7 +73,7 @@ describe("model page", () => {
       ...signedIn(),
       http.get("/api/v1/model/releases", () => HttpResponse.json(RELEASES)),
     );
-    renderApp("/model");
+    renderApp("/settings/model");
     const alerts = await screen.findAllByRole("alert");
     expect(alerts.some((a) => a.textContent.includes("the server returned 503"))).toBe(true);
   });

@@ -9,10 +9,12 @@ import { AlertsPage } from "./routes/AlertsPage";
 import { ChangePasswordPage } from "./routes/ChangePasswordPage";
 import { HostsPage } from "./routes/HostsPage";
 import { LoginPage } from "./routes/LoginPage";
-import { ModelPage } from "./routes/ModelPage";
 import { NotFound } from "./routes/Placeholder";
 import { SessionDetailPage } from "./routes/SessionDetailPage";
 import { SessionsPage } from "./routes/SessionsPage";
+import { DetectionPage } from "./routes/settings/DetectionPage";
+import { ModelPage } from "./routes/settings/ModelPage";
+import { SettingsLayout } from "./routes/settings/SettingsLayout";
 
 export function createQueryClient(): QueryClient {
   return new QueryClient({
@@ -48,7 +50,12 @@ export function AppRoutes() {
         <Route path="/sessions" element={<SessionsPage />} />
         <Route path="/sessions/:id" element={<SessionDetailPage />} />
         <Route path="/hosts" element={<HostsPage />} />
-        <Route path="/model" element={<ModelPage />} />
+        <Route path="/model" element={<Navigate to="/settings/model" replace />} />
+        <Route path="/settings" element={<SettingsLayout />}>
+          <Route index element={<Navigate to="detection" replace />} />
+          <Route path="detection" element={<DetectionPage />} />
+          <Route path="model" element={<ModelPage />} />
+        </Route>
         <Route path="/password" element={<ChangePasswordPage />} />
         <Route path="*" element={<NotFound />} />
       </Route>

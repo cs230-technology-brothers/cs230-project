@@ -14,7 +14,7 @@ function MenuModel() {
   const release = data.release;
   return (
     <div className="menu-section">
-      <Link className="menu-model" to="/model">
+      <Link className="menu-model" to="/settings/model">
         <span className="menu-model__name">
           Detection model {release ? modelVersion(release.tag) : "not active"}
         </span>

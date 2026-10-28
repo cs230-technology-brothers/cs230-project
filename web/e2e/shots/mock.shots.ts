@@ -485,7 +485,7 @@ test("mocked screens", async ({ page }) => {
     ["30-sessions", "/sessions"],
     ["40-session-detail", `/sessions/${HOT.id}`],
     ["50-hosts", "/hosts"],
-    ["60-model", "/model"],
+    ["60-model", "/settings/model"],
   ] as const) {
     await shoot(page, name, path);
   }

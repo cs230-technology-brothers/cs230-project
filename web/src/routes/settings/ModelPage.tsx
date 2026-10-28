@@ -1,9 +1,9 @@
 import type { ReactNode } from "react";
-import { useModel, useReleases, type S } from "../api/queries";
-import { ErrorNotice, Fact, Facts } from "../components/bits";
-import { tuningText } from "../components/Evidence";
-import { count, duration, modelVersion, pct, prob, stat, utc } from "../lib/format";
-import { usePageTitle } from "../lib/title";
+import { useModel, useReleases, type S } from "../../api/queries";
+import { ErrorNotice, Fact, Facts } from "../../components/bits";
+import { tuningText } from "../../components/Evidence";
+import { count, duration, modelVersion, pct, prob, stat, utc } from "../../lib/format";
+import { usePageTitle } from "../../lib/title";
 
 const WORKER_LABEL: Record<S["WorkerStatus"]["status"], string> = {
   ok: "Detection running",
