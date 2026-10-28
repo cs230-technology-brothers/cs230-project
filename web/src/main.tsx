@@ -7,6 +7,7 @@ import "./styles/base.css";
 import "./styles/shell.css";
 import "./styles/screens.css";
 import "./styles/settings.css";
+import "./styles/overview.css";
 
 const container = document.getElementById("root");
 if (container === null) throw new Error("#root is missing from index.html");

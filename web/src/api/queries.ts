@@ -72,6 +72,18 @@ export function useNewAlertCount() {
   });
 }
 
+export const OVERVIEW_POLL_MS = 30_000;
+
+export function useOverview(days: 14 | 30, includeTest: boolean) {
+  return useQuery({
+    queryKey: ["overview", days, includeTest],
+    queryFn: () =>
+      must(api.GET("/api/v1/overview", { params: { query: { days, include_test: includeTest } } })),
+    refetchInterval: OVERVIEW_POLL_MS,
+    placeholderData: keepPreviousData,
+  });
+}
+
 export function useAlert(id: string) {
   return useQuery({
     queryKey: ["alert", id],

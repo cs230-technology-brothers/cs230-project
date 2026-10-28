@@ -49,6 +49,13 @@ export function age(iso: string | null | undefined, now: number = Date.now()): s
 
 const MONTHS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
 
+/** "Oct 26" from a calendar date ("2026-10-26"). */
+export function shortDate(date: string): string {
+  const [, m, d] = date.split("-");
+  const month = MONTHS[Number(m) - 1];
+  return month && d ? `${month} ${Number(d)}` : date;
+}
+
 /** "Oct 26, 16:21" (UTC), for list rows; the page says once that times are UTC. */
 export function shortUtc(iso: string | null | undefined): string {
   if (!iso) return "—";

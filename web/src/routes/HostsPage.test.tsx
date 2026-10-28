@@ -340,4 +340,14 @@ describe("hosts", () => {
     expect(alert).toHaveTextContent("the server returned 503");
     expect(within(alert).getByRole("button", { name: "Retry" })).toBeInTheDocument();
   });
+
+  it("opens the add-host form when linked with ?add=1", async () => {
+    server.use(
+      ...signedIn("admin"),
+      http.get("/api/v1/hosts", () => HttpResponse.json({ items: [], next_cursor: null })),
+      packages(PACKAGES),
+    );
+    renderApp("/hosts?add=1");
+    expect(await screen.findByLabelText("Host name")).toBeInTheDocument();
+  });
 });

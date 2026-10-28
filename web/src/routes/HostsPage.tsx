@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState, type FormEvent, type RefObject } from "react";
+import { useSearchParams } from "react-router";
 import { useCreateHost, useHosts, useIssueEnrollment, useRevokeHost, type S } from "../api/queries";
 import { useSession } from "../auth/session";
 import { ErrorNotice, Fact, Facts, RelTime, TestBadge, describeError } from "../components/bits";
@@ -92,7 +93,9 @@ function AddHost({
   opener: RefObject<HTMLButtonElement | null>;
 }) {
   const create = useCreateHost();
-  const [open, setOpen] = useState(false);
+  // The Overview's "Add your first host" links here with ?add=1.
+  const [params] = useSearchParams();
+  const [open, setOpen] = useState(params.get("add") === "1");
   const [name, setName] = useState("");
   const cancelled = useRef(false);
   const input = useRef<HTMLInputElement>(null);

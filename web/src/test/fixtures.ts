@@ -435,3 +435,51 @@ export function detectionHandlers(overview: S["PolicyOverview"] = POLICY_OVERVIE
     http.get("/api/v1/detection/policy/history", () => HttpResponse.json(POLICY_HISTORY)),
   ];
 }
+
+export const OVERVIEW: S["Overview"] = {
+  alerts: {
+    severity: { high: 2, info: 0, low: 1, medium: 3 },
+    status: { new: 4, triaged: 2 },
+    total: 6,
+  },
+  attention: [
+    {
+      at: T0,
+      id: ALERT_REF.id,
+      severity: "high",
+      title: "AI agent activity on lab-vm-1",
+      type: "alert",
+    },
+    { at: T0, id: HOST.id, severity: null, title: "lab-vm-2 stopped reporting", type: "host" },
+  ],
+  detection: {
+    alerts_enabled: true,
+    failed_jobs: 0,
+    heartbeat_age_s: 4,
+    model: { fake: false, provisional: true, runtime: "onnx-cpu", tag: RELEASE.tag },
+    oldest_queued_age_s: null,
+    policy: { kind: "preset", name: "Balanced", version: 1 },
+    queue_backlog: 0,
+    reason: null,
+    worker: "running",
+  },
+  generated_at: "2026-10-28T09:30:00Z",
+  hosts: { disabled: 0, pending: 1, reporting: 3, silent: 1, test: 2, total: 5 },
+  include_test: false,
+  likelihood: { ai_like_margin: 0, very_likely_margin: 1 },
+  sessions: {
+    last_30d: { ai_like: 20, human_like: 90, too_short: 12, unclear: 8 },
+    last_7d: { ai_like: 7, human_like: 31, too_short: 4, unclear: 2 },
+  },
+  trend: Array.from({ length: 14 }, (_, i) => ({
+    ai_like: i % 3,
+    alerts_opened: i === 12 ? 2 : 0,
+    date: `2026-10-${String(15 + i).padStart(2, "0")}`,
+    human_like: 2 + (i % 4),
+    too_short: i % 2,
+    unclear: i % 2,
+  })),
+};
+
+export const overviewHandler = (overview: S["Overview"] = OVERVIEW) =>
+  http.get("/api/v1/overview", () => HttpResponse.json(overview));
