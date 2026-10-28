@@ -386,7 +386,8 @@ def scenario(seed: Seed) -> dict[str, int]:
 
 
 def change(after: dict[str, Any], before: dict[str, Any], *path: str) -> int:
-    a, b = after, before
+    a: Any = after
+    b: Any = before
     for key in path:
         a, b = a[key], b[key]
     return a - b

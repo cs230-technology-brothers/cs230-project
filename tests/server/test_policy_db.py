@@ -108,7 +108,7 @@ def test_versions_are_numbered_in_order_and_immutable(migrated: Cluster) -> None
         with migrated.connect(role) as conn:
             for statement in ("UPDATE policies SET note = 'x'", "DELETE FROM policies", "TRUNCATE policies CASCADE"):
                 with pytest.raises(psycopg.errors.Error):
-                    conn.execute(statement)  # ty: ignore[no-matching-overload]
+                    conn.execute(statement)
 
 
 def test_the_worker_reads_policies_and_never_writes_them(migrated: Cluster) -> None:
@@ -126,7 +126,7 @@ def test_the_worker_reads_policies_and_never_writes_them(migrated: Cluster) -> N
             "DELETE FROM active_policy",
         ):
             with pytest.raises(DENIED):
-                conn.execute(statement)  # ty: ignore[no-matching-overload]
+                conn.execute(statement)
 
 
 def test_the_api_cannot_edit_or_delete_a_version_but_can_move_the_pointer(migrated: Cluster) -> None:
@@ -156,7 +156,7 @@ def test_a_policy_row_needs_a_hash_a_note_and_matching_kind(migrated: Cluster) -
             ("advanced", None, "{}", good_hash, "x" * 501),
         ):
             with pytest.raises(psycopg.errors.CheckViolation):
-                conn.execute(insert, args)  # ty: ignore[no-matching-overload]
+                conn.execute(insert, args)
 
 
 def test_the_active_policy_is_a_singleton(migrated: Cluster) -> None:

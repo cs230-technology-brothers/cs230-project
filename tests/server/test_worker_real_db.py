@@ -333,11 +333,11 @@ def test_registering_records_the_release_and_activation_and_refuses_a_different_
     _, wk, owner = engines
     count = "SELECT count(*) FROM audit_log WHERE action = 'release.activated'"
     with owner.connect() as conn:
-        before = conn.execute(text(count)).scalar()
+        before = conn.execute(text(count)).scalar_one()
     calibrated.register(wk)  # idempotent
     with owner.connect() as conn:
         active = conn.execute(text("SELECT tag, runtime, calibration_hash FROM active_release")).one()
-        activations = conn.execute(text(count)).scalar()
+        activations = conn.execute(text(count)).scalar_one()
     expected = (DEFAULT_RELEASE, "cpu-fp32", (calibrated.calibration or {})["calibration_hash"])
     assert tuple(active) == expected
     assert activations == before and before >= 1
