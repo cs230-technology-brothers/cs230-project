@@ -1765,10 +1765,6 @@ table.alerts tbody tr:focus-visible {
 .ustatus--active {
   color: var(--text-2);
 }
-.ustatus--locked,
-.ustatus--must_change_password {
-  font-weight: 600;
-}
 .ustatus--disabled {
   color: var(--text-2);
   text-decoration: line-through;

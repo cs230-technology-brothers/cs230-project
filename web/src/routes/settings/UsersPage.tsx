@@ -26,7 +26,7 @@ type Reveal = { email: string; password: string; reset: boolean };
 const STATUS_ICON: Record<UserItem["status"], IconName> = {
   active: "check",
   locked: "alert-triangle",
-  disabled: "unplug",
+  disabled: "user-off",
   must_change_password: "key",
 };
 
@@ -138,7 +138,7 @@ function UserRow({
                 onDialog({ kind: "disable", user });
               }}
             >
-              <Icon name="unplug" />
+              <Icon name={user.disabled ? "user" : "user-off"} />
               <span>{user.disabled ? "Enable…" : "Disable…"}</span>
             </button>
           </>
