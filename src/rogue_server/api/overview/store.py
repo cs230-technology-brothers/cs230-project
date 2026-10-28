@@ -136,7 +136,13 @@ def _detection(engine: Engine, conn: Connection, release: ReleaseRef | None) -> 
 
 
 def _attention(
-    conn: Connection, detection: DetectionStatus, silent: list[Any], now: datetime, *, include_test: bool
+    conn: Connection,
+    detection: DetectionStatus,
+    silent: list[Any],
+    now: datetime,
+    *,
+    include_test: bool,
+    user_id: str | None,
 ) -> list[Attention]:
     items: list[Attention] = []
     if detection.worker != "running":
@@ -153,16 +159,24 @@ def _attention(
         )
     rows = conn.execute(
         text(
-            "SELECT a.id, a.severity, a.opened_at, h.name FROM alerts a JOIN sessions s ON s.id = a.session_pk"
-            " JOIN hosts h ON h.id = s.host_id WHERE a.status = 'new' AND a.severity IN ('high', 'medium')"
-            f" AND (:include_test OR h.kind <> 'replay') ORDER BY {severity_rank('a.severity')} DESC,"
+            "SELECT a.id, a.severity, a.opened_at, h.name, (a.assignee_id = CAST(:user AS uuid)) AS mine"
+            " FROM alerts a JOIN sessions s ON s.id = a.session_pk"
+            " JOIN hosts h ON h.id = s.host_id WHERE (:include_test OR h.kind <> 'replay') AND"
+            " (a.status = 'new' AND a.severity IN ('high', 'medium')"
+            " OR a.status IN ('new', 'triaged') AND a.assignee_id = CAST(:user AS uuid))"
+            f" ORDER BY coalesce(a.assignee_id = CAST(:user AS uuid), false) DESC, {severity_rank('a.severity')} DESC,"
             " a.opened_at DESC, a.id DESC LIMIT :limit"
         ),
-        {"include_test": include_test, "limit": ATTENTION_MAX},
+        {"include_test": include_test, "user": user_id, "limit": ATTENTION_MAX},
     ).all()
     alert_items = [
         Attention(
-            type="alert", id=str(r.id), title=f"AI agent activity on {r.name}", at=r.opened_at, severity=r.severity
+            type="alert",
+            id=str(r.id),
+            title=("Assigned to you: " if r.mine else "") + f"AI agent activity on {r.name}",
+            at=r.opened_at,
+            severity=r.severity,
+            assigned_to_you=bool(r.mine),
         )
         for r in rows
     ]
@@ -181,7 +195,7 @@ def _attention(
     return items + shown_alerts + host_items[: room - len(shown_alerts)]
 
 
-def overview(engine: Engine, *, days: int, include_test: bool) -> Overview:
+def overview(engine: Engine, *, days: int, include_test: bool, user_id: str | None = None) -> Overview:
     now = datetime.now(UTC)
     today = now.date()
     window = max(days, max(WINDOWS))
@@ -192,7 +206,7 @@ def overview(engine: Engine, *, days: int, include_test: bool) -> Overview:
         open_alerts = alerts.counts(conn, include_test=include_test)
         host_counts, silent = _hosts(conn, include_test=include_test)
         detection = _detection(engine, conn, release)
-        attention = _attention(conn, detection, silent, now, include_test=include_test)
+        attention = _attention(conn, detection, silent, now, include_test=include_test, user_id=user_id)
         suppressed = conn.execute(
             text(
                 "SELECT count(DISTINCT x.session_pk) FROM suppression_hits x JOIN sessions s ON s.id = x.session_pk"

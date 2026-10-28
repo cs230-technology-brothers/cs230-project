@@ -94,6 +94,7 @@ export const SUMMARY: S["SessionSummary"] = {
 };
 
 export const ALERT: S["AlertItem"] = {
+  assignee: null,
   calibration_hash: CALIBRATION.calibration_hash,
   closed_at: null,
   closed_severity: null,
@@ -454,13 +455,21 @@ export const OVERVIEW: S["Overview"] = {
   },
   attention: [
     {
+      assigned_to_you: false,
       at: T0,
       id: ALERT_REF.id,
       severity: "high",
       title: "AI agent activity on lab-vm-1",
       type: "alert",
     },
-    { at: T0, id: HOST.id, severity: null, title: "lab-vm-2 stopped reporting", type: "host" },
+    {
+      assigned_to_you: false,
+      at: T0,
+      id: HOST.id,
+      severity: null,
+      title: "lab-vm-2 stopped reporting",
+      type: "host",
+    },
   ],
   detection: {
     alerts_enabled: true,

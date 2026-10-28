@@ -21,10 +21,10 @@ Analyst = Annotated[session.Principal, Depends(guard.analyst)]
 @router.get("", response_model=Overview)
 def get_overview(
     request: Request,
-    _: Analyst,
+    principal: Analyst,
     days: Annotated[int, Query(ge=1, le=MAX_DAYS)] = DEFAULT_DAYS,
     include_test: bool = False,
 ) -> Overview:
     """Counts only. `days` sets the length of the daily trend (the 7 and 30 day totals are fixed). Replay (test) hosts
-    are left out of every count unless `include_test` is true."""
-    return store.overview(engine_of(request), days=days, include_test=include_test)
+    are left out of every count unless `include_test` is true. `attention` starts with the caller's own open alerts."""
+    return store.overview(engine_of(request), days=days, include_test=include_test, user_id=principal.user_id)

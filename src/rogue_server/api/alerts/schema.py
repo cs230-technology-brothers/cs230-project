@@ -45,6 +45,11 @@ class AlertSnapshot(BaseModel):
     scrub_quarantined: int | None = None
 
 
+class AssigneeRef(BaseModel):
+    id: UUID
+    email: str
+
+
 class AlertItem(BaseModel):
     id: UUID
     status: AlertStatus
@@ -56,6 +61,7 @@ class AlertItem(BaseModel):
     opened_at: datetime
     updated_at: datetime
     closed_at: datetime | None
+    assignee: AssigneeRef | None
     session: SessionSummary
 
 
@@ -92,7 +98,7 @@ class AlertPage(BaseModel):
 
 class AlertHistoryEntry(BaseModel):
     id: int
-    kind: Literal["opened", "severity", "status", "verdict", "note", "reopened"]
+    kind: Literal["opened", "severity", "status", "verdict", "note", "reopened", "assignee"]
     actor_email: str | None
     data: dict[str, str | int | float | bool | None]
     note: str | None
@@ -118,6 +124,13 @@ class VerdictSet(Strict):
     verdict: Verdict
 
 
+JsonUuid = Annotated[UUID, Field(strict=False)]  # strict mode takes no str for a UUID
+
+
+class AssigneeSet(Strict):
+    user_id: JsonUuid | None  # null clears the assignee
+
+
 class NoteCreate(Strict):
     note: Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=NOTE_MAX)]
 
@@ -127,3 +140,66 @@ class NoteCreate(Strict):
         if "\x00" in value:
             raise ValueError("NUL")
         return value
+
+
+Note = Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=NOTE_MAX)]
+BULK_MAX = 100
+
+
+class _Bulk(Strict):
+    ids: Annotated[list[JsonUuid], Field(min_length=1, max_length=BULK_MAX)]
+    note: Note | None = None
+
+    @field_validator("ids")
+    @classmethod
+    def unique(cls, value: list[UUID]) -> list[UUID]:
+        if len(set(value)) != len(value):
+            raise ValueError("duplicate ids")
+        return value
+
+    @field_validator("note")
+    @classmethod
+    def no_nul(cls, value: str | None) -> str | None:
+        if value is not None and "\x00" in value:
+            raise ValueError("NUL")
+        return value
+
+
+class BulkStartReview(_Bulk):
+    action: Literal["start_review"]
+
+
+class BulkClose(_Bulk):
+    action: Literal["close"]
+    verdict: Verdict
+
+
+class BulkAssign(_Bulk):
+    action: Literal["assign"]
+    user_id: JsonUuid | None  # required; null clears the assignee
+
+
+BulkRequest = Annotated[BulkStartReview | BulkClose | BulkAssign, Field(discriminator="action")]
+
+
+class BulkItemResult(BaseModel):
+    id: UUID
+    status: AlertStatus
+    assignee: AssigneeRef | None
+    changed: bool  # false when an assignment already held; no event was written
+
+
+class BulkResult(BaseModel):
+    results: list[BulkItemResult]
+
+
+class BulkFailure(BaseModel):
+    id: UUID
+    error: Literal["not_found", "invalid_transition"]
+
+
+class BulkConflict(BaseModel):
+    """409: nothing was applied; `failures` lists every id that could not take the action."""
+
+    error: Literal["bulk_failed"]
+    failures: list[BulkFailure]

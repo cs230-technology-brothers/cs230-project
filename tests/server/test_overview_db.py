@@ -274,6 +274,31 @@ def test_attention_lists_new_high_and_medium_alerts_silent_hosts_and_a_stalled_w
     assert items[4]["title"] == "new-1 has not reported yet" and items[4]["at"] is not None
 
 
+def test_attention_starts_with_the_callers_open_alerts(authapp: AuthApp, slate: Seed) -> None:
+    release = slate.activate()
+    beat(authapp, release.tag)
+    host = slate.host(name="web-1")
+    now = datetime.now(UTC)
+    new_high = slate.alert(slate.session(host, last=now), "high", opened=now)
+    mine_low = slate.alert(slate.session(host, last=now), "low", "triaged", opened=now - timedelta(hours=1))
+    mine_high = slate.alert(slate.session(host, last=now), "high", opened=now - timedelta(hours=2))
+    closed = slate.alert(slate.session(host, last=now), "high", "closed", opened=now)
+    theirs = slate.alert(slate.session(host, last=now), "low", opened=now)
+    client, _, email = authapp.signed_in("analyst")
+    other = authapp.user("analyst")[0]
+    for alert, who in ((mine_low, email), (mine_high, email), (closed, email), (theirs, other)):
+        authapp.q(
+            "UPDATE alerts SET assignee_id = (SELECT id FROM users WHERE email = :e) WHERE id = :a", e=who, a=alert
+        )
+
+    items = client.get(OVERVIEW).json()["attention"]
+    assert [(i["id"], i["assigned_to_you"]) for i in items] == [(mine_high, True), (mine_low, True), (new_high, False)]
+    assert items[0]["title"] == "Assigned to you: AI agent activity on web-1" and items[0]["severity"] == "high"
+    assert items[2]["title"] == "AI agent activity on web-1"
+    others = get(authapp)["attention"]  # another analyst: the new high alerts, none assigned to them
+    assert [(i["id"], i["assigned_to_you"]) for i in others] == [(new_high, False), (mine_high, False)]
+
+
 def test_attention_is_capped_and_keeps_room_for_silent_hosts(authapp: AuthApp, slate: Seed) -> None:
     release = slate.activate()
     beat(authapp, release.tag)

@@ -202,6 +202,7 @@ function alert(
   id: string,
 ): S["AlertItem"] {
   return {
+    assignee: null,
     calibration_hash: CAL.calibration_hash,
     closed_at: status === "closed" ? at(900) : null,
     closed_severity: null,
@@ -443,6 +444,7 @@ const SUMMARY_OVERVIEW: S["Overview"] = {
   },
   attention: [
     {
+      assigned_to_you: false,
       at: at(184),
       id: ALERT_ID,
       severity: "high",
@@ -450,6 +452,7 @@ const SUMMARY_OVERVIEW: S["Overview"] = {
       type: "alert",
     },
     {
+      assigned_to_you: false,
       at: at(-7200),
       id: HOSTS[2]!.id,
       severity: null,

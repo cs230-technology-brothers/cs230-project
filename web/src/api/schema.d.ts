@@ -15,11 +15,32 @@ export interface paths {
          * List Alerts
          * @description Highest severity first, then newest. `severity` and `status` take several values. `q` matches the host name
          *     (contains) or the session's user id (`1000` or `uid 1000`). `new_count` counts every `new` alert, whatever the
-         *     filter; `counts` the open alerts matching `q`.
+         *     filter; `counts` the open alerts matching `q`. `assignee` is `me`, `none` (unassigned) or a user id.
          */
         get: operations["list_alerts_api_v1_alerts_get"];
         put?: never;
         post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/alerts/bulk": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Bulk Triage
+         * @description All or nothing: `start_review`, `close` (with a verdict) or `assign` for 1 to 100 distinct alerts. A 409 lists
+         *     the ids that cannot take the action and applies nothing.
+         */
+        post: operations["bulk_triage_api_v1_alerts_bulk_post"];
         delete?: never;
         options?: never;
         head?: never;
@@ -42,6 +63,26 @@ export interface paths {
         head?: never;
         /** Update Alert */
         patch: operations["update_alert_api_v1_alerts__alert_id__patch"];
+        trace?: never;
+    };
+    "/api/v1/alerts/{alert_id}/assignee": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /**
+         * Set Assignee
+         * @description Any active user may be assigned; `user_id` null clears the assignee.
+         */
+        put: operations["set_assignee_api_v1_alerts__alert_id__assignee_put"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
         trace?: never;
     };
     "/api/v1/alerts/{alert_id}/notes": {
@@ -626,7 +667,7 @@ export interface paths {
         /**
          * Get Overview
          * @description Counts only. `days` sets the length of the daily trend (the 7 and 30 day totals are fixed). Replay (test) hosts
-         *     are left out of every count unless `include_test` is true.
+         *     are left out of every count unless `include_test` is true. `attention` starts with the caller's own open alerts.
          */
         get: operations["get_overview_api_v1_overview_get"];
         put?: never;
@@ -968,6 +1009,7 @@ export interface components {
         };
         /** AlertDetail */
         AlertDetail: {
+            assignee: components["schemas"]["AssigneeRef"] | null;
             /** Calibration Hash */
             calibration_hash: string | null;
             /** Closed At */
@@ -1032,12 +1074,13 @@ export interface components {
              * Kind
              * @enum {string}
              */
-            kind: "opened" | "severity" | "status" | "verdict" | "note" | "reopened";
+            kind: "opened" | "severity" | "status" | "verdict" | "note" | "reopened" | "assignee";
             /** Note */
             note: string | null;
         };
         /** AlertItem */
         AlertItem: {
+            assignee: components["schemas"]["AssigneeRef"] | null;
             /** Calibration Hash */
             calibration_hash: string | null;
             /** Closed At */
@@ -1187,12 +1230,32 @@ export interface components {
             /** N */
             n: number;
         };
+        /** AssigneeRef */
+        AssigneeRef: {
+            /** Email */
+            email: string;
+            /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
+        };
+        /** AssigneeSet */
+        AssigneeSet: {
+            /** User Id */
+            user_id: string | null;
+        };
         /**
          * Attention
          * @description `id` is the alert or host id (null for the worker); `at` is when the alert opened, the host was last heard from
          *     or the worker last beat.
          */
         Attention: {
+            /**
+             * Assigned To You
+             * @default false
+             */
+            assigned_to_you: boolean;
             /** At */
             at: string | null;
             /** Id */
@@ -1261,6 +1324,96 @@ export interface components {
             too_short: number;
             /** Unclear */
             unclear: number;
+        };
+        /** BulkAssign */
+        BulkAssign: {
+            /**
+             * @description discriminator enum property added by openapi-typescript
+             * @enum {string}
+             */
+            action: "assign";
+            /** Ids */
+            ids: string[];
+            /** Note */
+            note?: string | null;
+            /** User Id */
+            user_id: string | null;
+        };
+        /** BulkClose */
+        BulkClose: {
+            /**
+             * @description discriminator enum property added by openapi-typescript
+             * @enum {string}
+             */
+            action: "close";
+            /** Ids */
+            ids: string[];
+            /** Note */
+            note?: string | null;
+            /**
+             * Verdict
+             * @enum {string}
+             */
+            verdict: "agent" | "human" | "mixed";
+        };
+        /**
+         * BulkConflict
+         * @description 409: nothing was applied; `failures` lists every id that could not take the action.
+         */
+        BulkConflict: {
+            /**
+             * Error
+             * @constant
+             */
+            error: "bulk_failed";
+            /** Failures */
+            failures: components["schemas"]["BulkFailure"][];
+        };
+        /** BulkFailure */
+        BulkFailure: {
+            /**
+             * Error
+             * @enum {string}
+             */
+            error: "not_found" | "invalid_transition";
+            /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
+        };
+        /** BulkItemResult */
+        BulkItemResult: {
+            assignee: components["schemas"]["AssigneeRef"] | null;
+            /** Changed */
+            changed: boolean;
+            /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
+            /**
+             * Status
+             * @enum {string}
+             */
+            status: "new" | "triaged" | "closed";
+        };
+        /** BulkResult */
+        BulkResult: {
+            /** Results */
+            results: components["schemas"]["BulkItemResult"][];
+        };
+        /** BulkStartReview */
+        BulkStartReview: {
+            /**
+             * @description discriminator enum property added by openapi-typescript
+             * @enum {string}
+             */
+            action: "start_review";
+            /** Ids */
+            ids: string[];
+            /** Note */
+            note?: string | null;
         };
         /**
          * CalibrationSummary
@@ -3024,6 +3177,7 @@ export interface operations {
                 status?: ("new" | "triaged" | "closed")[] | null;
                 severity?: ("info" | "low" | "medium" | "high")[] | null;
                 q?: string | null;
+                assignee?: string | null;
                 limit?: number;
                 cursor?: string | null;
             };
@@ -3061,6 +3215,75 @@ export interface operations {
                 };
             };
             /** @description Invalid request */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Too Many Requests */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
+    bulk_triage_api_v1_alerts_bulk_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["BulkStartReview"] | components["schemas"]["BulkClose"] | components["schemas"]["BulkAssign"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["BulkResult"];
+                };
+            };
+            /** @description Unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Conflict */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["BulkConflict"];
+                };
+            };
+            /** @description Unprocessable Content */
             422: {
                 headers: {
                     [name: string]: unknown;
@@ -3208,6 +3431,77 @@ export interface operations {
                 };
             };
             /** @description Invalid request */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Too Many Requests */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
+    set_assignee_api_v1_alerts__alert_id__assignee_put: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                alert_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["AssigneeSet"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AlertDetail"];
+                };
+            };
+            /** @description Unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Unprocessable Content */
             422: {
                 headers: {
                     [name: string]: unknown;

@@ -305,6 +305,8 @@ function historyText(h: S["AlertHistoryEntry"]): string {
       return "Note added";
     case "reopened":
       return "Reopened: severity rose above its level at closing";
+    case "assignee":
+      return `Assignee ${change ?? "changed"}`;
   }
 }
 

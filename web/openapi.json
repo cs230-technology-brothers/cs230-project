@@ -256,6 +256,16 @@
       },
       "AlertDetail": {
         "properties": {
+          "assignee": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/AssigneeRef"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
           "calibration_hash": {
             "anyOf": [
               {
@@ -388,6 +398,7 @@
           "opened_at",
           "updated_at",
           "closed_at",
+          "assignee",
           "session",
           "policy",
           "suppressed_by",
@@ -449,7 +460,8 @@
               "status",
               "verdict",
               "note",
-              "reopened"
+              "reopened",
+              "assignee"
             ],
             "title": "Kind",
             "type": "string"
@@ -479,6 +491,16 @@
       },
       "AlertItem": {
         "properties": {
+          "assignee": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/AssigneeRef"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
           "calibration_hash": {
             "anyOf": [
               {
@@ -581,6 +603,7 @@
           "opened_at",
           "updated_at",
           "closed_at",
+          "assignee",
           "session"
         ],
         "title": "AlertItem",
@@ -966,9 +989,55 @@
         "title": "AlertedOf",
         "type": "object"
       },
+      "AssigneeRef": {
+        "properties": {
+          "email": {
+            "title": "Email",
+            "type": "string"
+          },
+          "id": {
+            "format": "uuid",
+            "title": "Id",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "email"
+        ],
+        "title": "AssigneeRef",
+        "type": "object"
+      },
+      "AssigneeSet": {
+        "additionalProperties": false,
+        "properties": {
+          "user_id": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "User Id"
+          }
+        },
+        "required": [
+          "user_id"
+        ],
+        "title": "AssigneeSet",
+        "type": "object"
+      },
       "Attention": {
         "description": "`id` is the alert or host id (null for the worker); `at` is when the alert opened, the host was last heard from\nor the worker last beat.",
         "properties": {
+          "assigned_to_you": {
+            "default": false,
+            "title": "Assigned To You",
+            "type": "boolean"
+          },
           "at": {
             "anyOf": [
               {
@@ -1195,6 +1264,248 @@
           "too_short"
         ],
         "title": "Buckets",
+        "type": "object"
+      },
+      "BulkAssign": {
+        "additionalProperties": false,
+        "properties": {
+          "action": {
+            "const": "assign",
+            "title": "Action",
+            "type": "string"
+          },
+          "ids": {
+            "items": {
+              "format": "uuid",
+              "type": "string"
+            },
+            "maxItems": 100,
+            "minItems": 1,
+            "title": "Ids",
+            "type": "array"
+          },
+          "note": {
+            "anyOf": [
+              {
+                "maxLength": 500,
+                "minLength": 1,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Note"
+          },
+          "user_id": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "User Id"
+          }
+        },
+        "required": [
+          "ids",
+          "action",
+          "user_id"
+        ],
+        "title": "BulkAssign",
+        "type": "object"
+      },
+      "BulkClose": {
+        "additionalProperties": false,
+        "properties": {
+          "action": {
+            "const": "close",
+            "title": "Action",
+            "type": "string"
+          },
+          "ids": {
+            "items": {
+              "format": "uuid",
+              "type": "string"
+            },
+            "maxItems": 100,
+            "minItems": 1,
+            "title": "Ids",
+            "type": "array"
+          },
+          "note": {
+            "anyOf": [
+              {
+                "maxLength": 500,
+                "minLength": 1,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Note"
+          },
+          "verdict": {
+            "enum": [
+              "agent",
+              "human",
+              "mixed"
+            ],
+            "title": "Verdict",
+            "type": "string"
+          }
+        },
+        "required": [
+          "ids",
+          "action",
+          "verdict"
+        ],
+        "title": "BulkClose",
+        "type": "object"
+      },
+      "BulkConflict": {
+        "description": "409: nothing was applied; `failures` lists every id that could not take the action.",
+        "properties": {
+          "error": {
+            "const": "bulk_failed",
+            "title": "Error",
+            "type": "string"
+          },
+          "failures": {
+            "items": {
+              "$ref": "#/components/schemas/BulkFailure"
+            },
+            "title": "Failures",
+            "type": "array"
+          }
+        },
+        "required": [
+          "error",
+          "failures"
+        ],
+        "title": "BulkConflict",
+        "type": "object"
+      },
+      "BulkFailure": {
+        "properties": {
+          "error": {
+            "enum": [
+              "not_found",
+              "invalid_transition"
+            ],
+            "title": "Error",
+            "type": "string"
+          },
+          "id": {
+            "format": "uuid",
+            "title": "Id",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "error"
+        ],
+        "title": "BulkFailure",
+        "type": "object"
+      },
+      "BulkItemResult": {
+        "properties": {
+          "assignee": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/AssigneeRef"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "changed": {
+            "title": "Changed",
+            "type": "boolean"
+          },
+          "id": {
+            "format": "uuid",
+            "title": "Id",
+            "type": "string"
+          },
+          "status": {
+            "enum": [
+              "new",
+              "triaged",
+              "closed"
+            ],
+            "title": "Status",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "status",
+          "assignee",
+          "changed"
+        ],
+        "title": "BulkItemResult",
+        "type": "object"
+      },
+      "BulkResult": {
+        "properties": {
+          "results": {
+            "items": {
+              "$ref": "#/components/schemas/BulkItemResult"
+            },
+            "title": "Results",
+            "type": "array"
+          }
+        },
+        "required": [
+          "results"
+        ],
+        "title": "BulkResult",
+        "type": "object"
+      },
+      "BulkStartReview": {
+        "additionalProperties": false,
+        "properties": {
+          "action": {
+            "const": "start_review",
+            "title": "Action",
+            "type": "string"
+          },
+          "ids": {
+            "items": {
+              "format": "uuid",
+              "type": "string"
+            },
+            "maxItems": 100,
+            "minItems": 1,
+            "title": "Ids",
+            "type": "array"
+          },
+          "note": {
+            "anyOf": [
+              {
+                "maxLength": 500,
+                "minLength": 1,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Note"
+          }
+        },
+        "required": [
+          "ids",
+          "action"
+        ],
+        "title": "BulkStartReview",
         "type": "object"
       },
       "CalibrationSummary": {
@@ -6470,7 +6781,7 @@
   "paths": {
     "/api/v1/alerts": {
       "get": {
-        "description": "Highest severity first, then newest. `severity` and `status` take several values. `q` matches the host name\n(contains) or the session's user id (`1000` or `uid 1000`). `new_count` counts every `new` alert, whatever the\nfilter; `counts` the open alerts matching `q`.",
+        "description": "Highest severity first, then newest. `severity` and `status` take several values. `q` matches the host name\n(contains) or the session's user id (`1000` or `uid 1000`). `new_count` counts every `new` alert, whatever the\nfilter; `counts` the open alerts matching `q`. `assignee` is `me`, `none` (unassigned) or a user id.",
         "operationId": "list_alerts_api_v1_alerts_get",
         "parameters": [
           {
@@ -6539,6 +6850,23 @@
                 }
               ],
               "title": "Q"
+            }
+          },
+          {
+            "in": "query",
+            "name": "assignee",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "pattern": "^(me|none|[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12})$",
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Assignee"
             }
           },
           {
@@ -6624,6 +6952,107 @@
           }
         },
         "summary": "List Alerts",
+        "tags": [
+          "alerts"
+        ]
+      }
+    },
+    "/api/v1/alerts/bulk": {
+      "post": {
+        "description": "All or nothing: `start_review`, `close` (with a verdict) or `assign` for 1 to 100 distinct alerts. A 409 lists\nthe ids that cannot take the action and applies nothing.",
+        "operationId": "bulk_triage_api_v1_alerts_bulk_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "discriminator": {
+                  "mapping": {
+                    "assign": "#/components/schemas/BulkAssign",
+                    "close": "#/components/schemas/BulkClose",
+                    "start_review": "#/components/schemas/BulkStartReview"
+                  },
+                  "propertyName": "action"
+                },
+                "oneOf": [
+                  {
+                    "$ref": "#/components/schemas/BulkStartReview"
+                  },
+                  {
+                    "$ref": "#/components/schemas/BulkClose"
+                  },
+                  {
+                    "$ref": "#/components/schemas/BulkAssign"
+                  }
+                ],
+                "title": "Body"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/BulkResult"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Unauthorized"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Forbidden"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/BulkConflict"
+                }
+              }
+            },
+            "description": "Conflict"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Unprocessable Content"
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Too Many Requests"
+          }
+        },
+        "summary": "Bulk Triage",
         "tags": [
           "alerts"
         ]
@@ -6808,6 +7237,100 @@
           }
         },
         "summary": "Update Alert",
+        "tags": [
+          "alerts"
+        ]
+      }
+    },
+    "/api/v1/alerts/{alert_id}/assignee": {
+      "put": {
+        "description": "Any active user may be assigned; `user_id` null clears the assignee.",
+        "operationId": "set_assignee_api_v1_alerts__alert_id__assignee_put",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "alert_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Alert Id",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/AssigneeSet"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AlertDetail"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Unauthorized"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Forbidden"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Unprocessable Content"
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Too Many Requests"
+          }
+        },
+        "summary": "Set Assignee",
         "tags": [
           "alerts"
         ]
@@ -9748,7 +10271,7 @@
     },
     "/api/v1/overview": {
       "get": {
-        "description": "Counts only. `days` sets the length of the daily trend (the 7 and 30 day totals are fixed). Replay (test) hosts\nare left out of every count unless `include_test` is true.",
+        "description": "Counts only. `days` sets the length of the daily trend (the 7 and 30 day totals are fixed). Replay (test) hosts\nare left out of every count unless `include_test` is true. `attention` starts with the caller's own open alerts.",
         "operationId": "get_overview_api_v1_overview_get",
         "parameters": [
           {

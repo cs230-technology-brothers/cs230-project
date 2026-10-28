@@ -85,6 +85,7 @@ class Attention(BaseModel):
     title: str
     at: datetime | None
     severity: Severity | None
+    assigned_to_you: bool = False  # an open alert assigned to the caller; listed ahead of the rest
 
 
 class Overview(BaseModel):
