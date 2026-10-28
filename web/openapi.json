@@ -555,7 +555,11 @@
         "type": "object"
       },
       "AlertPage": {
+        "description": "`counts` covers open alerts matching `q` only, whatever the status and severity filters, so the severity chips\nkeep their totals while one is selected.",
         "properties": {
+          "counts": {
+            "$ref": "#/components/schemas/OpenAlertCounts"
+          },
           "items": {
             "items": {
               "$ref": "#/components/schemas/AlertItem"
@@ -593,6 +597,7 @@
           "items",
           "next_cursor",
           "new_count",
+          "counts",
           "release"
         ],
         "title": "AlertPage",
@@ -929,6 +934,102 @@
         "title": "AlertedOf",
         "type": "object"
       },
+      "Attention": {
+        "description": "`id` is the alert or host id (null for the worker); `at` is when the alert opened, the host was last heard from\nor the worker last beat.",
+        "properties": {
+          "at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "At"
+          },
+          "id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Id"
+          },
+          "severity": {
+            "anyOf": [
+              {
+                "enum": [
+                  "info",
+                  "low",
+                  "medium",
+                  "high"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Severity"
+          },
+          "title": {
+            "title": "Title",
+            "type": "string"
+          },
+          "type": {
+            "enum": [
+              "alert",
+              "host",
+              "worker"
+            ],
+            "title": "Type",
+            "type": "string"
+          }
+        },
+        "required": [
+          "type",
+          "id",
+          "title",
+          "at",
+          "severity"
+        ],
+        "title": "Attention",
+        "type": "object"
+      },
+      "Buckets": {
+        "description": "Sessions by the session-level AI-likelihood band: `ai_like` is very likely or likely, `too_short` every session\nwithout a band (under the minimum scored commands, not scored yet, or no calibration).",
+        "properties": {
+          "ai_like": {
+            "title": "Ai Like",
+            "type": "integer"
+          },
+          "human_like": {
+            "title": "Human Like",
+            "type": "integer"
+          },
+          "too_short": {
+            "title": "Too Short",
+            "type": "integer"
+          },
+          "unclear": {
+            "title": "Unclear",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "ai_like",
+          "unclear",
+          "human_like",
+          "too_short"
+        ],
+        "title": "Buckets",
+        "type": "object"
+      },
       "CalibrationSummary": {
         "description": "The numbers of a calibration (ADR 0006); every one is null when the stored JSON lacks it.",
         "properties": {
@@ -1155,6 +1256,103 @@
           "candidate"
         ],
         "title": "Delay",
+        "type": "object"
+      },
+      "DetectionStatus": {
+        "description": "`stalled`: the newest heartbeat is over a minute old, or the oldest waiting job is over five minutes old.\n`none`: no worker has ever beat (or its row was purged).",
+        "properties": {
+          "alerts_enabled": {
+            "title": "Alerts Enabled",
+            "type": "boolean"
+          },
+          "failed_jobs": {
+            "title": "Failed Jobs",
+            "type": "integer"
+          },
+          "heartbeat_age_s": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Heartbeat Age S"
+          },
+          "model": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ModelBrief"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "oldest_queued_age_s": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Oldest Queued Age S"
+          },
+          "policy": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/PolicyRef"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "queue_backlog": {
+            "title": "Queue Backlog",
+            "type": "integer"
+          },
+          "reason": {
+            "anyOf": [
+              {
+                "enum": [
+                  "heartbeat_stale",
+                  "queue_stuck",
+                  "no_worker"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Reason"
+          },
+          "worker": {
+            "enum": [
+              "running",
+              "stalled",
+              "none"
+            ],
+            "title": "Worker",
+            "type": "string"
+          }
+        },
+        "required": [
+          "worker",
+          "reason",
+          "heartbeat_age_s",
+          "queue_backlog",
+          "oldest_queued_age_s",
+          "failed_jobs",
+          "alerts_enabled",
+          "model",
+          "policy"
+        ],
+        "title": "DetectionStatus",
         "type": "object"
       },
       "EnrollmentIssued": {
@@ -1572,11 +1770,16 @@
         "type": "object"
       },
       "Host": {
+        "description": "`state` is what to show (replay hosts are `test`, a pending host is `not_enrolled` or `revoked`) and `cause` a\nplain sentence for it. `first_seen_at` is when the sensor first connected (its enrollment; a replay host's first\nbatch), null while none has: poll `GET /hosts/{id}` for it after issuing a token.",
         "properties": {
           "capture_stats": {
             "additionalProperties": true,
             "title": "Capture Stats",
             "type": "object"
+          },
+          "cause": {
+            "title": "Cause",
+            "type": "string"
           },
           "clock_skew_s": {
             "anyOf": [
@@ -1596,6 +1799,18 @@
           },
           "enrollment_token": {
             "$ref": "#/components/schemas/TokenStatus"
+          },
+          "first_seen_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "First Seen At"
           },
           "health": {
             "$ref": "#/components/schemas/HostHealth"
@@ -1685,6 +1900,19 @@
             ],
             "title": "Sensor Version"
           },
+          "state": {
+            "enum": [
+              "not_enrolled",
+              "revoked",
+              "test",
+              "healthy",
+              "warning",
+              "silent",
+              "disabled"
+            ],
+            "title": "State",
+            "type": "string"
+          },
           "status": {
             "enum": [
               "pending",
@@ -1717,11 +1945,53 @@
           "host_token",
           "enrollment_token",
           "health",
+          "state",
+          "cause",
+          "first_seen_at",
           "n_sessions",
           "last_session_at",
           "open_alerts"
         ],
         "title": "Host",
+        "type": "object"
+      },
+      "HostCounts": {
+        "description": "The Hosts page's health rules: `reporting` is active and heard from within three heartbeats (healthy or with\na warning), `pending` never enrolled or token revoked. Replay (test) hosts count only with `include_test`; `test`\nis how many there are either way.",
+        "properties": {
+          "disabled": {
+            "title": "Disabled",
+            "type": "integer"
+          },
+          "pending": {
+            "title": "Pending",
+            "type": "integer"
+          },
+          "reporting": {
+            "title": "Reporting",
+            "type": "integer"
+          },
+          "silent": {
+            "title": "Silent",
+            "type": "integer"
+          },
+          "test": {
+            "title": "Test",
+            "type": "integer"
+          },
+          "total": {
+            "title": "Total",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "total",
+          "reporting",
+          "silent",
+          "pending",
+          "disabled",
+          "test"
+        ],
+        "title": "HostCounts",
         "type": "object"
       },
       "HostHealth": {
@@ -1935,6 +2205,25 @@
         "title": "Issue",
         "type": "object"
       },
+      "LikelihoodBands": {
+        "description": "The margin cut-offs of the band (`rogue_server.likelihood`); the web's `likelihood.ts` must use the same.",
+        "properties": {
+          "ai_like_margin": {
+            "title": "Ai Like Margin",
+            "type": "number"
+          },
+          "very_likely_margin": {
+            "title": "Very Likely Margin",
+            "type": "number"
+          }
+        },
+        "required": [
+          "ai_like_margin",
+          "very_likely_margin"
+        ],
+        "title": "LikelihoodBands",
+        "type": "object"
+      },
       "LoginRequest": {
         "additionalProperties": false,
         "properties": {
@@ -1956,6 +2245,41 @@
           "password"
         ],
         "title": "LoginRequest",
+        "type": "object"
+      },
+      "ModelBrief": {
+        "properties": {
+          "fake": {
+            "title": "Fake",
+            "type": "boolean"
+          },
+          "provisional": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Provisional"
+          },
+          "runtime": {
+            "title": "Runtime",
+            "type": "string"
+          },
+          "tag": {
+            "title": "Tag",
+            "type": "string"
+          }
+        },
+        "required": [
+          "tag",
+          "runtime",
+          "provisional",
+          "fake"
+        ],
+        "title": "ModelBrief",
         "type": "object"
       },
       "ModelStatus": {
@@ -2004,6 +2328,83 @@
           "note"
         ],
         "title": "NoteCreate",
+        "type": "object"
+      },
+      "OpenAlertCounts": {
+        "description": "Open alerts (`new` and `triaged`): the total, by severity and by status.",
+        "properties": {
+          "severity": {
+            "$ref": "#/components/schemas/SeverityCounts"
+          },
+          "status": {
+            "$ref": "#/components/schemas/StatusCounts"
+          },
+          "total": {
+            "title": "Total",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "total",
+          "severity",
+          "status"
+        ],
+        "title": "OpenAlertCounts",
+        "type": "object"
+      },
+      "Overview": {
+        "properties": {
+          "alerts": {
+            "$ref": "#/components/schemas/OpenAlertCounts"
+          },
+          "attention": {
+            "items": {
+              "$ref": "#/components/schemas/Attention"
+            },
+            "title": "Attention",
+            "type": "array"
+          },
+          "detection": {
+            "$ref": "#/components/schemas/DetectionStatus"
+          },
+          "generated_at": {
+            "format": "date-time",
+            "title": "Generated At",
+            "type": "string"
+          },
+          "hosts": {
+            "$ref": "#/components/schemas/HostCounts"
+          },
+          "include_test": {
+            "title": "Include Test",
+            "type": "boolean"
+          },
+          "likelihood": {
+            "$ref": "#/components/schemas/LikelihoodBands"
+          },
+          "sessions": {
+            "$ref": "#/components/schemas/SessionWindows"
+          },
+          "trend": {
+            "items": {
+              "$ref": "#/components/schemas/TrendDay"
+            },
+            "title": "Trend",
+            "type": "array"
+          }
+        },
+        "required": [
+          "generated_at",
+          "include_test",
+          "alerts",
+          "hosts",
+          "detection",
+          "sessions",
+          "trend",
+          "attention",
+          "likelihood"
+        ],
+        "title": "Overview",
         "type": "object"
       },
       "PasswordRequest": {
@@ -3723,6 +4124,51 @@
         "title": "SessionUser",
         "type": "object"
       },
+      "SessionWindows": {
+        "description": "Sessions started in the last 7 and 30 UTC days, today included.",
+        "properties": {
+          "last_30d": {
+            "$ref": "#/components/schemas/Buckets"
+          },
+          "last_7d": {
+            "$ref": "#/components/schemas/Buckets"
+          }
+        },
+        "required": [
+          "last_7d",
+          "last_30d"
+        ],
+        "title": "SessionWindows",
+        "type": "object"
+      },
+      "SeverityCounts": {
+        "properties": {
+          "high": {
+            "title": "High",
+            "type": "integer"
+          },
+          "info": {
+            "title": "Info",
+            "type": "integer"
+          },
+          "low": {
+            "title": "Low",
+            "type": "integer"
+          },
+          "medium": {
+            "title": "Medium",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "info",
+          "low",
+          "medium",
+          "high"
+        ],
+        "title": "SeverityCounts",
+        "type": "object"
+      },
       "SeverityMix": {
         "properties": {
           "high": {
@@ -3749,6 +4195,24 @@
           "high"
         ],
         "title": "SeverityMix",
+        "type": "object"
+      },
+      "StatusCounts": {
+        "properties": {
+          "new": {
+            "title": "New",
+            "type": "integer"
+          },
+          "triaged": {
+            "title": "Triaged",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "new",
+          "triaged"
+        ],
+        "title": "StatusCounts",
         "type": "object"
       },
       "StatusUpdate": {
@@ -3906,6 +4370,45 @@
           "cusum"
         ],
         "title": "TracePoint",
+        "type": "object"
+      },
+      "TrendDay": {
+        "properties": {
+          "ai_like": {
+            "title": "Ai Like",
+            "type": "integer"
+          },
+          "alerts_opened": {
+            "title": "Alerts Opened",
+            "type": "integer"
+          },
+          "date": {
+            "format": "date",
+            "title": "Date",
+            "type": "string"
+          },
+          "human_like": {
+            "title": "Human Like",
+            "type": "integer"
+          },
+          "too_short": {
+            "title": "Too Short",
+            "type": "integer"
+          },
+          "unclear": {
+            "title": "Unclear",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "ai_like",
+          "unclear",
+          "human_like",
+          "too_short",
+          "date",
+          "alerts_opened"
+        ],
+        "title": "TrendDay",
         "type": "object"
       },
       "UpdateHost": {
@@ -4087,7 +4590,7 @@
   "paths": {
     "/api/v1/alerts": {
       "get": {
-        "description": "Highest severity first, then newest. `new_count` counts every `new` alert, whatever the filter.",
+        "description": "Highest severity first, then newest. `severity` and `status` take several values. `q` matches the host name\n(contains) or the session's user id (`1000` or `uid 1000`). `new_count` counts every `new` alert, whatever the\nfilter; `counts` the open alerts matching `q`.",
         "operationId": "list_alerts_api_v1_alerts_get",
         "parameters": [
           {
@@ -4113,6 +4616,49 @@
                 }
               ],
               "title": "Status"
+            }
+          },
+          {
+            "in": "query",
+            "name": "severity",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "items": {
+                    "enum": [
+                      "info",
+                      "low",
+                      "medium",
+                      "high"
+                    ],
+                    "type": "string"
+                  },
+                  "maxItems": 4,
+                  "type": "array"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Severity"
+            }
+          },
+          {
+            "in": "query",
+            "name": "q",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "maxLength": 64,
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Q"
             }
           },
           {
@@ -5827,6 +6373,92 @@
         "summary": "List Releases",
         "tags": [
           "model"
+        ]
+      }
+    },
+    "/api/v1/overview": {
+      "get": {
+        "description": "Counts only. `days` sets the length of the daily trend (the 7 and 30 day totals are fixed). Replay (test) hosts\nare left out of every count unless `include_test` is true.",
+        "operationId": "get_overview_api_v1_overview_get",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "days",
+            "required": false,
+            "schema": {
+              "default": 14,
+              "maximum": 90,
+              "minimum": 1,
+              "title": "Days",
+              "type": "integer"
+            }
+          },
+          {
+            "in": "query",
+            "name": "include_test",
+            "required": false,
+            "schema": {
+              "default": false,
+              "title": "Include Test",
+              "type": "boolean"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Overview"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Unauthorized"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Forbidden"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Invalid request"
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Too Many Requests"
+          }
+        },
+        "summary": "Get Overview",
+        "tags": [
+          "overview"
         ]
       }
     },

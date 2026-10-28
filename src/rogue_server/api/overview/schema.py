@@ -5,7 +5,7 @@ from typing import Literal
 
 from pydantic import BaseModel
 
-from rogue_server.api.alerts.schema import AlertCounts
+from rogue_server.api.alerts.schema import OpenAlertCounts
 from rogue_server.api.shared import PolicyRef, Severity
 
 MAX_DAYS = 90
@@ -90,7 +90,7 @@ class Attention(BaseModel):
 class Overview(BaseModel):
     generated_at: datetime
     include_test: bool
-    alerts: AlertCounts
+    alerts: OpenAlertCounts
     hosts: HostCounts
     detection: DetectionStatus
     sessions: SessionWindows

@@ -229,9 +229,11 @@ export const MODEL: S["ModelStatus"] = {
 
 export const HOST: S["Host"] = {
   capture_stats: {},
+  cause: "Reporting normally.",
   clock_skew_s: null,
   created_at: T0,
   enrollment_token: { status: "none" },
+  first_seen_at: T0,
   health: { conditions: [], status: "healthy" },
   host_token: { status: "active" },
   id: SUMMARY.host.id,
@@ -246,6 +248,7 @@ export const HOST: S["Host"] = {
   scrub_timeouts: 0,
   scrubber_version: "scrub-3",
   sensor_version: "0.3.0",
+  state: "healthy",
   status: "active",
   unresolved_causes: 0,
 };
@@ -283,6 +286,11 @@ export function signedIn(role: "analyst" | "admin" = "analyst") {
 }
 
 export const alertPage = (items: S["AlertItem"][], newCount = items.length): S["AlertPage"] => ({
+  counts: {
+    severity: { high: 0, info: 0, low: 0, medium: 0 },
+    status: { new: 0, triaged: 0 },
+    total: 0,
+  },
   items,
   new_count: newCount,
   next_cursor: null,

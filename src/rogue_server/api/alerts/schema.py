@@ -71,7 +71,7 @@ class StatusCounts(BaseModel):
     triaged: int
 
 
-class AlertCounts(BaseModel):
+class OpenAlertCounts(BaseModel):
     """Open alerts (`new` and `triaged`): the total, by severity and by status."""
 
     total: int
@@ -86,7 +86,7 @@ class AlertPage(BaseModel):
     items: list[AlertItem]
     next_cursor: str | None
     new_count: int
-    counts: AlertCounts
+    counts: OpenAlertCounts
     release: ReleaseRef | None
 
 

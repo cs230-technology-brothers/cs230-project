@@ -252,9 +252,11 @@ const MODEL: S["ModelStatus"] = {
 function host(i: number, over: Partial<S["Host"]> = {}): S["Host"] {
   return {
     capture_stats: {},
+    cause: "Reporting normally.",
     clock_skew_s: null,
     created_at: at(-86400 * 3),
     enrollment_token: { status: "none" },
+    first_seen_at: at(-86400 * 3),
     health: { conditions: [], status: "healthy" },
     host_token: { status: "active" },
     id: `h000000${i}-0000-4000-8000-000000000001`,
@@ -269,6 +271,7 @@ function host(i: number, over: Partial<S["Host"]> = {}): S["Host"] {
     scrub_timeouts: 0,
     scrubber_version: "scrub-3",
     sensor_version: "0.3.0",
+    state: "healthy",
     status: "active",
     unresolved_causes: 0,
     ...over,

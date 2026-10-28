@@ -13,7 +13,9 @@ export interface paths {
         };
         /**
          * List Alerts
-         * @description Highest severity first, then newest. `new_count` counts every `new` alert, whatever the filter.
+         * @description Highest severity first, then newest. `severity` and `status` take several values. `q` matches the host name
+         *     (contains) or the session's user id (`1000` or `uid 1000`). `new_count` counts every `new` alert, whatever the
+         *     filter; `counts` the open alerts matching `q`.
          */
         get: operations["list_alerts_api_v1_alerts_get"];
         put?: never;
@@ -402,6 +404,27 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/overview": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Get Overview
+         * @description Counts only. `days` sets the length of the daily trend (the 7 and 30 day totals are fixed). Replay (test) hosts
+         *     are left out of every count unless `include_test` is true.
+         */
+        get: operations["get_overview_api_v1_overview_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/sensor/package": {
         parameters: {
             query?: never;
@@ -686,8 +709,13 @@ export interface components {
              */
             updated_at: string;
         };
-        /** AlertPage */
+        /**
+         * AlertPage
+         * @description `counts` covers open alerts matching `q` only, whatever the status and severity filters, so the severity chips
+         *     keep their totals while one is selected.
+         */
         AlertPage: {
+            counts: components["schemas"]["OpenAlertCounts"];
             /** Items */
             items: components["schemas"]["AlertItem"][];
             /** New Count */
@@ -791,6 +819,41 @@ export interface components {
             n: number;
         };
         /**
+         * Attention
+         * @description `id` is the alert or host id (null for the worker); `at` is when the alert opened, the host was last heard from
+         *     or the worker last beat.
+         */
+        Attention: {
+            /** At */
+            at: string | null;
+            /** Id */
+            id: string | null;
+            /** Severity */
+            severity: ("info" | "low" | "medium" | "high") | null;
+            /** Title */
+            title: string;
+            /**
+             * Type
+             * @enum {string}
+             */
+            type: "alert" | "host" | "worker";
+        };
+        /**
+         * Buckets
+         * @description Sessions by the session-level AI-likelihood band: `ai_like` is very likely or likely, `too_short` every session
+         *     without a band (under the minimum scored commands, not scored yet, or no calibration).
+         */
+        Buckets: {
+            /** Ai Like */
+            ai_like: number;
+            /** Human Like */
+            human_like: number;
+            /** Too Short */
+            too_short: number;
+            /** Unclear */
+            unclear: number;
+        };
+        /**
          * CalibrationSummary
          * @description The numbers of a calibration (ADR 0006); every one is null when the stored JSON lacks it.
          */
@@ -848,6 +911,32 @@ export interface components {
             candidate: number | null;
             /** Now */
             now: number | null;
+        };
+        /**
+         * DetectionStatus
+         * @description `stalled`: the newest heartbeat is over a minute old, or the oldest waiting job is over five minutes old.
+         *     `none`: no worker has ever beat (or its row was purged).
+         */
+        DetectionStatus: {
+            /** Alerts Enabled */
+            alerts_enabled: boolean;
+            /** Failed Jobs */
+            failed_jobs: number;
+            /** Heartbeat Age S */
+            heartbeat_age_s: number | null;
+            model: components["schemas"]["ModelBrief"] | null;
+            /** Oldest Queued Age S */
+            oldest_queued_age_s: number | null;
+            policy: components["schemas"]["PolicyRef"] | null;
+            /** Queue Backlog */
+            queue_backlog: number;
+            /** Reason */
+            reason: ("heartbeat_stale" | "queue_stuck" | "no_worker") | null;
+            /**
+             * Worker
+             * @enum {string}
+             */
+            worker: "running" | "stalled" | "none";
         };
         /**
          * EnrollmentIssued
@@ -1004,12 +1093,19 @@ export interface components {
             /** Summary */
             summary: string | null;
         };
-        /** Host */
+        /**
+         * Host
+         * @description `state` is what to show (replay hosts are `test`, a pending host is `not_enrolled` or `revoked`) and `cause` a
+         *     plain sentence for it. `first_seen_at` is when the sensor first connected (its enrollment; a replay host's first
+         *     batch), null while none has: poll `GET /hosts/{id}` for it after issuing a token.
+         */
         Host: {
             /** Capture Stats */
             capture_stats: {
                 [key: string]: unknown;
             };
+            /** Cause */
+            cause: string;
             /** Clock Skew S */
             clock_skew_s: number | null;
             /**
@@ -1018,6 +1114,8 @@ export interface components {
              */
             created_at: string;
             enrollment_token: components["schemas"]["TokenStatus"];
+            /** First Seen At */
+            first_seen_at: string | null;
             health: components["schemas"]["HostHealth"];
             host_token: components["schemas"]["TokenStatus"];
             /** Id */
@@ -1048,12 +1146,37 @@ export interface components {
             /** Sensor Version */
             sensor_version: string | null;
             /**
+             * State
+             * @enum {string}
+             */
+            state: "not_enrolled" | "revoked" | "test" | "healthy" | "warning" | "silent" | "disabled";
+            /**
              * Status
              * @enum {string}
              */
             status: "pending" | "active" | "disabled";
             /** Unresolved Causes */
             unresolved_causes: number;
+        };
+        /**
+         * HostCounts
+         * @description The Hosts page's health rules: `reporting` is active and heard from within three heartbeats (healthy or with
+         *     a warning), `pending` never enrolled or token revoked. Replay (test) hosts count only with `include_test`; `test`
+         *     is how many there are either way.
+         */
+        HostCounts: {
+            /** Disabled */
+            disabled: number;
+            /** Pending */
+            pending: number;
+            /** Reporting */
+            reporting: number;
+            /** Silent */
+            silent: number;
+            /** Test */
+            test: number;
+            /** Total */
+            total: number;
         };
         /**
          * HostHealth
@@ -1133,12 +1256,33 @@ export interface components {
             /** Message */
             message: string;
         };
+        /**
+         * LikelihoodBands
+         * @description The margin cut-offs of the band (`rogue_server.likelihood`); the web's `likelihood.ts` must use the same.
+         */
+        LikelihoodBands: {
+            /** Ai Like Margin */
+            ai_like_margin: number;
+            /** Very Likely Margin */
+            very_likely_margin: number;
+        };
         /** LoginRequest */
         LoginRequest: {
             /** Email */
             email: string;
             /** Password */
             password: string;
+        };
+        /** ModelBrief */
+        ModelBrief: {
+            /** Fake */
+            fake: boolean;
+            /** Provisional */
+            provisional: boolean | null;
+            /** Runtime */
+            runtime: string;
+            /** Tag */
+            tag: string;
         };
         /** ModelStatus */
         ModelStatus: {
@@ -1152,6 +1296,35 @@ export interface components {
         NoteCreate: {
             /** Note */
             note: string;
+        };
+        /**
+         * OpenAlertCounts
+         * @description Open alerts (`new` and `triaged`): the total, by severity and by status.
+         */
+        OpenAlertCounts: {
+            severity: components["schemas"]["SeverityCounts"];
+            status: components["schemas"]["StatusCounts"];
+            /** Total */
+            total: number;
+        };
+        /** Overview */
+        Overview: {
+            alerts: components["schemas"]["OpenAlertCounts"];
+            /** Attention */
+            attention: components["schemas"]["Attention"][];
+            detection: components["schemas"]["DetectionStatus"];
+            /**
+             * Generated At
+             * Format: date-time
+             */
+            generated_at: string;
+            hosts: components["schemas"]["HostCounts"];
+            /** Include Test */
+            include_test: boolean;
+            likelihood: components["schemas"]["LikelihoodBands"];
+            sessions: components["schemas"]["SessionWindows"];
+            /** Trend */
+            trend: components["schemas"]["TrendDay"][];
         };
         /** PasswordRequest */
         PasswordRequest: {
@@ -1650,6 +1823,25 @@ export interface components {
             /** Uid */
             uid: number | null;
         };
+        /**
+         * SessionWindows
+         * @description Sessions started in the last 7 and 30 UTC days, today included.
+         */
+        SessionWindows: {
+            last_30d: components["schemas"]["Buckets"];
+            last_7d: components["schemas"]["Buckets"];
+        };
+        /** SeverityCounts */
+        SeverityCounts: {
+            /** High */
+            high: number;
+            /** Info */
+            info: number;
+            /** Low */
+            low: number;
+            /** Medium */
+            medium: number;
+        };
         /** SeverityMix */
         SeverityMix: {
             /** High */
@@ -1660,6 +1852,13 @@ export interface components {
             low: number;
             /** Medium */
             medium: number;
+        };
+        /** StatusCounts */
+        StatusCounts: {
+            /** New */
+            new: number;
+            /** Triaged */
+            triaged: number;
         };
         /** StatusUpdate */
         StatusUpdate: {
@@ -1724,6 +1923,24 @@ export interface components {
             n_kept: number;
             /** Rolling */
             rolling: number | null;
+        };
+        /** TrendDay */
+        TrendDay: {
+            /** Ai Like */
+            ai_like: number;
+            /** Alerts Opened */
+            alerts_opened: number;
+            /**
+             * Date
+             * Format: date
+             */
+            date: string;
+            /** Human Like */
+            human_like: number;
+            /** Too Short */
+            too_short: number;
+            /** Unclear */
+            unclear: number;
         };
         /** UpdateHost */
         UpdateHost: {
@@ -1800,6 +2017,8 @@ export interface operations {
         parameters: {
             query?: {
                 status?: ("new" | "triaged" | "closed")[] | null;
+                severity?: ("info" | "low" | "medium" | "high")[] | null;
+                q?: string | null;
                 limit?: number;
                 cursor?: string | null;
             };
@@ -3189,6 +3408,65 @@ export interface operations {
             };
             /** @description Forbidden */
             403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Too Many Requests */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
+    get_overview_api_v1_overview_get: {
+        parameters: {
+            query?: {
+                days?: number;
+                include_test?: boolean;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Overview"];
+                };
+            };
+            /** @description Unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Invalid request */
+            422: {
                 headers: {
                     [name: string]: unknown;
                 };

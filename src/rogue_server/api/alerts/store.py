@@ -13,7 +13,7 @@ from sqlalchemy import Connection, Engine, text
 
 from rogue_server.api import cursor, heuristic
 from rogue_server.api.alerts.schema import (
-    AlertCounts,
+    OpenAlertCounts,
     AlertDetail,
     AlertHistoryEntry,
     AlertItem,
@@ -88,7 +88,7 @@ def search_clause(q: str | None, params: dict[str, Any]) -> str | None:
     return "(h.name ILIKE :q_like ESCAPE '\\' OR s.uid = :q_uid)"
 
 
-def counts(conn: Connection, *, q: str | None = None, include_test: bool = True) -> AlertCounts:
+def counts(conn: Connection, *, q: str | None = None, include_test: bool = True) -> OpenAlertCounts:
     """Open alerts by severity and status; `include_test` false leaves out replay hosts."""
     where = ["a.status IN ('new', 'triaged')"]
     params: dict[str, Any] = {}
@@ -109,7 +109,9 @@ def counts(conn: Connection, *, q: str | None = None, include_test: bool = True)
     for row in rows:
         severity[row.severity] += row.n
         status[row.status] += row.n
-    return AlertCounts(total=sum(status.values()), severity=SeverityCounts(**severity), status=StatusCounts(**status))
+    return OpenAlertCounts(
+        total=sum(status.values()), severity=SeverityCounts(**severity), status=StatusCounts(**status)
+    )
 
 
 def list_alerts(
