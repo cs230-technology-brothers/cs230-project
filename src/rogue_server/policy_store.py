@@ -175,6 +175,17 @@ def implicit_balanced(calibration: dict) -> Resolved:
     return Resolved(Policy.from_calibration(calibration), None, None, "balanced", "Balanced", None)
 
 
+def refusal(active: Stored, calibration: dict) -> str | None:
+    """Why the worker will not apply a stored policy under this calibration (None: it will)."""
+    if active.base_calibration_hash != calibration["calibration_hash"]:
+        return "another calibration"
+    if not intact(active):
+        return "hash mismatch"
+    if not policy.validate(active.values, calibration).ok:
+        return "invalid values"
+    return None
+
+
 class PolicyCache:
     """The active policy for one calibration. One cheap query per call; the checks and the rule are rebuilt only when
     the active hash changes."""
@@ -197,13 +208,7 @@ class PolicyCache:
         return found
 
     def _build(self, active: Stored, calibration: dict) -> Resolved | None:
-        reason = None
-        if active.base_calibration_hash != calibration["calibration_hash"]:
-            reason = "another calibration"
-        elif not intact(active):
-            reason = "hash mismatch"
-        elif not policy.validate(active.values, calibration).ok:
-            reason = "invalid values"
+        reason = refusal(active, calibration)
         if reason is not None:
             if active.policy_hash not in self._refused:
                 self._refused.add(active.policy_hash)

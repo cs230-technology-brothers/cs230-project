@@ -33,6 +33,8 @@ ONE_LINERS = {
         "machines, but may miss short or careful AI activity."
     ),
 }
+ADVANCED_ONE_LINER = "Set each number yourself. Use the preview to see how past sessions would have been handled."
+FOOTNOTE = "All settings are early estimates based on limited test data. Check the preview before saving."
 LABELS = {"sensitive": "Sensitive", "balanced": "Balanced", "conservative": "Conservative"}
 BANDS = [0.25, 0.5, 1.0]
 SWITCHES = {"rolling": True, "cusum": True, "scrub_evasion": True}

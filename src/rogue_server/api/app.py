@@ -14,7 +14,7 @@ from sqlalchemy import Engine, text
 from starlette.types import ASGIApp, Message, Receive, Scope, Send
 
 from rogue_server import scrub
-from rogue_server.api import alerts, auth, hosts, ingest, model, sensor, sessions
+from rogue_server.api import alerts, auth, detection, hosts, ingest, model, sensor, sessions
 from rogue_server.api.auth import guard
 from rogue_server.api.bodylimit import BodyLimit
 from rogue_server.api.deps import handle_validation_error
@@ -118,7 +118,7 @@ def _error_schema(app: FastAPI) -> None:
             components.setdefault("ErrorBody", ErrorBody.model_json_schema())
             for item in schema.get("paths", {}).values():
                 for operation in item.values():
-                    if "422" in operation.get("responses", {}):
+                    if "HTTPValidationError" in str(operation.get("responses", {}).get("422")):
                         operation["responses"]["422"] = {
                             "description": "Invalid request",
                             "content": {"application/json": {"schema": ref}},
@@ -164,6 +164,7 @@ def create_app(settings: Settings, engine: Engine | None = None, pool: ScrubPool
     app.include_router(sessions.router)
     app.include_router(alerts.router)
     app.include_router(model.router)
+    app.include_router(detection.router)
     app.include_router(sensor.router)
     app.include_router(sensor.downloads)
     _error_schema(app)
