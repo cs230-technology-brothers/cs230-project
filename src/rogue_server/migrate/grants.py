@@ -26,6 +26,8 @@ API_TABLES: dict[str, str] = {
     "model_releases": "SELECT",
     "calibrations": "SELECT",
     "active_release": "SELECT",
+    "policies": "SELECT, INSERT",  # immutable versions: the api adds one, never edits it
+    "active_policy": "SELECT, INSERT, UPDATE",
     "alerts": "SELECT, INSERT, UPDATE",
     "alert_events": "SELECT, INSERT",
     "users": "SELECT, INSERT, UPDATE",
@@ -55,6 +57,8 @@ WORKER_TABLES: dict[str, str] = {
     "model_releases": "SELECT, INSERT",
     "calibrations": "SELECT, INSERT",
     "active_release": "SELECT, INSERT, UPDATE",
+    "policies": "SELECT",  # the worker applies the active policy and never writes one
+    "active_policy": "SELECT",
     "audit_log": "INSERT",
     "alembic_version": "SELECT",
 }

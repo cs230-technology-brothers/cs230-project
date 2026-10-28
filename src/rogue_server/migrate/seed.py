@@ -1,10 +1,13 @@
 """Step 4: the first admin, only while `users` is empty (architecture.md section 7), and the dev enrollment token."""
 
+import json
 import logging
 
 from argon2 import PasswordHasher
 from sqlalchemy import Connection, text
 
+from rogue_server import policy, policy_store
+from rogue_server.calibration import load_calibration
 from rogue_server.settings import Settings, weak
 from rogue_server.tokens import parse_token
 
@@ -85,4 +88,48 @@ def seed_dev_enroll_token(conn: Connection, settings: Settings) -> bool:
         {"id": str(host_id)},
     )
     log.info("dev enrollment token seeded for the replay host")
+    return True
+
+
+def seed_balanced_policy(conn: Connection, settings: Settings) -> bool:
+    """Balanced of the pinned release's calibration becomes the active policy, unless a policy for that calibration is
+    already active (an admin's choice survives a restart; a new release resets to its own Balanced).
+
+    Returns True when a policy was created. Nothing happens without a pinned release or a calibration for it.
+    """
+    tag = settings.rogue_model_release
+    calibration = load_calibration(tag) if tag else None
+    if calibration is None:
+        return False
+    active = policy_store.load_active(conn)
+    if active is not None and active.base_calibration_hash == calibration["calibration_hash"]:
+        return False
+    created = policy_store.insert_version(
+        conn,
+        kind="preset",
+        preset="balanced",
+        values=policy.balanced_values(calibration),
+        base_calibration_hash=calibration["calibration_hash"],
+        note="The released calibration",
+        created_by=None,
+    )
+    previous = policy_store.activate(conn, created.id, None)
+    conn.execute(
+        text(
+            "INSERT INTO audit_log (actor_type, action, target_type, target_id, detail)"
+            " VALUES ('system', 'policy.seeded', 'policy', :id, CAST(:detail AS jsonb))"
+        ),
+        {
+            "id": str(created.id),
+            "detail": json.dumps(
+                {
+                    "version": created.version,
+                    "policy_hash": created.policy_hash,
+                    "release": tag,
+                    "from_policy": previous,
+                }
+            ),
+        },
+    )
+    log.info("balanced policy seeded")
     return True

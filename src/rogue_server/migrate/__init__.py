@@ -25,6 +25,7 @@ def run(settings: Settings) -> None:
             grants.apply(conn)
             seed.bootstrap_admin(conn, settings)
             seed.seed_dev_enroll_token(conn, settings)
+            seed.seed_balanced_policy(conn, settings)
     finally:
         engine.dispose()
     log.info("migrations applied", extra={"status": 0})
