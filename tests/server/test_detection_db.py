@@ -8,13 +8,16 @@ from typing import Any
 import pytest
 
 from rogue_authorship.release import DEFAULT_RELEASE
-from rogue_server import policy, scrub
+from rogue_server import policy
 from rogue_server.api.detection import preview as previews
 from rogue_server.api.detection.schema import PreviewRequest
 from rogue_server.calibration import FILES, load_calibration
+from rogue_server.migrate.roles import WORKER
 
 from .auth_util import ORIGIN, AuthApp
+from .cluster import Cluster
 from .read_util import NOW, Release, Seed
+from .test_worker_real_db import Stub, scorer_for
 
 CAL = load_calibration(DEFAULT_RELEASE) or {}
 PRESETS = json.loads((FILES / f"{DEFAULT_RELEASE}.presets.json").read_text())["presets"]
@@ -25,25 +28,16 @@ RUNTIME = "cpu-fp32"
 
 
 @pytest.fixture
-def detection(authapp: AuthApp) -> Any:
+def detection(authapp: AuthApp, migrated: Cluster) -> Any:
     """The pinned release and its real calibration active, with no active policy; both put back afterwards."""
     q = authapp.q
     release = q("SELECT id, tag, runtime, calibration_hash FROM active_release")
     pointer = q("SELECT policy_id, activated_by FROM active_policy")
-    q(
-        "INSERT INTO model_releases (tag, sha256, scrubber_version, unwrap_version, thresholds)"
-        " VALUES (:t, :s, :v, 'unwrap-abc', CAST('{}' AS jsonb)) ON CONFLICT (tag) DO NOTHING",
-        t=DEFAULT_RELEASE,
-        s="0" * 64,
-        v=scrub.SCRUBBER_VERSION,
-    )
-    q(
-        "INSERT INTO calibrations (calibration_hash, tag, calibration) VALUES (:c, :t, CAST(:j AS jsonb))"
-        " ON CONFLICT (calibration_hash) DO NOTHING",
-        c=CAL["calibration_hash"],
-        t=DEFAULT_RELEASE,
-        j=json.dumps(CAL),
-    )
+    engine = migrated.engine(WORKER)
+    try:  # the same release row the real-scorer tests register, so their registration still matches
+        scorer_for(Stub()).register(engine)
+    finally:
+        engine.dispose()
     q("DELETE FROM active_release")
     q(
         "INSERT INTO active_release (tag, runtime, calibration_hash) VALUES (:t, :r, :c)",
@@ -527,3 +521,81 @@ def test_the_preview_is_read_only(authapp: AuthApp, detection: Seed) -> None:
     before = counts()
     run_preview(authapp, who, {"preset": "sensitive"})
     assert counts() == before
+
+
+# ---- the policy in the detail responses ---------------------------------------------------------------------
+
+
+def scored_under(authapp: AuthApp, seed: Seed, policy_id: int | None, **values: Any) -> int:
+    pk = seed.session(seed.host(), last=NOW)
+    seed.session_score(pk, DEFAULT_RELEASE, CAL["calibration_hash"], n_kept=6, rolling=1.0, rolling_max=2.0, **values)
+    if policy_id is not None:
+        authapp.q(
+            "UPDATE session_scores SET policy_id = :p, policy_version = (SELECT version FROM policies WHERE id = :p)"
+            " WHERE session_pk = :s",
+            p=policy_id,
+            s=pk,
+        )
+    return pk
+
+
+def test_the_session_detail_names_the_policy_it_was_scored_under(authapp: AuthApp, detection: Seed) -> None:
+    who = admin(authapp)
+    client = authapp.signed_in("analyst")[0]
+    implicit = scored_under(authapp, detection, None)
+    detail = client.get(f"/api/v1/sessions/{implicit}").json()
+    assert detail["policy"] == {"name": "Balanced", "version": None, "kind": "preset"}
+
+    sensitive = create(authapp, who, preset_body("sensitive")).json()
+    custom = create(authapp, who, {"values": advanced(T_R=0.5, h=15.0), "note": "tuned", "acknowledged_warnings": []})
+    assert custom.status_code == 201, custom.text
+    custom = custom.json()
+    ours = scored_under(authapp, detection, sensitive["id"])
+    detail = client.get(f"/api/v1/sessions/{ours}").json()
+    assert detail["policy"] == {"name": "Sensitive", "version": sensitive["version"], "kind": "preset"}
+    assert (detail["score"]["rolling_threshold"], detail["score"]["cusum_threshold"], detail["score"]["n_min"]) == (
+        PRESETS["sensitive"]["values"]["T_R"],
+        PRESETS["sensitive"]["values"]["h"],
+        PRESETS["sensitive"]["values"]["n_min"],
+    )
+    tuned = scored_under(authapp, detection, custom["id"])
+    detail = client.get(f"/api/v1/sessions/{tuned}").json()
+    assert detail["policy"] == {"name": "Advanced", "version": custom["version"], "kind": "advanced"}
+    assert (detail["score"]["rolling_threshold"], detail["score"]["cusum_threshold"]) == (0.5, 15.0)
+    listed = {item["id"]: item for item in client.get("/api/v1/sessions?limit=200").json()["items"]}
+    assert "policy" not in listed[tuned] and listed[tuned]["score"]["rolling_threshold"] == 0.5
+
+
+def test_a_session_without_a_score_has_no_policy(authapp: AuthApp, detection: Seed) -> None:
+    client = authapp.signed_in("analyst")[0]
+    pk = detection.session(detection.host(), last=NOW)
+    assert client.get(f"/api/v1/sessions/{pk}").json()["policy"] is None
+    uncalibrated = detection.session(detection.host(), last=NOW)
+    detection.session_score(uncalibrated, DEFAULT_RELEASE, None, n_kept=3, rolling=1.0)
+    assert client.get(f"/api/v1/sessions/{uncalibrated}").json()["policy"] is None
+
+
+def test_the_alert_detail_names_the_policy_from_its_snapshot(authapp: AuthApp, detection: Seed) -> None:
+    client = authapp.signed_in("analyst")[0]
+    host = detection.host()
+    snapshots: list[dict[str, Any]] = [
+        {},
+        {"policy_name": "Balanced", "policy_preset": "balanced", "policy_version": None, "policy_hash": None},
+        {"policy_name": "Sensitive", "policy_preset": "sensitive", "policy_version": 4, "policy_hash": "c" * 64},
+        {"policy_name": "Advanced", "policy_preset": "advanced", "policy_version": 5, "policy_hash": "d" * 64},
+        {"policy_name": 7, "policy_preset": ["x"]},
+    ]
+    expected: list[dict[str, Any] | None] = [
+        None,
+        {"name": "Balanced", "version": None, "kind": "preset"},
+        {"name": "Sensitive", "version": 4, "kind": "preset"},
+        {"name": "Advanced", "version": 5, "kind": "advanced"},
+        None,
+    ]
+    for snapshot, policy_ref in zip(snapshots, expected, strict=True):
+        pk = detection.session(host, last=NOW)
+        alert = detection.alert(pk, "medium", snapshot=snapshot)
+        body = client.get(f"/api/v1/alerts/{alert}").json()
+        assert body["policy"] == policy_ref, snapshot
+        if policy_ref:
+            assert body["snapshot"]["policy_hash"] == snapshot["policy_hash"]

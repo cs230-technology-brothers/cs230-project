@@ -44,14 +44,6 @@ class Issue(BaseModel):
     message: str
 
 
-class PolicyRef(BaseModel):
-    """Which policy produced a score or an alert. `version` is null for the implicit Balanced (no stored policy)."""
-
-    name: str
-    version: int | None
-    kind: Literal["preset", "advanced"]
-
-
 class PolicyVersion(BaseModel):
     id: int | None
     version: int | None

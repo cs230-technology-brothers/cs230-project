@@ -27,6 +27,15 @@ class ErrorBody(BaseModel):
     error: str
 
 
+class PolicyRef(BaseModel):
+    """Which detection policy produced a score or an alert. `version` is null for the implicit Balanced (the worker
+    had no stored policy), and the whole reference is null when the score or alert did not record one."""
+
+    name: str
+    version: int | None
+    kind: Literal["preset", "advanced"]
+
+
 class HostRef(BaseModel):
     id: UUID
     name: str

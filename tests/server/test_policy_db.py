@@ -99,7 +99,10 @@ def test_running_migrate_twice_keeps_what_the_admin_activated(migrated: Cluster)
 
 def test_versions_are_numbered_in_order_and_immutable(migrated: Cluster) -> None:
     with migrated.connect(OWNER) as conn:
-        versions = [r[0] for r in conn.execute("SELECT version FROM policies WHERE group_id IS NULL ORDER BY id")]
+        versions = [
+            r[0]
+            for r in conn.execute("SELECT version FROM policies WHERE group_id IS NULL AND note <> 'old' ORDER BY id")
+        ]  # 'old' rows are other tests' fixtures
     assert versions == sorted(versions) and len(set(versions)) == len(versions)
     for role in (OWNER, API, WORKER):
         with migrated.connect(role) as conn:

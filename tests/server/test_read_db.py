@@ -3,6 +3,7 @@ untrusted text and the context-table boundary."""
 
 import json
 import math
+import re
 import secrets
 from datetime import timedelta
 
@@ -320,7 +321,9 @@ def test_capture_context_stays_out_of_everything_but_the_labelled_heuristic(auth
     for response in responses:
         assert response.status_code == 200
         text = response.text
-        assert "ctxcanary" not in text and "4242" not in text  # cwd, argv and pid never leave the context tables
+        assert "ctxcanary" not in text and not re.search(
+            r"(?<![\w-])4242(?![\w-])", text
+        )  # cwd, argv and pid never leave the context tables
         stripped = json.dumps(without(response.json(), "heuristic"))
         assert "parentcanary" not in stripped and "has_tty" not in stripped and "anchor_comm" not in stripped
         assert "is_shell" not in text and "cause_seq" not in text

@@ -22,7 +22,7 @@ from rogue_server.api.ingest.auth import audit
 from rogue_server.api.release import ReleaseRef, load
 from rogue_server.api.sessions import store as sessions
 from rogue_server.api.sessions.schema import SessionSummary
-from rogue_server.api.shared import severity_rank
+from rogue_server.api.shared import PolicyRef, severity_rank
 
 TRANSITIONS = {("new", "triaged"), ("new", "closed"), ("triaged", "closed"), ("closed", "triaged")}
 
@@ -106,6 +106,14 @@ def _snapshot(raw: Any) -> AlertSnapshot:
         return AlertSnapshot()
 
 
+def _policy(snapshot: AlertSnapshot) -> PolicyRef | None:
+    """The policy the worker applied when it last updated the alert; null for an alert from before policies."""
+    if snapshot.policy_name is None or snapshot.policy_preset is None:
+        return None
+    kind = "advanced" if snapshot.policy_preset == "advanced" else "preset"
+    return PolicyRef(name=snapshot.policy_name, version=snapshot.policy_version, kind=kind)
+
+
 def get_alert(engine: Engine, alert_id: UUID) -> AlertDetail:
     with engine.connect() as conn:
         release = load(conn)
@@ -123,9 +131,11 @@ def get_alert(engine: Engine, alert_id: UUID) -> AlertDetail:
             {"id": alert_id},
         ).all()
         fields = _item(conn, row, release)
+    snapshot = _snapshot(row.snapshot)
     return AlertDetail(
         **fields,
-        snapshot=_snapshot(row.snapshot),
+        policy=_policy(snapshot),
+        snapshot=snapshot,
         history=[
             AlertHistoryEntry(
                 id=h.id,

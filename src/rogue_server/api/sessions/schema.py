@@ -7,7 +7,16 @@ from uuid import UUID
 from pydantic import BaseModel
 
 from rogue_server.api.release import ReleaseRef, Thresholds
-from rogue_server.api.shared import AlertStatus, Heuristic, HostRef, ScoreVerdict, SessionUser, Severity, Verdict
+from rogue_server.api.shared import (
+    AlertStatus,
+    Heuristic,
+    HostRef,
+    PolicyRef,
+    ScoreVerdict,
+    SessionUser,
+    Severity,
+    Verdict,
+)
 from rogue_server.api.trace import TracePoint
 
 EventKind = Literal["typed_line", "shell_c", "exec"]
@@ -106,6 +115,7 @@ class SessionDetail(SessionSummary):
     counts: EventCounts
     release: ReleaseRef | None
     activity: Activity | None
+    policy: PolicyRef | None
 
 
 class PieceScore(BaseModel):

@@ -7,6 +7,7 @@ from typing import Any
 
 from sqlalchemy import Connection, Engine, text
 
+from rogue_server import policy as policies
 from rogue_server.aggregate import Params, driving, margin, session_stat
 from rogue_server.api import cursor, heuristic
 from rogue_server.api.release import (
@@ -35,7 +36,7 @@ from rogue_server.api.sessions.schema import (
     StripBand,
     StripItem,
 )
-from rogue_server.api.shared import HostRef, SessionUser, severity_rank
+from rogue_server.api.shared import HostRef, PolicyRef, SessionUser, severity_rank
 from rogue_server.api.trace import TracePoint, trace_points
 from rogue_server.worker.alerts import KEPT_SCORES
 
@@ -72,6 +73,7 @@ COLUMNS = """
     s.scrub_quarantined, s.purged_at,
     sc.n_kept, sc.rolling, sc.rolling_max, sc.cusum, sc.cusum_max, sc.mean_logodds, sc.trigger_seq,
     sc.calibration_hash AS sc_calibration_hash, sc.updated_at AS sc_updated_at,
+    sc.policy_version, sc.policy_kind, sc.policy_preset, sc.policy_values,
     a.id AS alert_id, a.status AS alert_status, a.severity AS alert_severity, a.trigger AS alert_trigger,
     a.trigger_seq AS alert_trigger_seq, a.opened_at AS alert_opened_at, a.updated_at AS alert_updated_at,
     a.closed_at AS alert_closed_at, recent.vals AS recent_logodds
@@ -81,8 +83,9 @@ JOINS = """
     JOIN hosts h ON h.id = s.host_id
     LEFT JOIN LATERAL (
         SELECT ss.n_kept, ss.rolling, ss.rolling_max, ss.cusum, ss.cusum_max, ss.mean_logodds, ss.trigger_seq,
-               ss.calibration_hash, ss.updated_at
-        FROM session_scores ss
+               ss.calibration_hash, ss.updated_at, ss.policy_version, pol.kind AS policy_kind,
+               pol.preset AS policy_preset, pol."values" AS policy_values
+        FROM session_scores ss LEFT JOIN policies pol ON pol.id = ss.policy_id
         WHERE ss.session_pk = s.id AND ss.model_tag = CAST(:tag AS text) AND ss.runtime = CAST(:runtime AS text)
         ORDER BY (ss.calibration_hash IS NOT DISTINCT FROM CAST(:calib AS text)) DESC, ss.updated_at DESC LIMIT 1
     ) sc ON true
@@ -97,10 +100,24 @@ JOINS = """
 """
 
 
+def _policy(row: Any) -> PolicyRef | None:
+    """The policy the latest score was computed under: a stored one, or the implicit Balanced (no stored policy, and
+    every score before policies existed); null for a score without a calibration."""
+    if row.n_kept is None or row.sc_calibration_hash is None:
+        return None
+    if row.policy_kind is None:
+        return PolicyRef(name="Balanced", version=None, kind="preset")
+    name = row.policy_preset.capitalize() if row.policy_kind == "preset" else "Advanced"
+    return PolicyRef(name=name, version=row.policy_version, kind=row.policy_kind)
+
+
 def _score(row: Any, calibration: CalibrationSummary | None) -> SessionScore | None:
     if row.n_kept is None:
         return None
     t_r, a_ref = (calibration.rolling_threshold, calibration.a_ref) if calibration else (None, None)
+    h, n_min = (calibration.cusum_threshold, calibration.n_min) if calibration else (None, None)
+    if calibration is not None and row.policy_values:  # the levels the score was judged against
+        t_r, h, n_min = row.policy_values["T_R"], row.policy_values["h"], row.policy_values["n_min"]
     r_max = row.rolling_max
     ratio = (
         margin(r_max, t_r, a_ref)
@@ -117,9 +134,9 @@ def _score(row: Any, calibration: CalibrationSummary | None) -> SessionScore | N
         trigger_seq=row.trigger_seq,
         calibration_hash=row.sc_calibration_hash,
         updated_at=row.sc_updated_at,
-        rolling_threshold=calibration.rolling_threshold if calibration else None,
-        cusum_threshold=calibration.cusum_threshold if calibration else None,
-        n_min=calibration.n_min if calibration else None,
+        rolling_threshold=t_r,
+        cusum_threshold=h,
+        n_min=n_min,
         a_ref=a_ref,
         margin=ratio,
     )
@@ -228,7 +245,7 @@ def get_session(engine: Engine, pk: int) -> SessionDetail:
             raise SessionNotFoundError
         signal = heuristic.for_sessions(conn, [pk])[pk]
         counts = _counts(conn, pk, release)
-        activity = _activity(conn, pk, release, row.sc_calibration_hash)
+        activity = _activity(conn, pk, release, row.sc_calibration_hash, row.policy_values)
     return SessionDetail(
         **summary_fields(row, signal, release),
         parent_session_id=row.parent_session_id,
@@ -236,10 +253,13 @@ def get_session(engine: Engine, pk: int) -> SessionDetail:
         counts=counts,
         release=release,
         activity=activity,
+        policy=_policy(row),
     )
 
 
-def _activity(conn: Connection, pk: int, release: ReleaseRef | None, calibration_hash: str | None) -> Activity | None:
+def _activity(
+    conn: Connection, pk: int, release: ReleaseRef | None, calibration_hash: str | None, policy_values: Any
+) -> Activity | None:
     """The onset and driving commands, from the same functions the worker alerts with, under the calibration the
     session's score row was computed with."""
     if release is None or calibration_hash is None:
@@ -255,6 +275,8 @@ def _activity(conn: Connection, pk: int, release: ReleaseRef | None, calibration
     if k is None or n_min is None or clip is None or kappa is None or t_r is None or h is None or a_ref is None:
         return None
     params = Params(k, n_min, clip, kappa, t_r, h, a_ref)
+    if policy_values:
+        params = policies.policy_of(policy_values, {"clip": clip, "A_ref": a_ref})
     rows = conn.execute(KEPT_SCORES, {"session_pk": pk, "tag": release.tag, "runtime": release.runtime}).all()
     logodds = [r.logodds for r in rows]
     stat = session_stat(logodds, params)

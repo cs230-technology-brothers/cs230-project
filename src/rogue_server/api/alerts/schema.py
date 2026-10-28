@@ -8,7 +8,7 @@ from pydantic import AliasChoices, BaseModel, ConfigDict, Field, StringConstrain
 
 from rogue_server.api.release import ReleaseRef
 from rogue_server.api.sessions.schema import SessionSummary
-from rogue_server.api.shared import AlertStatus, Severity, Verdict
+from rogue_server.api.shared import AlertStatus, PolicyRef, Severity, Verdict
 
 Trigger = Literal["rolling", "cusum", "scrub_evasion"]
 NOTE_MAX = 500
@@ -32,6 +32,10 @@ class AlertSnapshot(BaseModel):
     cusum_max: float | None = Field(None, validation_alias=AliasChoices("cusum_max", "S_max", "M_S"))
     k: int | None = None
     n_kept: int | None = None
+    policy_name: str | None = None
+    policy_preset: str | None = None
+    policy_version: int | None = None
+    policy_hash: str | None = None
     rolling_threshold: float | None = Field(None, validation_alias=AliasChoices("rolling_threshold", "T_R", "t_r"))
     cusum_threshold: float | None = Field(None, validation_alias=AliasChoices("cusum_threshold", "h"))
     kappa: float | None = None
@@ -72,6 +76,7 @@ class AlertHistoryEntry(BaseModel):
 
 
 class AlertDetail(AlertItem):
+    policy: PolicyRef | None
     snapshot: AlertSnapshot
     history: list[AlertHistoryEntry]
 
