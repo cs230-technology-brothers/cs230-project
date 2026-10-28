@@ -209,6 +209,13 @@ export function OverviewPage() {
               <DetectionTile d={o.detection} />
               <AiTile w={o.sessions.last_7d} />
             </div>
+            {o.suppressed_sessions_7d > 0 && (
+              <p className="meta overview__suppressed">
+                <Link to="/settings/suppressions">
+                  {count(o.suppressed_sessions_7d, "session")} suppressed in the last 7 days
+                </Link>
+              </p>
+            )}
             <section className="panel overview__block" aria-labelledby="trend-h">
               <div className="overview__head">
                 <h2 id="trend-h" className="block-h">

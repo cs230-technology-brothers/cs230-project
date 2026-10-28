@@ -127,6 +127,27 @@ describe("overview", () => {
     expect(await axe(container)).toHaveNoViolations();
   });
 
+  it("links the count of suppressed sessions to the rules, and hides it at zero", async () => {
+    server.use(
+      ...signedIn(),
+      http.get("/api/v1/overview", () =>
+        HttpResponse.json({ ...OVERVIEW, suppressed_sessions_7d: 3 }),
+      ),
+    );
+    renderApp("/overview");
+    const link = await screen.findByRole("link", {
+      name: "3 sessions suppressed in the last 7 days",
+    });
+    expect(link).toHaveAttribute("href", "/settings/suppressions");
+  });
+
+  it("leaves out the suppressed line when nothing was suppressed", async () => {
+    server.use(...signedIn());
+    renderApp("/overview");
+    await screen.findByRole("region", { name: "Open alerts" });
+    expect(screen.queryByText(/suppressed in the last/)).not.toBeInTheDocument();
+  });
+
   it("says when nothing needs attention", async () => {
     server.use(
       ...signedIn(),

@@ -214,3 +214,42 @@ describe("policy in the model footer", () => {
     expect(document.querySelector(".model-footer")).not.toHaveTextContent("policy");
   });
 });
+
+describe("suppression notice", () => {
+  const RULE = { id: "9f5f4b7e-0000-4000-8000-000000000001", name: "Nightly backup" };
+
+  it("says a rule lowered the severity of an alert and links to the rule", async () => {
+    server.use(...handlers({ ...ALERT_DETAIL, suppressed_by: RULE }));
+    const { container } = renderApp(ALERT_PATH);
+    await screen.findByText(SCRIPT_TEXT);
+    const link = screen.getByRole("link", { name: "Nightly backup" });
+    expect(link).toHaveAttribute("href", `/settings/suppressions?rule=${RULE.id}`);
+    expect(link.parentElement).toHaveTextContent("Severity lowered by rule Nightly backup.");
+    expect(await axe(container)).toHaveNoViolations();
+  });
+
+  it("says no alert was raised for a session without one", async () => {
+    server.use(...handlers(ALERT_DETAIL, { ...DETAIL, alert: null, suppressed_by: RULE }));
+    renderApp(SESSION_PATH);
+    await screen.findByText(SCRIPT_TEXT);
+    expect(screen.getByRole("link", { name: "Nightly backup" }).parentElement).toHaveTextContent(
+      "Suppressed by rule Nightly backup: no alert raised.",
+    );
+  });
+
+  it("says a rule lowered the severity of a session that has an alert", async () => {
+    server.use(...handlers(ALERT_DETAIL, { ...DETAIL, suppressed_by: RULE }));
+    renderApp(SESSION_PATH);
+    await screen.findByText(SCRIPT_TEXT);
+    expect(screen.getByRole("link", { name: "Nightly backup" }).parentElement).toHaveTextContent(
+      "Severity lowered by rule Nightly backup.",
+    );
+  });
+
+  it("shows nothing when no rule applied", async () => {
+    server.use(...handlers());
+    renderApp(ALERT_PATH);
+    await screen.findByText(SCRIPT_TEXT);
+    expect(screen.queryByText(/by rule/)).not.toBeInTheDocument();
+  });
+});

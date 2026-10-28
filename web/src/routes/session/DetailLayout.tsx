@@ -183,6 +183,20 @@ function TriageActions({ a }: { a: S["AlertDetail"] }) {
   );
 }
 
+/** A rule changed the outcome of this session: no alert, or a lower severity. Links to the rule. */
+function SuppressionNotice({ a, s }: { a?: S["AlertDetail"]; s?: S["SessionDetail"] }) {
+  const ref = a ? a.suppressed_by : s?.suppressed_by;
+  if (!ref) return null;
+  const lowered = a !== undefined || s?.alert != null;
+  return (
+    <p className="notice">
+      {lowered ? "Severity lowered by rule " : "Suppressed by rule "}
+      <Link to={`/settings/suppressions?rule=${ref.id}`}>{ref.name}</Link>
+      {lowered ? "." : ": no alert raised."}
+    </p>
+  );
+}
+
 /** The R and S summary line of the verdict area, shown only with "Show technical details inline". */
 function InlineStats({ d }: { d: S["AlertSnapshot"] | S["SessionScore"] | null | undefined }) {
   if (!d) return null;
@@ -405,6 +419,7 @@ export function DetailLayout({
           )}
         </div>
       </div>
+      <SuppressionNotice a={a} s={s} />
       {lk && (
         <div className="summary-card">
           <VerdictSentence lk={lk} trigger={a?.trigger} activity={activity} />
