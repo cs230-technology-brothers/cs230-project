@@ -6,10 +6,12 @@ codes come back in `PolicyRejected`. Nothing here carries command text.
 
 from datetime import datetime
 from typing import Annotated, Literal
+from uuid import UUID
 
 from pydantic import BaseModel, ConfigDict, Field, StrictInt, StringConstraints, field_validator, model_validator
 
 from rogue_server.api.alerts.schema import Strict
+from rogue_server.api.shared import GroupRef
 from rogue_server.policy import NOTE_MAX
 
 PresetName = Literal["sensitive", "balanced", "conservative"]
@@ -68,6 +70,8 @@ class ActivePolicy(PolicyVersion):
     state: PolicyState
     activated_at: datetime | None
     activated_by: str | None
+    scope: Literal["global", "group"] = "global"  # where this policy is defined: all hosts, or one group's override
+    group_id: UUID | None = None
 
 
 class AlertedOf(BaseModel):
@@ -96,7 +100,12 @@ class PresetInfo(BaseModel):
 
 
 class PolicyOverview(BaseModel):
+    """`group` is the group asked for (null: the global policy). A group without an override has `inherited` true and
+    `active` is then the global policy its hosts follow."""
+
     active: ActivePolicy
+    group: GroupRef | None = None
+    inherited: bool = False
     presets: list[PresetInfo]
     advanced_one_liner: str
     footnote: str
@@ -128,7 +137,11 @@ class Choice(BaseModel):
 
 
 class PreviewRequest(Choice):
+    """With `group_id` the replay covers that group's hosts and compares with what the group is judged by now; without
+    it, every host not covered by a group override."""
+
     days: Annotated[StrictInt, Field(ge=1, le=MAX_DAYS)] = DEFAULT_DAYS
+    group_id: UUID | None = None
 
 
 class SeverityMix(BaseModel):
@@ -208,6 +221,9 @@ class PreviewResult(BaseModel):
 
 
 class PolicyChange(Choice):
+    """With `group_id` this creates that group's override; without it, the global policy."""
+
+    group_id: UUID | None = None
     note: Note
     acknowledged_warnings: Annotated[list[Code], Field(max_length=MAX_ACKNOWLEDGEMENTS)] = []
     confirmation: Annotated[str, StringConstraints(max_length=64)] | None = None
@@ -221,6 +237,22 @@ class PolicyChange(Choice):
 
 
 class RestoreRequest(Strict):
+    note: Note
+
+    @field_validator("note")
+    @classmethod
+    def no_nul(cls, value: str) -> str:
+        if "\x00" in value:
+            raise ValueError("NUL")
+        return value
+
+
+class InheritRequest(BaseModel):
+    """Remove a group's override so its hosts follow the global policy again."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    group_id: UUID
     note: Note
 
     @field_validator("note")

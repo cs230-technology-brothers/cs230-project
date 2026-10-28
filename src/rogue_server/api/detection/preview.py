@@ -15,6 +15,7 @@ from dataclasses import dataclass, field
 from typing import Literal
 
 from sqlalchemy import Connection, Engine, text
+from sqlalchemy.sql.elements import TextClause
 
 from rogue_server import policy
 from rogue_server.aggregate import SEVERITIES, Decision, apply_policy
@@ -45,8 +46,18 @@ CONCURRENT = 2
 _slots = threading.BoundedSemaphore(CONCURRENT)
 
 WINDOW_SQL = "s.purged_at IS NULL AND coalesce(s.last_event_at, s.started_at) >= :since"
-SESSIONS_SQL = text(
-    f"""
+# A group's preview covers the group's hosts; the global one leaves out hosts whose group has its own policy, which a
+# global change does not reach.
+GROUP_SCOPE_SQL = "s.host_id IN (SELECT m.host_id FROM host_group_members m WHERE m.group_id = CAST(:group AS uuid))"
+GLOBAL_SCOPE_SQL = (
+    "NOT EXISTS (SELECT 1 FROM host_group_members m JOIN active_policy ap ON ap.group_id = m.group_id"
+    " WHERE m.host_id = s.host_id)"
+)
+
+
+def sessions_sql(scope_sql: str) -> TextClause:
+    return text(
+        f"""
     SELECT s.id, s.verdict, s.scrub_quarantined AS quarantined, a.status AS alert_status, a.severity AS alert_severity,
            EXISTS (
                SELECT 1 FROM events e
@@ -55,10 +66,10 @@ SESSIONS_SQL = text(
                      SELECT 1 FROM scores x WHERE x.event_id = e.id AND x.model_tag = :tag AND x.runtime = :runtime)
            ) AS scoring
     FROM sessions s LEFT JOIN alerts a ON a.session_pk = s.id
-    WHERE {WINDOW_SQL}
+    WHERE {WINDOW_SQL} AND {scope_sql}
     ORDER BY coalesce(s.last_event_at, s.started_at) DESC, s.id DESC LIMIT :limit
     """
-)
+    )
 
 
 def busy() -> IngestError:
@@ -94,15 +105,31 @@ def _verdicts(counted: Counter[str]) -> VerdictCounts:
 
 
 def _replay(
-    conn: Connection, ctx: store.Context, now_values: dict, values: dict, days: int, cap: int, budget: float
+    conn: Connection,
+    ctx: store.Context,
+    now_values: dict,
+    values: dict,
+    days: int,
+    cap: int,
+    budget: float,
+    group_id: str | None,
 ) -> Impact:
     started = time.monotonic()
     conn.execute(text("SET LOCAL transaction_read_only = on"))
     conn.execute(text(f"SET LOCAL statement_timeout = {STATEMENT_TIMEOUT_MS}"))
     since = conn.execute(text("SELECT now() - make_interval(days => :days)"), {"days": days}).scalar_one()
-    window = {"since": since, "tag": ctx.tag, "runtime": ctx.runtime}
-    in_window = conn.execute(text(f"SELECT count(*) FROM sessions s WHERE {WINDOW_SQL}"), window).scalar_one()
-    sessions = conn.execute(SESSIONS_SQL, {**window, "limit": cap + 1}).all()
+    scope_sql = GLOBAL_SCOPE_SQL if group_id is None else GROUP_SCOPE_SQL
+    window = {
+        "since": since,
+        "tag": ctx.tag,
+        "runtime": ctx.runtime,
+        **({} if group_id is None else {"group": group_id}),
+    }
+    in_window = conn.execute(
+        text(f"SELECT count(*) FROM sessions s WHERE {WINDOW_SQL} AND {scope_sql}"),
+        {k: v for k, v in window.items() if k not in ("tag", "runtime")},
+    ).scalar_one()
+    sessions = conn.execute(sessions_sql(scope_sql), {**window, "limit": cap + 1}).all()
     reason: Literal["session_cap", "time_budget"] | None = "session_cap" if len(sessions) > cap else None
     rule_now, rule_new = policy.policy_of(now_values, ctx.calibration), policy.policy_of(values, ctx.calibration)
     now, new = Tally(), Tally()
@@ -160,10 +187,17 @@ def _replay(
 
 
 def preview(
-    engine: Engine, choice: Choice, days: int, *, cap: int = SESSION_CAP, budget: float = TIME_BUDGET_S
+    engine: Engine,
+    choice: Choice,
+    days: int,
+    *,
+    group_id: str | None = None,
+    cap: int = SESSION_CAP,
+    budget: float = TIME_BUDGET_S,
 ) -> PreviewResult:
     with engine.connect() as conn:
         ctx = store.context(conn)
+        store.group_ref(conn, group_id)
         try:
             kind, _, values = store.candidate(ctx, choice)
         except store.RejectedError as rejected:
@@ -191,7 +225,7 @@ def preview(
         if not _slots.acquire(blocking=False):
             raise busy()
         try:
-            impact = _replay(conn, ctx, store.in_force(conn, ctx), values, days, cap, budget)
+            impact = _replay(conn, ctx, store.in_force(conn, ctx, group_id), values, days, cap, budget, group_id)
         finally:
             _slots.release()
     warnings = []

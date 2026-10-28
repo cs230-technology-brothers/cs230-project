@@ -2,6 +2,8 @@
 versioning and restore, the audit rows and the impact preview over seeded sessions."""
 
 import json
+import secrets
+from collections.abc import Iterator
 from datetime import timedelta
 from typing import Any
 
@@ -600,3 +602,232 @@ def test_the_alert_detail_names_the_policy_from_its_snapshot(authapp: AuthApp, d
         assert body["policy"] == policy_ref, snapshot
         if policy_ref:
             assert body["snapshot"]["policy_hash"] == snapshot["policy_hash"]
+
+
+# --- per-group overrides (migration 0009) ---
+
+GROUPS = "/api/v1/host-groups"
+INHERIT = f"{POLICY}/inherit"
+NOBODY = "00000000-0000-4000-8000-000000000000"
+
+
+@pytest.fixture
+def grouped(authapp: AuthApp, detection: Seed) -> Iterator[Seed]:
+    yield detection
+    authapp.q("DELETE FROM host_group_members")
+    authapp.q("DELETE FROM active_policy WHERE group_id IS NOT NULL")
+    authapp.q("DELETE FROM host_groups")
+
+
+def new_group(authapp: AuthApp, who: tuple[Any, str, str], *hosts: str) -> str:
+    made = authapp.send(who[0], "POST", GROUPS, who[1], {"name": f"grp-{secrets.token_hex(4)}"})
+    assert made.status_code == 201, made.text
+    for host in hosts:
+        put = authapp.send(who[0], "PUT", f"/api/v1/hosts/{host}/group", who[1], {"group_id": made.json()["id"]})
+        assert put.status_code == 200, put.text
+    return made.json()["id"]
+
+
+def override(authapp: AuthApp, who: tuple[Any, str, str], group: str, name: str = "conservative") -> Any:
+    return create(authapp, who, {**preset_body(name, "only for this group"), "group_id": group})
+
+
+def test_a_group_without_an_override_shows_the_global_policy_as_inherited(authapp: AuthApp, grouped: Seed) -> None:
+    who = admin(authapp)
+    group = new_group(authapp, who)
+    create(authapp, who, preset_body("sensitive", "global first"))
+    body = who[0].get(POLICY, params={"group_id": group}).json()
+    assert body["inherited"] is True and body["group"]["id"] == group
+    assert (body["active"]["name"], body["active"]["scope"], body["active"]["group_id"]) == (
+        "Sensitive",
+        "global",
+        None,
+    )
+    plain = who[0].get(POLICY).json()
+    assert (plain["inherited"], plain["group"], plain["active"]["scope"]) == (False, None, "global")
+    assert who[0].get(HISTORY, params={"group_id": group}).json() == {"items": []}
+
+
+def test_an_unknown_group_is_a_404_on_every_route(authapp: AuthApp, grouped: Seed) -> None:
+    who = admin(authapp)
+    for path in (POLICY, HISTORY):
+        assert who[0].get(path, params={"group_id": NOBODY}).json() == {"error": "group_not_found"}
+    assert who[0].get(POLICY, params={"group_id": "nope"}).status_code == 422
+    for path, body in (
+        (PREVIEW, {"preset": "sensitive", "group_id": NOBODY}),
+        (POLICY, {**preset_body(), "group_id": NOBODY}),
+        (INHERIT, {"group_id": NOBODY, "note": "x"}),
+    ):
+        response = authapp.send(who[0], "POST", path, who[1], body)
+        assert (response.status_code, response.json()) == (404, {"error": "group_not_found"}), path
+    assert authapp.q("SELECT count(*) AS n FROM policies WHERE group_id IS NOT NULL")[0].n == 0
+
+
+def test_a_group_override_is_numbered_apart_and_leaves_the_global_policy_alone(authapp: AuthApp, grouped: Seed) -> None:
+    who = admin(authapp)
+    group = new_group(authapp, who)
+    global_one = create(authapp, who, preset_body("balanced", "global")).json()
+    response = override(authapp, who, group)
+    assert response.status_code == 201, response.text
+    made = response.json()
+    assert (made["scope"], made["group_id"], made["version"], made["name"]) == ("group", group, 1, "Conservative")
+    assert made["policy_hash"] == policy.policy_hash(
+        base_calibration_hash=CAL["calibration_hash"],
+        scope=group,
+        version=1,
+        preset="conservative",
+        values=made["values"],
+    )
+    assert who[0].get(POLICY).json()["active"]["id"] == global_one["id"]  # unchanged
+    body = who[0].get(POLICY, params={"group_id": group}).json()
+    assert (body["inherited"], body["active"]["id"], body["group"]["id"]) == (False, made["id"], group)
+    assert [i["id"] for i in who[0].get(HISTORY, params={"group_id": group}).json()["items"]] == [made["id"]]
+    assert made["id"] not in [i["id"] for i in who[0].get(HISTORY).json()["items"]]
+    listed = {g["id"]: g for g in who[0].get(GROUPS).json()["items"]}[group]
+    assert listed["override"] == {"name": "Conservative", "version": 1, "kind": "preset"}
+
+    second = override(authapp, who, group, "sensitive").json()
+    assert second["version"] == 2 and second["id"] != made["id"]
+    (row,) = authapp.audit("policy.override.create", target_id=str(second["id"]))
+    assert row.detail["group_id"] == group and row.detail["previous_policy_id"] == made["id"]
+    assert row.detail["note_length"] == len("only for this group") and "only for" not in json.dumps(row.detail)
+    assert authapp.audit("policy.create", target_id=str(second["id"])) == []
+
+
+def test_restoring_a_group_version_stays_in_the_group(authapp: AuthApp, grouped: Seed) -> None:
+    who = admin(authapp)
+    group = new_group(authapp, who)
+    first = override(authapp, who, group).json()
+    global_now = create(authapp, who, preset_body("sensitive", "global")).json()
+    override(authapp, who, group, "sensitive")
+    response = authapp.send(who[0], "POST", f"{POLICY}/{first['id']}/restore", who[1], {"note": "back"})
+    assert response.status_code == 201, response.text
+    restored = response.json()
+    assert (restored["scope"], restored["group_id"], restored["version"], restored["name"]) == (
+        "group",
+        group,
+        3,
+        "Conservative",
+    )
+    assert who[0].get(POLICY).json()["active"]["id"] == global_now["id"]
+    (row,) = authapp.audit("policy.override.restore", target_id=str(restored["id"]))
+    assert row.detail["restored_from"] == first["id"] and row.detail["group_id"] == group
+    assert authapp.audit("policy.restore", target_id=str(restored["id"])) == []
+
+
+def test_removing_an_override_returns_to_the_global_policy_and_keeps_the_note_in_the_audit(
+    authapp: AuthApp, grouped: Seed
+) -> None:
+    who = admin(authapp)
+    group = new_group(authapp, who)
+    made = override(authapp, who, group).json()
+    removed = authapp.send(who[0], "POST", INHERIT, who[1], {"group_id": group, "note": "pilot ended"})
+    assert removed.status_code == 200, removed.text
+    assert removed.json()["scope"] == "global"
+    body = who[0].get(POLICY, params={"group_id": group}).json()
+    assert body["inherited"] is True and body["active"]["scope"] == "global"
+    assert [i["active"] for i in who[0].get(HISTORY, params={"group_id": group}).json()["items"]] == [False]
+    assert {g["id"]: g for g in who[0].get(GROUPS).json()["items"]}[group]["override"] is None
+    (row,) = authapp.audit("policy.override.remove", target_id=group)
+    assert (row.target_type, row.actor_type) == ("host_group", "user")
+    assert row.detail == {"removed_policy_id": made["id"], "removed_version": 1, "note": "pilot ended"}
+
+    again = authapp.send(who[0], "POST", INHERIT, who[1], {"group_id": group, "note": "twice"})
+    assert (again.status_code, again.json()) == (409, {"error": "no_override"})
+    assert len(authapp.audit("policy.override.remove", target_id=group)) == 1
+
+    next_one = override(authapp, who, group, "sensitive").json()  # a new override continues the numbering
+    assert next_one["version"] == 2
+
+
+def test_the_group_policy_writes_are_admin_only_and_need_the_csrf_token(authapp: AuthApp, grouped: Seed) -> None:
+    who = admin(authapp)
+    group = new_group(authapp, who)
+    override(authapp, who, group)
+    analyst, csrf, _ = authapp.signed_in("analyst")
+    calls = [
+        (POLICY, {**preset_body(), "group_id": group}),
+        (PREVIEW, {"preset": "sensitive", "group_id": group}),
+        (INHERIT, {"group_id": group, "note": "x"}),
+    ]
+    for path, body in calls:
+        assert authapp.send(analyst, "POST", path, csrf, body).status_code == 403, path
+        assert authapp.send(who[0], "POST", path, None, body).status_code == 403, path
+        assert authapp.send(who[0], "POST", path, "wrong", body).status_code == 403, path
+        assert authapp.new_client().post(path, json=body).status_code == 401, path
+    assert authapp.new_client().get(POLICY, params={"group_id": group}).status_code == 401
+    assert authapp.audit("policy.override.remove", target_id=group) == []
+    assert authapp.q("SELECT count(*) AS n FROM active_policy WHERE group_id IS NOT NULL")[0].n == 1
+    assert analyst.get(POLICY, params={"group_id": group}).status_code == 200  # analysts read
+
+
+def test_inherit_validates_its_body(authapp: AuthApp, grouped: Seed) -> None:
+    who = admin(authapp)
+    group = new_group(authapp, who)
+    override(authapp, who, group)
+    for body in ({"group_id": group}, {"note": "x"}, {"group_id": None, "note": "x"}, {"group_id": group, "note": ""}):
+        assert authapp.send(who[0], "POST", INHERIT, who[1], body).status_code == 422, body
+    extra = {"group_id": group, "note": "x", "force": True}
+    assert authapp.send(who[0], "POST", INHERIT, who[1], extra).status_code == 422
+    assert authapp.send(who[0], "POST", INHERIT, who[1], {"group_id": group, "note": "a\x00b"}).status_code == 422
+    assert authapp.q("SELECT count(*) AS n FROM active_policy WHERE group_id IS NOT NULL")[0].n == 1
+
+
+def test_deleting_an_empty_group_takes_its_override_with_it(authapp: AuthApp, grouped: Seed) -> None:
+    who = admin(authapp)
+    group = new_group(authapp, who)
+    made = override(authapp, who, group).json()
+    deleted = authapp.send(who[0], "DELETE", f"{GROUPS}/{group}", who[1])
+    assert deleted.status_code == 204
+    assert authapp.q("SELECT 1 FROM active_policy WHERE group_id IS NOT NULL") == []
+    assert authapp.q("SELECT 1 FROM policies WHERE id = :p", p=made["id"])  # the version stays as history
+    assert authapp.audit("host_group.deleted", target_id=group)[0].detail["override_policy_id"] == made["id"]
+    assert who[0].get(POLICY, params={"group_id": group}).status_code == 404
+
+
+def group_scenario(seed: Seed, group_host: str, other_host: str) -> None:
+    release = Release(DEFAULT_RELEASE, CAL["calibration_hash"])
+    seeded_session(seed, group_host, release, [9.0] * 4)  # short
+    seeded_session(seed, group_host, release, [9.0] * 12, verdict="agent", alert="medium")
+    seeded_session(seed, other_host, release, [9.0] * 8, verdict="agent", alert="medium")
+
+
+def test_a_group_preview_covers_only_the_groups_hosts(authapp: AuthApp, grouped: Seed) -> None:
+    who = admin(authapp)
+    in_group, outside = grouped.host(), grouped.host()
+    group = new_group(authapp, who, in_group)
+    before_group = run_preview(authapp, who, {"preset": "sensitive", "group_id": group})["impact"]
+    assert before_group["sessions_in_window"] == 0
+    group_scenario(grouped, in_group, outside)
+    impact = run_preview(authapp, who, {"preset": "sensitive", "group_id": group})["impact"]
+    assert (impact["sessions_in_window"], impact["sessions_evaluated"]) == (2, 2)
+    assert impact["now"]["total"] == 1 and impact["candidate"]["total"] == 2
+    assert (impact["added"]["count"], impact["removed"]["count"]) == (1, 0)
+
+
+def test_a_global_preview_leaves_out_hosts_whose_group_has_its_own_policy(authapp: AuthApp, grouped: Seed) -> None:
+    who = admin(authapp)
+    in_group, outside = grouped.host(), grouped.host()
+    group = new_group(authapp, who, in_group)
+    before = run_preview(authapp, who, {"preset": "sensitive"})["impact"]
+    group_scenario(grouped, in_group, outside)
+    inheriting = run_preview(authapp, who, {"preset": "sensitive"})["impact"]
+    assert change(inheriting, before, "sessions_in_window") == 3  # the group has no override yet
+    assert override(authapp, who, group).status_code == 201
+    scoped = run_preview(authapp, who, {"preset": "sensitive"})["impact"]
+    assert change(scoped, before, "sessions_in_window") == 1  # only the host outside the group
+
+
+def test_a_group_preview_compares_with_what_the_group_is_judged_by(authapp: AuthApp, grouped: Seed) -> None:
+    who = admin(authapp)
+    in_group, outside = grouped.host(), grouped.host()
+    group = new_group(authapp, who, in_group)
+    group_scenario(grouped, in_group, outside)
+    create(authapp, who, preset_body("sensitive", "global"))
+    inherited = run_preview(authapp, who, {"preset": "sensitive", "group_id": group})["impact"]
+    assert inherited["now"] == inherited["candidate"]  # the group follows the global Sensitive
+    override(authapp, who, group, "conservative")
+    own = run_preview(authapp, who, {"preset": "conservative", "group_id": group})["impact"]
+    assert own["now"] == own["candidate"] and (own["added"]["count"], own["removed"]["count"]) == (0, 0)
+    versus_global = run_preview(authapp, who, {"preset": "sensitive", "group_id": group})["impact"]
+    assert versus_global["now"] != versus_global["candidate"] or versus_global["added"]["count"] > 0

@@ -1,7 +1,11 @@
 """Detection policy queries: what is in force, the presets, the history and the two writes (create, restore).
 
 Each write is one transaction: the next version (numbered under a lock), the pointer move and the audit row commit
-together. The audit detail has codes, ids and the note's length, never the note.
+together. The audit detail has codes, ids and the note's length, never the note, except when a group override is
+removed: that leaves no policy row to hold the note, so the audit row keeps it.
+
+Scopes: the global policy (`group_id` None) and one override per host group. A group without an override inherits the
+global policy; a group's versions are numbered apart from the global ones.
 """
 
 import logging
@@ -25,8 +29,9 @@ from rogue_server.api.detection.schema import (
     PresetInfo,
     PresetMetrics,
 )
+from rogue_server.api.hostgroups.store import GroupNotFoundError
 from rogue_server.api.ingest.auth import audit
-from rogue_server.api.shared import PolicyRef
+from rogue_server.api.shared import GroupRef, PolicyRef
 from rogue_server.calibration import presets as presets_file
 
 log = logging.getLogger("rogue.policy")
@@ -164,33 +169,40 @@ def _version(row: Any, active_id: int | None, created_by: str | None) -> PolicyV
     )
 
 
-def _active(conn: Connection, ctx: Context) -> ActivePolicy:
+def _implicit(ctx: Context) -> ActivePolicy:
+    return ActivePolicy(
+        id=None,
+        version=None,
+        kind="preset",
+        preset="balanced",
+        name="Balanced",
+        basis="calibrated",
+        values=_values(policy.balanced_values(ctx.calibration)),
+        note=None,
+        created_by=None,
+        created_at=None,
+        policy_hash=None,
+        base_calibration_hash=ctx.calibration_hash,
+        active=True,
+        state="implicit",
+        activated_at=None,
+        activated_by=None,
+    )
+
+
+def _stored_active(conn: Connection, ctx: Context, group_id: str | None) -> ActivePolicy | None:
+    """The policy active in exactly this scope, or None."""
     row = conn.execute(
         text(
             f"SELECT {policy_store.COLUMNS}, a.activated_at, u.email AS created_by_email,"
             " au.email AS activated_by_email FROM active_policy a JOIN policies p ON p.id = a.policy_id"
             " LEFT JOIN users u ON u.id = p.created_by LEFT JOIN users au ON au.id = a.activated_by"
-        )
+            " WHERE a.group_id IS NOT DISTINCT FROM CAST(:group AS uuid)"
+        ),
+        {"group": group_id},
     ).one_or_none()
     if row is None:
-        return ActivePolicy(
-            id=None,
-            version=None,
-            kind="preset",
-            preset="balanced",
-            name="Balanced",
-            basis="calibrated",
-            values=_values(policy.balanced_values(ctx.calibration)),
-            note=None,
-            created_by=None,
-            created_at=None,
-            policy_hash=None,
-            base_calibration_hash=ctx.calibration_hash,
-            active=True,
-            state="implicit",
-            activated_at=None,
-            activated_by=None,
-        )
+        return None
     found = policy_store.stored(row)
     refused = policy_store.refusal(found, ctx.calibration)
     base = _version(row, found.id, row.created_by_email)
@@ -199,14 +211,36 @@ def _active(conn: Connection, ctx: Context) -> ActivePolicy:
         state="stored" if refused is None else "refused",
         activated_at=row.activated_at,
         activated_by=row.activated_by_email,
+        scope="group" if group_id is not None else "global",
+        group_id=group_id,
     )
+
+
+def _active(conn: Connection, ctx: Context, group_id: str | None = None) -> tuple[ActivePolicy, bool]:
+    """The policy shown for a scope, and whether it is inherited (a group with no override shows the global one)."""
+    found = _stored_active(conn, ctx, group_id)
+    if found is not None:
+        return found, False
+    if group_id is None:
+        return _implicit(ctx), False
+    return _active(conn, ctx)[0], True
+
+
+def group_ref(conn: Connection, group_id: str | None) -> GroupRef | None:
+    """The group, None for the global scope; GroupNotFoundError when it does not exist."""
+    if group_id is None:
+        return None
+    row = conn.execute(text("SELECT id, name FROM host_groups WHERE id = :id"), {"id": group_id}).one_or_none()
+    if row is None:
+        raise GroupNotFoundError
+    return GroupRef(id=row.id, name=row.name)
 
 
 def active_ref(conn: Connection) -> PolicyRef | None:
     """The policy the worker applies (the implicit Balanced when the stored one is refused); null without a
     calibration."""
     try:
-        active = _active(conn, context(conn))
+        active = _active(conn, context(conn))[0]
     except NoCalibrationError:
         return None
     if active.state == "refused":
@@ -214,11 +248,13 @@ def active_ref(conn: Connection) -> PolicyRef | None:
     return PolicyRef(name=active.name, version=active.version, kind=active.kind)
 
 
-def in_force(conn: Connection, ctx: Context) -> dict[str, Any]:
-    """The values the worker applies right now: the active policy if it accepts it, else the implicit Balanced."""
-    found = policy_store.load_active(conn)
-    if found is not None and policy_store.refusal(found, ctx.calibration) is None:
-        return found.values
+def in_force(conn: Connection, ctx: Context, group_id: str | None = None) -> dict[str, Any]:
+    """The values the worker applies right now to a group's hosts (None: hosts outside any override): the group's
+    override if it accepts it, else the global policy if it accepts it, else the implicit Balanced."""
+    for scope in (group_id, None) if group_id is not None else (None,):
+        found = policy_store.load_active(conn, scope)
+        if found is not None and policy_store.refusal(found, ctx.calibration) is None:
+            return found.values
     return policy.balanced_values(ctx.calibration)
 
 
@@ -250,12 +286,15 @@ def preset_infos(ctx: Context) -> list[PresetInfo]:
     return out
 
 
-def overview(engine: Engine) -> PolicyOverview:
+def overview(engine: Engine, group_id: str | None = None) -> PolicyOverview:
     with engine.connect() as conn:
         ctx = context(conn)
-        active = _active(conn, ctx)
+        group = group_ref(conn, group_id)
+        active, inherited = _active(conn, ctx, group_id)
     return PolicyOverview(
         active=active,
+        group=group,
+        inherited=inherited,
         presets=preset_infos(ctx),
         advanced_one_liner=presets_file.ADVANCED_ONE_LINER,
         footnote=presets_file.FOOTNOTE,
@@ -268,15 +307,21 @@ def overview(engine: Engine) -> PolicyOverview:
     )
 
 
-def history(engine: Engine) -> PolicyHistory:
+def history(engine: Engine, group_id: str | None = None) -> PolicyHistory:
+    """The versions of one scope, newest first."""
     with engine.connect() as conn:
-        active_id = conn.execute(text("SELECT policy_id FROM active_policy")).scalar()
+        group_ref(conn, group_id)
+        active_id = conn.execute(
+            text("SELECT policy_id FROM active_policy WHERE group_id IS NOT DISTINCT FROM CAST(:group AS uuid)"),
+            {"group": group_id},
+        ).scalar()
         rows = conn.execute(
             text(
                 f"SELECT {policy_store.COLUMNS}, u.email AS created_by_email FROM policies p"
-                " LEFT JOIN users u ON u.id = p.created_by WHERE p.group_id IS NULL ORDER BY p.id DESC LIMIT :limit"
+                " LEFT JOIN users u ON u.id = p.created_by"
+                " WHERE p.group_id IS NOT DISTINCT FROM CAST(:group AS uuid) ORDER BY p.id DESC LIMIT :limit"
             ),
-            {"limit": HISTORY_MAX},
+            {"group": group_id, "limit": HISTORY_MAX},
         ).all()
     return PolicyHistory(items=[_version(r, active_id, r.created_by_email) for r in rows])
 
@@ -291,6 +336,7 @@ def _audit(conn: Connection, action: str, created: policy_store.Stored, actor: A
         target_id=str(created.id),
         ip=actor.ip,
         detail={
+            "group_id": created.group_id,
             "version": created.version,
             "policy_hash": created.policy_hash,
             "kind": created.kind,
@@ -301,7 +347,14 @@ def _audit(conn: Connection, action: str, created: policy_store.Stored, actor: A
 
 
 def _activate(
-    conn: Connection, ctx: Context, kind: str, preset: str | None, values: dict[str, Any], note: str, actor: Actor
+    conn: Connection,
+    ctx: Context,
+    kind: str,
+    preset: str | None,
+    values: dict[str, Any],
+    note: str,
+    actor: Actor,
+    group_id: str | None,
 ) -> tuple[policy_store.Stored, int | None]:
     created = policy_store.insert_version(
         conn,
@@ -311,15 +364,38 @@ def _activate(
         base_calibration_hash=ctx.calibration_hash,
         note=note,
         created_by=actor.user_id,
+        group_id=group_id,
     )
-    return created, policy_store.activate(conn, created.id, actor.user_id)
+    return created, policy_store.activate(conn, created.id, actor.user_id, group_id)
+
+
+def _action(base: str, group_id: str | None) -> str:
+    """`policy.create` for the global policy, `policy.override.create` for a group's."""
+    return base if group_id is None else base.replace("policy.", "policy.override.")
+
+
+def _lock_group(conn: Connection, group_id: str | None) -> None:
+    """The group must exist and stay until this transaction ends."""
+    if group_id is not None and (
+        conn.execute(text("SELECT 1 FROM host_groups WHERE id = :id FOR KEY SHARE"), {"id": group_id}).first() is None
+    ):
+        raise GroupNotFoundError
 
 
 def create(
-    engine: Engine, choice: Choice, *, note: str, acknowledged: list[str], confirmation: str | None, actor: Actor
+    engine: Engine,
+    choice: Choice,
+    *,
+    note: str,
+    acknowledged: list[str],
+    confirmation: str | None,
+    actor: Actor,
+    group_id: str | None = None,
 ) -> ActivePolicy:
+    """A new version in a scope (the global one, or a group's override) that becomes its active policy."""
     with engine.begin() as conn:
         ctx = context(conn)
+        _lock_group(conn, group_id)
         kind, preset, values = candidate(ctx, choice)
         found = policy.validate(values, ctx.calibration)
         if found.errors:
@@ -330,34 +406,40 @@ def create(
             missing.append(CONFIRMATION_CODE)
         if missing:
             raise RejectedError("acknowledgement_required", missing=missing)
-        created, previous = _activate(conn, ctx, kind, preset, values, note, actor)
+        created, previous = _activate(conn, ctx, kind, preset, values, note, actor, group_id)
         _audit(
             conn,
-            "policy.create",
+            _action("policy.create", group_id),
             created,
             actor,
             {"previous_policy_id": previous, "acknowledged": sorted(set(acknowledged)), "note_length": len(note)},
         )
-        return _active(conn, ctx)
+        return _stored_active(conn, ctx, group_id) or _implicit(ctx)
 
 
 def restore(engine: Engine, policy_id: int, *, note: str, actor: Actor) -> ActivePolicy:
-    """A new version copying an old one, which becomes the active policy."""
+    """A new version copying an old one, which becomes the active policy of the same scope."""
     with engine.begin() as conn:
         ctx = context(conn)
         source = policy_store.get(conn, policy_id)
-        if source is None or source.group_id is not None:
+        if source is None:
             raise PolicyNotFoundError
+        try:
+            _lock_group(conn, source.group_id)
+        except GroupNotFoundError:
+            raise PolicyNotFoundError from None
         if source.base_calibration_hash != ctx.calibration_hash:
             raise ConflictError("other_calibration")
         if not policy_store.intact(source):
             raise ConflictError("hash_mismatch")
         if not policy.validate(source.values, ctx.calibration).ok:
             raise ConflictError("invalid_policy")
-        created, previous = _activate(conn, ctx, source.kind, source.preset, source.values, note, actor)
+        created, previous = _activate(
+            conn, ctx, source.kind, source.preset, source.values, note, actor, source.group_id
+        )
         _audit(
             conn,
-            "policy.restore",
+            _action("policy.restore", source.group_id),
             created,
             actor,
             {
@@ -367,4 +449,26 @@ def restore(engine: Engine, policy_id: int, *, note: str, actor: Actor) -> Activ
                 "note_length": len(note),
             },
         )
-        return _active(conn, ctx)
+        return _stored_active(conn, ctx, source.group_id) or _implicit(ctx)
+
+
+def inherit(engine: Engine, group_id: str, *, note: str, actor: Actor) -> ActivePolicy:
+    """Remove a group's override: its hosts follow the global policy again. Returns the global policy."""
+    with engine.begin() as conn:
+        ctx = context(conn)
+        _lock_group(conn, group_id)
+        removed_id = policy_store.deactivate(conn, group_id)
+        removed = policy_store.get(conn, removed_id) if removed_id is not None else None
+        if removed is None:
+            raise ConflictError("no_override")
+        audit(
+            conn,
+            "policy.override.remove",
+            actor_type="user",
+            actor_id=actor.user_id,
+            target_type="host_group",
+            target_id=group_id,
+            ip=actor.ip,
+            detail={"removed_policy_id": removed.id, "removed_version": removed.version, "note": note},
+        )
+        return _active(conn, ctx)[0]
