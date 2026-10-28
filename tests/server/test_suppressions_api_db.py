@@ -272,14 +272,14 @@ def test_the_preview_lists_the_sessions_the_conditions_match_by_id_only(rules: A
     b = commands(seed, one, "apt-get update", "ls -la")
     c = commands(seed, two, "apt-get update", uid=0)
     old = commands(seed, one, "apt-get update", days_ago=20)
-    analyst = rules.signed_in("analyst")
-    by_pattern = preview(rules, analyst, pattern="apt-get ", pattern_kind="prefix")
+    admin = rules.signed_in("admin")
+    by_pattern = preview(rules, admin, pattern="apt-get ", pattern_kind="prefix")
     assert set(by_pattern["session_ids"]) == {a, c} and b not in by_pattern["session_ids"]
     assert old not in by_pattern["session_ids"] and by_pattern["matched"] == 2
-    assert set(preview(rules, analyst, pattern="apt-get", days=30)["session_ids"]) == {a, c, old}
-    assert set(preview(rules, analyst, host_id=one, pattern="apt-get")["session_ids"]) == {a}
-    assert set(preview(rules, analyst, uid=0)["session_ids"]) == {c}
-    assert set(preview(rules, analyst, host_id=one)["session_ids"]) == {a, b}
+    assert set(preview(rules, admin, pattern="apt-get", days=30)["session_ids"]) == {a, c, old}
+    assert set(preview(rules, admin, host_id=one, pattern="apt-get")["session_ids"]) == {a}
+    assert set(preview(rules, admin, uid=0)["session_ids"]) == {c}
+    assert set(preview(rules, admin, host_id=one)["session_ids"]) == {a, b}
     assert set(by_pattern) == {"days", "matched", "limit", "session_ids", "truncated"}
 
 
@@ -295,15 +295,15 @@ def test_the_preview_uses_the_workers_semantics(rules: AuthApp) -> None:
     seed.event(exec_only, 1, "exec", "apt-get update")
     empty = seed.session(host, last=datetime.now(UTC))
     long_line = commands(seed, host, "apt-get " + "x" * suppression.MAX_EVENT_CHARS)
-    analyst = rules.signed_in("analyst")
-    found = set(preview(rules, analyst, pattern="apt-get")["session_ids"])
+    admin = rules.signed_in("admin")
+    found = set(preview(rules, admin, pattern="apt-get")["session_ids"])
     assert mixed not in found  # one command does not match
     assert nested in found  # a nested unit is not scored, so only the typed line counts
     assert quarantined not in found and exec_only not in found and empty not in found and long_line not in found
-    assert set(preview(rules, analyst, pattern="APT-GET")["session_ids"]) == set()  # case-sensitive
-    assert set(preview(rules, analyst, pattern="apt-get", pattern_kind="prefix")["session_ids"]) == {nested}
-    assert preview(rules, analyst, pattern="%%%")["session_ids"] == []  # a literal, not a LIKE wildcard
-    assert preview(rules, analyst, pattern=".*.*")["session_ids"] == []  # not a regular expression
+    assert set(preview(rules, admin, pattern="APT-GET")["session_ids"]) == set()  # case-sensitive
+    assert set(preview(rules, admin, pattern="apt-get", pattern_kind="prefix")["session_ids"]) == {nested}
+    assert preview(rules, admin, pattern="%%%")["session_ids"] == []  # a literal, not a LIKE wildcard
+    assert preview(rules, admin, pattern=".*.*")["session_ids"] == []  # not a regular expression
 
 
 def test_the_preview_is_bounded_and_validated(rules: AuthApp, monkeypatch: pytest.MonkeyPatch) -> None:
@@ -315,11 +315,11 @@ def test_the_preview_is_bounded_and_validated(rules: AuthApp, monkeypatch: pytes
     host = seed.host()
     for _ in range(4):
         commands(seed, host, "ls")
-    analyst = rules.signed_in("analyst")
-    got = preview(rules, analyst, uid=1000)
+    admin = rules.signed_in("admin")
+    got = preview(rules, admin, uid=1000)
     assert (got["matched"], len(got["session_ids"]), got["truncated"]) == (3, 2, True)
     for bad in ({}, {"uid": 1000, "days": 0}, {"uid": 1000, "days": 31}, {"pattern": "ab"}, {"uid": 1000, "x": 1}):
-        assert rules.send(analyst[0], "POST", f"{RULES}/preview", analyst[1], bad).status_code == 422, bad
+        assert rules.send(admin[0], "POST", f"{RULES}/preview", admin[1], bad).status_code == 422, bad
     assert rules.new_client().post(f"{RULES}/preview", json={"uid": 1}).status_code == 401
 
 
@@ -329,7 +329,51 @@ def test_the_preview_filters_by_host_group(rules: AuthApp) -> None:
     group = rules.q("INSERT INTO host_groups (name) VALUES (:n) RETURNING id", n=unique("g"))[0].id
     rules.q("INSERT INTO host_group_members (host_id, group_id) VALUES (:h, :g)", h=inside, g=group)
     a, _b = commands(seed, inside, "ls"), commands(seed, outside, "ls")
-    assert preview(rules, rules.signed_in("analyst"), group_id=str(group))["session_ids"] == [a]
+    assert preview(rules, rules.signed_in("admin"), group_id=str(group))["session_ids"] == [a]
+
+
+def test_the_preview_is_admin_only(rules: AuthApp) -> None:
+    analyst, csrf, _ = rules.signed_in("analyst")
+    response = rules.send(analyst, "POST", f"{RULES}/preview", csrf, {"uid": 1000})
+    assert (response.status_code, response.json()) == (403, {"error": "forbidden"})
+    assert rules.audit("authz.denied", target_id=f"POST {RULES}/preview")
+
+
+def test_only_two_previews_run_at_once(rules: AuthApp) -> None:
+    from rogue_server.api.suppressions import store
+
+    admin = rules.signed_in("admin")
+    for _ in range(store.CONCURRENT):
+        assert store._slots.acquire(blocking=False)
+    try:
+        response = rules.send(admin[0], "POST", f"{RULES}/preview", admin[1], {"uid": 1000})
+        assert (response.status_code, response.json()) == (429, {"error": "preview_busy"})
+        assert response.headers["Retry-After"] == "5"
+    finally:
+        for _ in range(store.CONCURRENT):
+            store._slots.release()
+    assert preview(rules, admin, uid=1000)["matched"] == 0
+
+
+def test_a_slow_preview_is_cut_off_by_the_statement_timeout_and_frees_its_slot(
+    rules: AuthApp, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from rogue_server.api.suppressions import store
+
+    real_text = store.text
+    slow = "WHERE (SELECT pg_sleep(1)) IS NOT NULL AND coalesce(s.last_event_at"
+    monkeypatch.setattr(
+        store,
+        "text",
+        lambda sql, *a, **k: real_text(sql.replace("WHERE coalesce(s.last_event_at", slow), *a, **k),
+    )
+    monkeypatch.setattr(store, "STATEMENT_TIMEOUT_MS", 100)
+    admin = rules.signed_in("admin")
+    for _ in range(store.CONCURRENT + 1):  # a leaked slot would turn the third into a 429
+        response = rules.send(admin[0], "POST", f"{RULES}/preview", admin[1], {"uid": 1000})
+        assert (response.status_code, response.json()) == (503, {"error": "preview_timeout"})
+    monkeypatch.undo()
+    assert preview(rules, admin, uid=1000)["matched"] == 0
 
 
 def test_the_session_and_alert_detail_name_the_rule(rules: AuthApp) -> None:

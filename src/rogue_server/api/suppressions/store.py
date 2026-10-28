@@ -5,19 +5,27 @@ runs the same literal test as the worker (`rogue_server.suppression`): a session
 command that would be scored matches it.
 """
 
+import threading
 from typing import Any
 from uuid import UUID
 
+from psycopg.errors import QueryCanceled
 from sqlalchemy import Connection, Engine, text
+from sqlalchemy.exc import OperationalError
 
 from rogue_server import suppression
 from rogue_server.api.hosts.store import Actor
 from rogue_server.api.ingest.auth import audit
+from rogue_server.api.ingest.errors import IngestError
 from rogue_server.api.suppressions.schema import Conditions, CreateRule, Preview, Rule, ScopeRef, UpdateRule
 
 RULES_LOCK = 5_207_011  # serializes creates, so the cap holds
 PREVIEW_SCAN = 5000  # candidate sessions looked at
 PREVIEW_IDS = 100  # ids returned
+STATEMENT_TIMEOUT_MS = 8000
+CONCURRENT = 2  # previews at once, per process
+
+_slots = threading.BoundedSemaphore(CONCURRENT)
 
 
 class RuleNotFoundError(Exception):
@@ -244,9 +252,23 @@ def preview(engine: Engine, conditions: Conditions, days: int) -> Preview:
                AND bool_and(e.status <> 'quarantined' AND length(e.text) <= :max_chars AND {hit})
             ORDER BY c.at DESC, c.id DESC
         """
-    with engine.connect() as conn:
-        ids = [r.id for r in conn.execute(text(sql), params)]
-        scanned = conn.execute(text(f"WITH cand AS ({candidates}) SELECT count(*) FROM cand"), params).scalar_one()
+    if not _slots.acquire(blocking=False):
+        raise IngestError(429, "preview_busy", {"Retry-After": "5"})
+    try:
+        with engine.connect() as conn:
+            conn.execute(text("SET LOCAL transaction_read_only = on"))
+            conn.execute(text(f"SET LOCAL statement_timeout = {STATEMENT_TIMEOUT_MS}"))
+            try:
+                ids = [r.id for r in conn.execute(text(sql), params)]
+                scanned = conn.execute(
+                    text(f"WITH cand AS ({candidates}) SELECT count(*) FROM cand"), params
+                ).scalar_one()
+            except OperationalError as error:
+                if not isinstance(error.orig, QueryCanceled):
+                    raise
+                raise IngestError(503, "preview_timeout", {"Retry-After": "30"}) from None
+    finally:
+        _slots.release()
     return Preview(
         days=days,
         matched=len(ids),

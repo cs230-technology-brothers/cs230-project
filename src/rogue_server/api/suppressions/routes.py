@@ -1,8 +1,9 @@
-"""Suppression rule routes (architecture.md, "Suppression rules"): analysts read and preview; admins write.
+"""Suppression rule routes (architecture.md, "Suppression rules"): analysts read; admins write and preview.
 
 A rule only changes whether the worker opens or raises an alert; the session is still scored and stored.
 Admin routes depend on `guard.admin`, which also enforces CSRF on the unsafe methods. The preview is a POST (it takes
-a body) and so is CSRF-checked too, but it writes nothing.
+a body) and so is CSRF-checked too, but it writes nothing. It scans sessions and events, so it is admin only (only
+admins can save a rule) and bounded: a statement timeout and two at once.
 """
 
 from typing import Annotated
@@ -20,7 +21,7 @@ from rogue_server.api.suppressions.schema import CreateRule, Preview, PreviewReq
 router = APIRouter(
     prefix="/api/v1/suppressions",
     tags=["suppressions"],
-    responses={code: {"model": ErrorBody} for code in (401, 403, 404, 409, 422, 429)},
+    responses={code: {"model": ErrorBody} for code in (401, 403, 404, 409, 422, 429, 503)},
 )
 Analyst = Annotated[session.Principal, Depends(guard.analyst)]
 Admin = Annotated[session.Principal, Depends(guard.admin)]
@@ -50,8 +51,9 @@ def create_rule(body: CreateRule, request: Request, principal: Admin) -> Rule:
 
 
 @router.post("/preview", response_model=Preview)
-def preview_rule(body: PreviewRequest, request: Request, _: Analyst) -> Preview:
-    """Which sessions of the last `days` (1 to 30) the conditions would match now. Session ids only."""
+def preview_rule(body: PreviewRequest, request: Request, _: Admin) -> Preview:
+    """Which sessions of the last `days` (1 to 30) the conditions would match now. Session ids only. 429
+    `preview_busy` when two previews are running; 503 `preview_timeout` when the scan exceeds its time limit."""
     return store.preview(engine_of(request), body, body.days)
 
 
