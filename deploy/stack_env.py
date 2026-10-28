@@ -38,6 +38,16 @@ DEV_VALUES = {
     "ROGUE_MODELS_SOURCE": "../runs",  # reuses the cached tarball; `models` writes runs/serving/
     "ROGUE_MODELS_USER": f"{os.getuid()}:{os.getgid()}",  # so `models` may write to the bind mount
     "ROGUE_REPLAY_URL": "http://proxy:8080",  # the proxy service on the front network
+    "COMPOSE_PROFILES": "mail",  # the dev mail catcher
+}
+
+# Optional variables that the template only shows commented: `--dev` appends them as active lines (the SMTP settings
+# that point at the dev mail catcher).
+DEV_APPEND = {
+    "ROGUE_SMTP_HOST": "mailpit",
+    "ROGUE_SMTP_PORT": "1025",
+    "ROGUE_SMTP_SECURITY": "none",
+    "ROGUE_SMTP_FROM": "rogue@rogue.localhost",
 }
 
 
@@ -105,6 +115,16 @@ def render(template: str, dev: bool, old: dict[str, str] | None = None) -> tuple
             else:
                 report.added.append(name)
         lines.append(line)
+    if dev:
+        lines += ["", "# Development mail catcher (just stack-env-dev)"]
+        for name, value in DEV_APPEND.items():
+            seen.add(name)
+            lines.append(f"{name}={value}")
+            previous = old.get(name)
+            if previous is None:
+                report.added.append(name)
+            else:
+                (report.kept if previous == value else report.updated).append(name)
     missing = sorted((overrides.keys() | ({ENROLL_TOKEN} if dev else set())) - seen)
     if missing:
         raise SystemExit(f"stack-env: the template lacks {', '.join(missing)}")

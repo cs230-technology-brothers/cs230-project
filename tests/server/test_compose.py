@@ -32,10 +32,24 @@ def test_no_service_uses_env_file() -> None:
 
 
 def test_phase_1_services() -> None:
-    assert set(SERVICES) == {"db", "migrate", "models", "api", "worker", "proxy", "db-test", "replay"}
+    assert set(SERVICES) == {
+        "db",
+        "migrate",
+        "models",
+        "api",
+        "worker",
+        "notifier",
+        "proxy",
+        "db-test",
+        "replay",
+        "mailpit",
+    }
     assert SERVICES["db-test"]["profiles"] == ["test"]
     assert SERVICES["replay"]["profiles"] == ["dev"]
-    assert all("profiles" not in spec for name, spec in SERVICES.items() if name not in ("db-test", "replay"))
+    assert SERVICES["mailpit"]["profiles"] == ["mail"]
+    assert all(
+        "profiles" not in spec for name, spec in SERVICES.items() if name not in ("db-test", "replay", "mailpit")
+    )
 
 
 def test_secrets_reach_only_their_services() -> None:
@@ -46,17 +60,23 @@ def test_secrets_reach_only_their_services() -> None:
     assert services_with("ROGUE_DB_OWNER_PASSWORD") == {"migrate"}
     assert services_with("ROGUE_DB_API_PASSWORD") == {"migrate"}
     assert services_with("ROGUE_DB_WORKER_PASSWORD") == {"migrate"}
+    assert services_with("ROGUE_DB_NOTIFIER_PASSWORD") == {"migrate"}
+    assert services_with("ROGUE_SMTP_PASSWORD") == {"notifier"}
+    assert services_with("ROGUE_SMTP_USERNAME") == {"notifier"}
     assert services_with("ROGUE_SECRET_KEY") == {"api"}
     assert services_with("ROGUE_NAME_HMAC_KEY") == {"api"}
     assert services_with("POSTGRES_PASSWORD") == {"db", "db-test"}
 
 
 @pytest.mark.parametrize(
-    ("service", "role"), [("api", "rogue_api"), ("worker", "rogue_worker"), ("migrate", "rogue_owner")]
+    ("service", "role"),
+    [("api", "rogue_api"), ("worker", "rogue_worker"), ("notifier", "rogue_notifier"), ("migrate", "rogue_owner")],
 )
 def test_each_database_url_names_its_own_role_and_password(service: str, role: str) -> None:
     url = env_of(service)["DATABASE_URL"]
-    password = {"rogue_api": "API", "rogue_worker": "WORKER", "rogue_owner": "OWNER"}[role]
+    password = {"rogue_api": "API", "rogue_worker": "WORKER", "rogue_notifier": "NOTIFIER", "rogue_owner": "OWNER"}[
+        role
+    ]
     assert url.startswith(f"postgresql+psycopg://{role}:${{ROGUE_DB_{password}_PASSWORD:?}}@db:5432/")
 
 
@@ -84,7 +104,8 @@ def test_required_secrets_abort_compose_and_optional_ones_do_not() -> None:
 
 def test_ports_bind_to_the_configured_address_and_default_to_loopback() -> None:
     published = {name: spec["ports"] for name, spec in SERVICES.items() if "ports" in spec}
-    assert set(published) == {"proxy", "db-test"}
+    assert set(published) == {"proxy", "db-test", "mailpit"}
+    assert published["mailpit"] == ["127.0.0.1:8025:8025"]
     assert published["proxy"] == ["${ROGUE_BIND_ADDR:-127.0.0.1}:${ROGUE_HTTP_PORT:-8080}:8080"]
     assert published["db-test"] == ["127.0.0.1:55432:5432"]
     assert env_of("api")["ROGUE_BIND_ADDR"] == "${ROGUE_BIND_ADDR:-127.0.0.1}"
@@ -99,6 +120,8 @@ def test_networks() -> None:
     assert attached["db"] == {"backend"}
     assert attached["migrate"] == {"backend"}
     assert attached["worker"] == {"backend"}  # no egress
+    assert attached["notifier"] == {"backend", "mail"}  # the only route to a mail server
+    assert attached["mailpit"] == {"mail"}
     assert attached["api"] == {"edge", "backend"}
     assert attached["proxy"] == {"front", "edge"}
     assert attached["models"] == {"egress"}  # the only service that reaches GitHub
@@ -179,9 +202,9 @@ def test_images_are_pinned() -> None:
     images = [
         spec["image"]
         for name, spec in SERVICES.items()
-        if name not in ("migrate", "models", "api", "worker", "proxy", "replay")
+        if name not in ("migrate", "models", "api", "worker", "notifier", "proxy", "replay")
     ]
-    assert images == ["postgres:17.11-bookworm", "postgres:17.11-bookworm"]
+    assert images == ["postgres:17.11-bookworm", "axllent/mailpit:v1.32.0", "postgres:17.11-bookworm"]
     text = (DEPLOY / "Dockerfile").read_text() + (DEPLOY / "proxy/Dockerfile").read_text()
     froms = set(re.findall(r"^FROM (\S+)", text, re.M))
     assert froms == {

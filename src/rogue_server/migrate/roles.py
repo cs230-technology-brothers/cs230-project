@@ -1,4 +1,4 @@
-"""Step 1: create or update the three database roles with the admin URL (architecture.md section 5)."""
+"""Step 1: create or update the four database roles with the admin URL (architecture.md section 5)."""
 
 import logging
 
@@ -11,8 +11,8 @@ from rogue_server.settings import Settings
 
 log = logging.getLogger("rogue.migrate")
 
-OWNER, API, WORKER = "rogue_owner", "rogue_api", "rogue_worker"
-ROLES = (OWNER, API, WORKER)
+OWNER, API, WORKER, NOTIFIER = "rogue_owner", "rogue_api", "rogue_worker", "rogue_notifier"
+ROLES = (OWNER, API, WORKER, NOTIFIER)
 LOCK_KEY = 5_207_001  # advisory lock: concurrent migrate runs (a cloud rolling deploy) take turns
 
 
@@ -26,6 +26,7 @@ def _passwords(settings: Settings) -> dict[str, SecretStr]:
         OWNER: settings.rogue_db_owner_password,
         API: settings.rogue_db_api_password,
         WORKER: settings.rogue_db_worker_password,
+        NOTIFIER: settings.rogue_db_notifier_password,
     }
     assert all(value is not None for value in passwords.values())  # Settings.check("migrate") guarantees it
     return {role: value for role, value in passwords.items() if value is not None}
@@ -81,7 +82,7 @@ def bootstrap_roles(conn: psycopg.Connection, settings: Settings) -> None:
         check_role(conn, role)
     database = sql.Identifier(conn.info.dbname)
     everyone = sql.SQL(", ").join(sql.Identifier(role) for role in ROLES)
-    runtime = sql.SQL(", ").join(sql.Identifier(role) for role in (API, WORKER))
+    runtime = sql.SQL(", ").join(sql.Identifier(role) for role in (API, WORKER, NOTIFIER))
     statements = [
         sql.SQL("REVOKE ALL ON DATABASE {db} FROM PUBLIC").format(db=database),
         sql.SQL("GRANT CONNECT ON DATABASE {db} TO {everyone}").format(db=database, everyone=everyone),

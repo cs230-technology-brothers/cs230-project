@@ -60,6 +60,7 @@ services:
       ROGUE_DB_OWNER_PASSWORD: ${ROGUE_DB_OWNER_PASSWORD:?}
       ROGUE_DB_API_PASSWORD: ${ROGUE_DB_API_PASSWORD:?}
       ROGUE_DB_WORKER_PASSWORD: ${ROGUE_DB_WORKER_PASSWORD:?}
+      ROGUE_DB_NOTIFIER_PASSWORD: ${ROGUE_DB_NOTIFIER_PASSWORD:?}
       ROGUE_BOOTSTRAP_ADMIN_EMAIL: ${ROGUE_BOOTSTRAP_ADMIN_EMAIL:-}
       ROGUE_BOOTSTRAP_ADMIN_PASSWORD: ${ROGUE_BOOTSTRAP_ADMIN_PASSWORD:-}
       ROGUE_DEV_ENROLL_TOKEN: ${ROGUE_DEV_ENROLL_TOKEN:-}
@@ -111,6 +112,11 @@ services:
       ROGUE_INGEST_MAX_INFLIGHT_PER_HOST: ${ROGUE_INGEST_MAX_INFLIGHT_PER_HOST:-2}
       ROGUE_SENSOR_SERVER_URL: ${ROGUE_SENSOR_SERVER_URL:-}
       ROGUE_SENSOR_DIST_DIR: /dist/sensor
+      # Only to say in the status whether mail is configured; the credentials never reach the api.
+      ROGUE_SMTP_HOST: ${ROGUE_SMTP_HOST:-}
+      ROGUE_SMTP_PORT: ${ROGUE_SMTP_PORT:-}
+      ROGUE_SMTP_SECURITY: ${ROGUE_SMTP_SECURITY:-starttls}
+      ROGUE_SMTP_FROM: ${ROGUE_SMTP_FROM:-}
     # The sensor packages (`just sensor-package`): listed in the Add host dialog and served at /downloads/sensor/ (through
     # the proxy's allow-list). The parent is mounted so that replacing dist/sensor keeps the mount valid; stack_check.py
     # creates ../dist.
@@ -166,6 +172,59 @@ services:
       retries: 6
       start_period: 10s
     stop_grace_period: 30s
+    restart: unless-stopped
+
+  # Email delivery: reads alerts and rules, queues and sends the outbox. The only service with the SMTP credentials,
+  # and with a route out (the `mail` network); no model, no context tables (the rogue_notifier role).
+  notifier:
+    <<: *server
+    command: ["python", "-m", "rogue_server.notifier"]
+    environment:
+      ROGUE_ENV: ${ROGUE_ENV:-production}
+      ROGUE_PUBLIC_URL: ${ROGUE_PUBLIC_URL:?}
+      ROGUE_BIND_ADDR: ${ROGUE_BIND_ADDR:-127.0.0.1}
+      ROGUE_LOG_LEVEL: ${ROGUE_LOG_LEVEL:-info}
+      DATABASE_URL: postgresql+psycopg://rogue_notifier:${ROGUE_DB_NOTIFIER_PASSWORD:?}@db:5432/${POSTGRES_DB:?}
+      ROGUE_SMTP_HOST: ${ROGUE_SMTP_HOST:-}
+      ROGUE_SMTP_PORT: ${ROGUE_SMTP_PORT:-}
+      ROGUE_SMTP_SECURITY: ${ROGUE_SMTP_SECURITY:-starttls}
+      ROGUE_SMTP_USERNAME: ${ROGUE_SMTP_USERNAME:-}
+      ROGUE_SMTP_PASSWORD: ${ROGUE_SMTP_PASSWORD:-}
+      ROGUE_SMTP_PASSWORD_FILE: ${ROGUE_SMTP_PASSWORD_FILE:-}
+      ROGUE_SMTP_FROM: ${ROGUE_SMTP_FROM:-}
+      ROGUE_NOTIFY_MAX_PER_RULE_HOUR: ${ROGUE_NOTIFY_MAX_PER_RULE_HOUR:-10}
+      ROGUE_NOTIFY_POLL_SECONDS: ${ROGUE_NOTIFY_POLL_SECONDS:-5}
+    depends_on:
+      migrate: {condition: service_completed_successfully}
+    networks: [backend, mail]
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:9101/healthz', timeout=3)"]
+      interval: 10s
+      timeout: 5s
+      retries: 6
+      start_period: 10s
+    stop_grace_period: 30s
+    restart: unless-stopped
+
+  # Development only (`mail` profile, on by COMPOSE_PROFILES in the dev .env): a mail catcher for the notifier. It
+  # accepts any mail on :1025 (the `mail` network only, never published) and keeps it in memory; its web UI and API
+  # are published on 127.0.0.1:8025 and nowhere else.
+  mailpit:
+    image: axllent/mailpit:v1.32.0
+    profiles: [mail]
+    command: ["--max", "500", "--smtp-bind-addr", "0.0.0.0:1025", "--listen", "0.0.0.0:8025"]
+    ports:
+      - "127.0.0.1:8025:8025"
+    networks: [mail]
+    healthcheck:
+      test: ["CMD", "/mailpit", "readyz"]
+      interval: 10s
+      timeout: 5s
+      retries: 6
+      start_period: 5s
+    read_only: true
+    cap_drop: [ALL]
+    security_opt: [no-new-privileges:true]
     restart: unless-stopped
 
   proxy:
@@ -264,6 +323,7 @@ networks:
         - subnet: ${ROGUE_EDGE_SUBNET:-172.29.77.0/24}
   backend: {internal: true}
   egress: {}
+  mail: {}  # the notifier's way to the mail server (and the dev mail catcher)
   test: {}
 
 secrets:

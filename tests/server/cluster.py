@@ -1,4 +1,4 @@
-"""A throwaway database on the test cluster and the URLs of the three roles."""
+"""A throwaway database on the test cluster and the URLs of the four roles."""
 
 import secrets
 import uuid
@@ -9,16 +9,16 @@ from sqlalchemy import Engine, text
 from sqlalchemy.engine import URL
 
 from rogue_server.db import make_engine
-from rogue_server.migrate.roles import API, OWNER, WORKER
+from rogue_server.migrate.roles import API, NOTIFIER, OWNER, WORKER
 from rogue_server.settings import Settings
 
 
 def new_passwords() -> dict[str, str]:
-    return {role: secrets.token_urlsafe(32) for role in (OWNER, API, WORKER)}
+    return {role: secrets.token_urlsafe(32) for role in (OWNER, API, WORKER, NOTIFIER)}
 
 
 class Cluster:
-    """A fresh database on the test cluster, its admin URL and the three role URLs."""
+    """A fresh database on the test cluster, its admin URL and the four role URLs."""
 
     def __init__(self, admin: URL, database: str, passwords: dict[str, str]) -> None:
         self.admin = admin.set(database=database)
@@ -39,6 +39,7 @@ class Cluster:
             "rogue_db_owner_password": SecretStr(self.passwords[OWNER]),
             "rogue_db_api_password": SecretStr(self.passwords[API]),
             "rogue_db_worker_password": SecretStr(self.passwords[WORKER]),
+            "rogue_db_notifier_password": SecretStr(self.passwords[NOTIFIER]),
             "rogue_bootstrap_admin_email": "admin@rogue.localhost",
             "rogue_bootstrap_admin_password": SecretStr(secrets.token_urlsafe(24)),
         }

@@ -4,7 +4,9 @@ Nothing else in the server reads `os.environ`. A check returns variable names, n
 """
 
 import ipaddress
+import re
 import sys
+from pathlib import Path
 from typing import Literal
 from urllib.parse import SplitResult, urlsplit
 
@@ -12,7 +14,7 @@ from pydantic import Field, SecretStr, ValidationError
 from pydantic_settings import BaseSettings, SettingsConfigDict
 from sqlalchemy.engine import URL, make_url
 
-from rogue_server import scrub
+from rogue_server import notify, scrub
 
 EX_CONFIG = 78
 PLACEHOLDER = "CHANGE_ME"
@@ -20,8 +22,19 @@ DEV_PREFIX = "dev-only-"
 MIN_KEY_LEN = 32
 MIN_PASSWORD_LEN = 24
 
-Role = Literal["api", "worker", "migrate", "models"]
-DB_USER: dict[str, str] = {"api": "rogue_api", "worker": "rogue_worker", "migrate": "rogue_owner"}
+Role = Literal["api", "worker", "notifier", "migrate", "models"]
+DB_USER: dict[str, str] = {
+    "api": "rogue_api",
+    "worker": "rogue_worker",
+    "notifier": "rogue_notifier",
+    "migrate": "rogue_owner",
+}
+# Mail catchers of the dev stack: the only non-loopback hosts that may be reached without TLS, in development only.
+DEV_MAIL_HOSTS = frozenset({"mailpit"})
+MAX_SMTP_PASSWORD_FILE = 1024
+_HOSTNAME = re.compile(
+    r"[A-Za-z0-9](?:[A-Za-z0-9-]{0,61}[A-Za-z0-9])?(?:\.[A-Za-z0-9](?:[A-Za-z0-9-]{0,61}[A-Za-z0-9])?)*"
+)
 
 
 class Settings(BaseSettings):
@@ -40,6 +53,7 @@ class Settings(BaseSettings):
     rogue_db_owner_password: SecretStr | None = None
     rogue_db_api_password: SecretStr | None = None
     rogue_db_worker_password: SecretStr | None = None
+    rogue_db_notifier_password: SecretStr | None = None
 
     rogue_secret_key: SecretStr | None = None
     rogue_name_hmac_key: SecretStr | None = None
@@ -67,6 +81,20 @@ class Settings(BaseSettings):
     rogue_worker_claim_sessions: int = Field(8, ge=1)
     rogue_worker_poll_seconds: float = Field(2.0, gt=0)
 
+    # Email notifications. All from the environment, never from the API: unset host means "not configured" (rules can be
+    # edited, nothing is sent). The credentials reach the notifier only.
+    rogue_smtp_host: str = ""
+    rogue_smtp_port: int | None = Field(None, ge=1, le=65535)
+    rogue_smtp_security: Literal["starttls", "tls", "none"] = "starttls"
+    rogue_smtp_username: str = ""
+    rogue_smtp_password: SecretStr | None = None
+    rogue_smtp_password_file: str = ""
+    rogue_smtp_from: str = ""
+    rogue_notify_max_per_rule_hour: int = Field(
+        10, ge=1, le=100
+    )  # immediate emails per rule per hour; more go to the digest
+    rogue_notify_poll_seconds: float = Field(5.0, gt=0)
+
     # The floors match the minimums enforced in SQL by the purge functions (migration 0001).
     rogue_retention_days: int = Field(30, ge=7)
     rogue_audit_retention_days: int = Field(365, ge=90)
@@ -84,6 +112,22 @@ class Settings(BaseSettings):
     @property
     def development(self) -> bool:
         return self.rogue_env == "development"
+
+    @property
+    def smtp_configured(self) -> bool:
+        return bool(self.rogue_smtp_host)
+
+    @property
+    def smtp_port(self) -> int:
+        return self.rogue_smtp_port or {"starttls": 587, "tls": 465, "none": 25}[self.rogue_smtp_security]
+
+    def smtp_password(self) -> str | None:
+        """The SMTP password from the variable or the file (the secret-manager route); never logged."""
+        if self.rogue_smtp_password is not None:
+            return self.rogue_smtp_password.get_secret_value()
+        if self.rogue_smtp_password_file:
+            return Path(self.rogue_smtp_password_file).read_text(encoding="utf-8").rstrip("\r\n")
+        return None
 
     def summary(self) -> dict[str, str | int | float | bool]:
         """Non-secret settings for the startup log."""
@@ -109,8 +153,10 @@ class Settings(BaseSettings):
             problems.add("ROGUE_SENSOR_SERVER_URL")
         if role == "api":
             problems |= {name for name, key in self._keys() if key is None or not key.get_secret_value()}
-        if role in ("api", "worker") and self.rogue_db_admin_url is not None:
+        if role in ("api", "worker", "notifier") and self.rogue_db_admin_url is not None:
             problems.add("ROGUE_DB_ADMIN_URL")
+        if role in ("api", "notifier"):
+            problems |= self._check_smtp(role)
         if self.development:
             problems |= self._check_development()
         else:
@@ -139,7 +185,40 @@ class Settings(BaseSettings):
             ("ROGUE_DB_OWNER_PASSWORD", self.rogue_db_owner_password),
             ("ROGUE_DB_API_PASSWORD", self.rogue_db_api_password),
             ("ROGUE_DB_WORKER_PASSWORD", self.rogue_db_worker_password),
+            ("ROGUE_DB_NOTIFIER_PASSWORD", self.rogue_db_notifier_password),
         ]
+
+    def _check_smtp(self, role: Role) -> set[str]:
+        """The SMTP host is admin configuration and is never reachable from the API, but it still must not be a
+        way to aim the server somewhere odd, so it is a plain host name or IP, and cleartext only for the dev mail
+        catcher or loopback."""
+        host = self.rogue_smtp_host
+        if not host:
+            return set()
+        problems: set[str] = set()
+        if not valid_smtp_host(host):
+            problems.add("ROGUE_SMTP_HOST")
+        elif self.rogue_smtp_security == "none" and not (
+            _is_loopback_host(host) or (self.development and host.lower() in DEV_MAIL_HOSTS)
+        ):
+            problems.add("ROGUE_SMTP_SECURITY")
+        try:
+            notify.check_address(self.rogue_smtp_from)
+        except notify.AddressError:
+            problems.add("ROGUE_SMTP_FROM")
+        if role == "notifier":
+            username, secret, file = self.rogue_smtp_username, self.rogue_smtp_password, self.rogue_smtp_password_file
+            if secret is not None and file:
+                problems.add("ROGUE_SMTP_PASSWORD_FILE")
+            elif bool(username) != (secret is not None or bool(file)):
+                problems.add("ROGUE_SMTP_USERNAME")
+            elif username and self.rogue_smtp_security == "none":
+                problems.add("ROGUE_SMTP_SECURITY")  # credentials never cross the network in clear
+            if file and not _readable_secret(file):
+                problems.add("ROGUE_SMTP_PASSWORD_FILE")
+            if username and (not username.isprintable() or len(username) > 254):
+                problems.add("ROGUE_SMTP_USERNAME")
+        return problems
 
     def _check_development(self) -> set[str]:
         problems: set[str] = set()
@@ -187,6 +266,26 @@ def _known_releases() -> set[str]:
     except ImportError:
         return set()
     return set(RELEASES)
+
+
+def valid_smtp_host(host: str) -> bool:
+    """A DNS name or an IP address: no scheme, port, path, credentials or white space, and no address that is never a
+    mail server (unspecified, link-local such as the cloud metadata address, multicast)."""
+    if len(host) > 253:
+        return False
+    try:
+        address = ipaddress.ip_address(host.strip("[]"))
+    except ValueError:
+        return _HOSTNAME.fullmatch(host) is not None
+    return not (address.is_unspecified or address.is_link_local or address.is_multicast)
+
+
+def _readable_secret(path: str) -> bool:
+    try:
+        file = Path(path)
+        return file.is_file() and 0 < file.stat().st_size <= MAX_SMTP_PASSWORD_FILE
+    except OSError:
+        return False
 
 
 def _parse_url(value: SecretStr | None) -> URL | None:

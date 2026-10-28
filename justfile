@@ -66,7 +66,7 @@ stack-up *args:
 
 # Stop the stack; keeps the volumes (add -v to delete the database)
 stack-down *args:
-    docker compose -f deploy/compose.yaml --profile test --profile dev down {{args}}
+    docker compose -f deploy/compose.yaml --profile test --profile dev --profile mail down {{args}}
 
 # Follow the logs of the stack (or of the named services)
 stack-logs *services:

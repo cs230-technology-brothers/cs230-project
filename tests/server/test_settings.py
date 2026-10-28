@@ -49,6 +49,7 @@ def prod_env(role: str) -> dict[str, str]:
             "ROGUE_DB_OWNER_PASSWORD": STRONG,
             "ROGUE_DB_API_PASSWORD": STRONG + "a",
             "ROGUE_DB_WORKER_PASSWORD": STRONG + "w",
+            "ROGUE_DB_NOTIFIER_PASSWORD": STRONG + "n",
         }
     return env
 
@@ -63,7 +64,7 @@ def problems(monkeypatch: pytest.MonkeyPatch, role: str, env: dict[str, str]) ->
     return Settings().check(role)  # ty: ignore[invalid-argument-type]
 
 
-@pytest.mark.parametrize("role", ["api", "worker", "migrate"])
+@pytest.mark.parametrize("role", ["api", "worker", "notifier", "migrate"])
 def test_good_production_env_passes(monkeypatch: pytest.MonkeyPatch, role: str) -> None:
     assert problems(monkeypatch, role, prod_env(role)) == []
 
@@ -113,13 +114,16 @@ def test_database_url_must_be_postgres(monkeypatch: pytest.MonkeyPatch) -> None:
     assert problems(monkeypatch, "api", env) == ["DATABASE_URL"]
 
 
-@pytest.mark.parametrize("role", ["api", "worker"])
+@pytest.mark.parametrize("role", ["api", "worker", "notifier"])
 def test_api_and_worker_refuse_the_admin_url(monkeypatch: pytest.MonkeyPatch, role: str) -> None:
     env = prod_env(role) | {"ROGUE_DB_ADMIN_URL": url("migrate", user="rogue")}
     assert problems(monkeypatch, role, env) == ["ROGUE_DB_ADMIN_URL"]
 
 
-@pytest.mark.parametrize("name", ["ROGUE_DB_OWNER_PASSWORD", "ROGUE_DB_API_PASSWORD", "ROGUE_DB_WORKER_PASSWORD"])
+@pytest.mark.parametrize(
+    "name",
+    ["ROGUE_DB_OWNER_PASSWORD", "ROGUE_DB_API_PASSWORD", "ROGUE_DB_WORKER_PASSWORD", "ROGUE_DB_NOTIFIER_PASSWORD"],
+)
 @pytest.mark.parametrize("value", ["CHANGE_ME", "dev-only-" + "x" * 30, "x" * 23, ""])
 def test_migrate_refuses_weak_role_passwords(monkeypatch: pytest.MonkeyPatch, name: str, value: str) -> None:
     assert problems(monkeypatch, "migrate", prod_env("migrate") | {name: value}) == [name]
@@ -157,7 +161,7 @@ def test_empty_optional_variables_count_as_unset(monkeypatch: pytest.MonkeyPatch
     assert problems(monkeypatch, "api", env) == []
 
 
-@pytest.mark.parametrize("role", ["api", "worker", "migrate"])
+@pytest.mark.parametrize("role", ["api", "worker", "notifier", "migrate"])
 def test_good_development_env_passes(monkeypatch: pytest.MonkeyPatch, role: str) -> None:
     assert problems(monkeypatch, role, dev_env(role)) == []
 
