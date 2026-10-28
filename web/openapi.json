@@ -368,6 +368,10 @@
               }
             ]
           },
+          "title": {
+            "title": "Title",
+            "type": "string"
+          },
           "trigger": {
             "enum": [
               "rolling",
@@ -389,6 +393,7 @@
         },
         "required": [
           "id",
+          "title",
           "status",
           "severity",
           "closed_severity",
@@ -573,6 +578,10 @@
             "title": "Status",
             "type": "string"
           },
+          "title": {
+            "title": "Title",
+            "type": "string"
+          },
           "trigger": {
             "enum": [
               "rolling",
@@ -594,6 +603,7 @@
         },
         "required": [
           "id",
+          "title",
           "status",
           "severity",
           "closed_severity",
@@ -1953,10 +1963,15 @@
             ],
             "title": "Status",
             "type": "string"
+          },
+          "title": {
+            "title": "Title",
+            "type": "string"
           }
         },
         "required": [
           "id",
+          "title",
           "kind",
           "rule",
           "alert_id",

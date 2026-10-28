@@ -25,6 +25,7 @@ from rogue_server.api.notifications.schema import (
     Status,
     UpdateRule,
 )
+from rogue_server.api.shared import alert_title
 from rogue_server.settings import Settings
 
 RULES_LOCK = 5_207_012  # serializes creates, so the cap holds
@@ -269,6 +270,7 @@ def queue_test(engine: Engine, recipient: str, actor: Actor, own_email: str) -> 
         _audit(conn, "notification.test_requested", actor, "notification_outbox", str(row.id), {"recipient": recipient})
     return Delivery(
         id=row.id,
+        title="Test email",
         kind="test",
         rule=DeliveryRule(id=None, name="Test email"),
         alert_id=None,
@@ -345,14 +347,16 @@ def deliveries(engine: Engine, after: str | None, limit: int) -> DeliveryPage:
             params,
         ).all()
     page = rows[:limit]
+    hosts = [notify.clean_text(r.host, notify.MAX_HOST_IN_SUBJECT) if r.host else None for r in page]
     items = [
         Delivery(
             id=r.id,
+            title="Test email" if r.kind == "test" else alert_title(host),
             kind=r.kind,
             rule=DeliveryRule(id=r.rule_id, name=r.rule_name),
             alert_id=r.alert_id,
             event=r.event,
-            host=notify.clean_text(r.host, notify.MAX_HOST_IN_SUBJECT) if r.host else None,
+            host=host,
             severity=r.severity,
             mode=r.mode,
             status="queued" if r.status == "sending" else r.status,
@@ -362,7 +366,7 @@ def deliveries(engine: Engine, after: str | None, limit: int) -> DeliveryPage:
             created_at=r.created_at,
             sent_at=r.sent_at,
         )
-        for r in page
+        for r, host in zip(page, hosts, strict=True)
     ]
     more = cursor.encode(page[-1].created_at.isoformat(), str(page[-1].id)) if page and len(rows) > limit else None
     return DeliveryPage(items=items, next_cursor=more)

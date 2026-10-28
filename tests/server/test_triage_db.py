@@ -39,6 +39,7 @@ def test_the_queue_is_severity_then_age_with_a_new_count(authapp: AuthApp, world
     first = next(i for i in items if i["id"] == a["agent"])
     assert first["session"]["host"]["id"] and "heuristic" in first["session"]
     assert first["calibration_hash"] == world.release.calibration_hash
+    assert first["title"] == f"Possible AI agent on {first['session']['host']['name']}"
 
 
 def test_the_detail_has_the_snapshot_and_history(authapp: AuthApp, world: World) -> None:
@@ -53,6 +54,7 @@ def test_the_detail_has_the_snapshot_and_history(authapp: AuthApp, world: World)
     assert detail["history"] == [] and detail["session"]["id"] == world.agent
     assert detail["calibration_hash"] == world.release.calibration_hash
     assert detail["trigger"] == "rolling" and detail["trigger_seq"] == 4
+    assert detail["title"] == f"Possible AI agent on {detail['session']['host']['name']}"
     bare = client.get(f"{ALERTS}/{world.alerts['older']}").json()["snapshot"]
     assert set(bare.values()) == {None}
     authapp.q("UPDATE alerts SET snapshot = CAST('[1, 2]' AS jsonb) WHERE id = :a", a=world.alerts["older"])

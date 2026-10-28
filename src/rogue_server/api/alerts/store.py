@@ -33,7 +33,7 @@ from rogue_server.api.ingest.auth import audit
 from rogue_server.api.release import ReleaseRef, load
 from rogue_server.api.sessions import store as sessions
 from rogue_server.api.sessions.schema import SessionSummary
-from rogue_server.api.shared import AlertStatus, PolicyRef, SuppressionRef, severity_rank
+from rogue_server.api.shared import AlertStatus, PolicyRef, SuppressionRef, alert_title, severity_rank
 
 TRANSITIONS = {("new", "triaged"), ("new", "closed"), ("triaged", "closed"), ("closed", "triaged")}
 
@@ -85,6 +85,7 @@ def _assignee_ref(user_id: Any, email: str | None) -> AssigneeRef | None:
 def _fields(row: Any, session: SessionSummary) -> dict[str, Any]:
     return {
         "id": row.alert_id,
+        "title": alert_title(session.host.name),
         "status": row.alert_status,
         "severity": row.alert_severity,
         "closed_severity": row.closed_severity,

@@ -21,6 +21,11 @@ def severity_rank(column: str) -> str:
     return SEVERITY_RANK_SQL.format(col=column)
 
 
+def alert_title(host: str | None) -> str:
+    """The one-line name of an alert, as the queue, the overview and the notification list show it."""
+    return "Possible AI agent" if not host else f"Possible AI agent on {host}"
+
+
 class ErrorBody(BaseModel):
     """Every error answer: a code, never echoed input."""
 

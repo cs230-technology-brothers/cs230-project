@@ -37,7 +37,7 @@ from rogue_server.api.overview.schema import (
 )
 from rogue_server.api.release import ReleaseRef, load
 from rogue_server.api.sessions.store import ReleaseKey, bucket
-from rogue_server.api.shared import severity_rank
+from rogue_server.api.shared import alert_title, severity_rank
 
 QUEUE_STUCK_AFTER_S = 300.0
 ATTENTION_MAX = 5
@@ -186,7 +186,7 @@ def _attention(
         Attention(
             type="alert",
             id=str(r.id),
-            title=("Assigned to you: " if r.mine else "") + f"AI agent activity on {r.name}",
+            title=("Assigned to you: " if r.mine else "") + alert_title(r.name),
             at=r.opened_at,
             severity=r.severity,
             assigned_to_you=bool(r.mine),

@@ -180,6 +180,7 @@ class Delivery(BaseModel):
     the same time."""
 
     id: UUID
+    title: str  # the alert's title ("Possible AI agent on web-01"), or "Test email"
     kind: Literal["alert", "test"]
     rule: DeliveryRule
     alert_id: UUID | None

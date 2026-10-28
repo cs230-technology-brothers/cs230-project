@@ -52,6 +52,7 @@ class AssigneeRef(BaseModel):
 
 class AlertItem(BaseModel):
     id: UUID
+    title: str  # "Possible AI agent on web-01"
     status: AlertStatus
     severity: Severity
     closed_severity: Severity | None

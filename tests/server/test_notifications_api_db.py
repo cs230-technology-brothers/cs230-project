@@ -1,6 +1,7 @@
 """Notification routes: roles, CSRF, validation (recipients, header injection), audit, the status, the test email and
 the delivery log. What the notifier does with a rule is in `test_notifier_db.py`."""
 
+import json
 import secrets
 import uuid
 from collections.abc import Iterator
@@ -11,6 +12,7 @@ import pytest
 from rogue_server import notify
 
 from .auth_util import AuthApp
+from .read_util import NOW, Seed
 
 BASE = "/api/v1/notifications"
 RULES = f"{BASE}/rules"
@@ -347,6 +349,26 @@ def test_the_deliveries_are_paged_newest_first(mail: AuthApp) -> None:
     assert who[0].get(f"{BASE}/deliveries", params={"cursor": "garbage"}).json() == {"error": "invalid_cursor"}
     assert who[0].get(f"{BASE}/deliveries", params={"limit": 0}).status_code == 422
     assert who[0].get(f"{BASE}/deliveries", params={"limit": 201}).status_code == 422
+
+
+def test_a_delivery_has_a_readable_title(mail: AuthApp) -> None:
+    who = mail.signed_in("admin")
+    mail.send(who[0], "POST", f"{BASE}/test", who[1], {"recipient": who[2]})
+    seed = Seed(mail)
+    host = seed.host(name="web-01")
+    alert = seed.alert(seed.session(host, last=NOW), "high")
+    event = mail.q(
+        "INSERT INTO alert_events (alert_id, kind, data) VALUES (:a, 'opened', '{}') RETURNING id", a=uuid.UUID(alert)
+    )[0].id
+    mail.q(
+        "INSERT INTO notification_outbox (kind, rule_name, alert_id, alert_event_id, event, facts, mode)"
+        " VALUES ('alert', 'Rule', :a, :e, 'opened', CAST(:f AS jsonb), 'immediate')",
+        a=uuid.UUID(alert),
+        e=event,
+        f=json.dumps({"host": "web-01", "severity": "high"}),
+    )
+    titles = {d["kind"]: d["title"] for d in who[0].get(f"{BASE}/deliveries").json()["items"]}
+    assert titles == {"alert": "Possible AI agent on web-01", "test": "Test email"}
 
 
 def test_a_row_being_sent_is_queued_to_the_api(mail: AuthApp) -> None:

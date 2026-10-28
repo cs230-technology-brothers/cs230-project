@@ -339,7 +339,7 @@ def test_attention_lists_new_high_and_medium_alerts_silent_hosts_and_a_stalled_w
     ]
     worker, first = items[0], items[1]
     assert worker["title"] == "Detection is not running" and worker["severity"] is None
-    assert first["title"] == "AI agent activity on web-1" and first["severity"] == "high"
+    assert first["title"] == "Possible AI agent on web-1" and first["severity"] == "high"
     assert first["at"] is not None and items[3]["title"] == "db-1 stopped reporting"
     assert items[4]["title"] == "new-1 has not reported yet" and items[4]["at"] is not None
 
@@ -363,8 +363,8 @@ def test_attention_starts_with_the_callers_open_alerts(authapp: AuthApp, slate: 
 
     items = client.get(OVERVIEW).json()["attention"]
     assert [(i["id"], i["assigned_to_you"]) for i in items] == [(mine_high, True), (mine_low, True), (new_high, False)]
-    assert items[0]["title"] == "Assigned to you: AI agent activity on web-1" and items[0]["severity"] == "high"
-    assert items[2]["title"] == "AI agent activity on web-1"
+    assert items[0]["title"] == "Assigned to you: Possible AI agent on web-1" and items[0]["severity"] == "high"
+    assert items[2]["title"] == "Possible AI agent on web-1"
     others = get(authapp)["attention"]  # another analyst: the new high alerts, none assigned to them
     assert [(i["id"], i["assigned_to_you"]) for i in others] == [(new_high, False), (mine_high, False)]
 
