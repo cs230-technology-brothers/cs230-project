@@ -10,12 +10,14 @@ import {
 import { Link } from "react-router";
 import {
   useAddNote,
+  useSetAssignee,
   useSetStatus,
   useSetVerdict,
   useStrip,
   type S,
   type Verdict,
 } from "../../api/queries";
+import { AssigneeItems } from "../../components/Assignee";
 import {
   ErrorNotice,
   Severity,
@@ -31,6 +33,7 @@ import {
   useActivityLine,
 } from "../../components/Evidence";
 import { Icon } from "../../components/Icon";
+import { Menu } from "../../components/Menu";
 import { SessionStrip } from "../../components/SessionStrip";
 import { age, SEV_LABEL, shortUtc, stat, utc } from "../../lib/format";
 import { sessionLikelihood } from "../../lib/likelihood";
@@ -77,10 +80,11 @@ function useDismissMenu(menu: RefObject<HTMLDetailsElement | null>) {
 function TriageActions({ a }: { a: S["AlertDetail"] }) {
   const status = useSetStatus(a.id);
   const verdict = useSetVerdict(a.id);
+  const assignee = useSetAssignee(a.id);
   const [said, setSaid] = useState("");
   const menu = useRef<HTMLDetailsElement>(null);
   useDismissMenu(menu);
-  const busy = status.isPending || verdict.isPending;
+  const busy = status.isPending || verdict.isPending || assignee.isPending;
   const current = a.session.verdict;
   const closed = a.status === "closed";
 
@@ -101,6 +105,16 @@ function TriageActions({ a }: { a: S["AlertDetail"] }) {
       },
       onError: (e) => {
         setSaid(`Couldn't reopen the alert: ${describeError(e)}.`);
+      },
+    });
+  };
+  const assign = (userId: string | null) => {
+    assignee.mutate(userId, {
+      onSuccess: (d) => {
+        setSaid(d.assignee ? `Assigned to ${d.assignee.email}.` : "Alert is now unassigned.");
+      },
+      onError: (e) => {
+        setSaid(`Couldn't change the assignee: ${describeError(e)}.`);
       },
     });
   };
@@ -168,6 +182,18 @@ function TriageActions({ a }: { a: S["AlertDetail"] }) {
             ))}
           </div>
         </details>
+        <Menu
+          label={`Assignee: ${a.assignee?.email ?? "Unassigned"}`}
+          summary={
+            <>
+              Assignee: {a.assignee?.email ?? "Unassigned"}
+              <Icon name="chevron-down" />
+            </>
+          }
+          disabled={busy}
+        >
+          <AssigneeItems current={a.assignee?.id ?? null} disabled={busy} onPick={assign} />
+        </Menu>
       </div>
       {closed && (
         <p className="meta">

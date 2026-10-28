@@ -45,9 +45,16 @@ export function useReleases() {
 export const ALERT_PAGE = 200;
 
 /** Polling refetches every loaded page, so "Load more" rows stay live too. */
-export function useAlerts(status: AlertStatus[] | null, severity: Severity | null, q: string) {
+export type AssigneeFilter = "me" | "none";
+
+export function useAlerts(
+  status: AlertStatus[] | null,
+  severity: Severity | null,
+  q: string,
+  assignee: AssigneeFilter | null = null,
+) {
   return useInfiniteQuery({
-    queryKey: ["alerts", status ?? "all", severity, q],
+    queryKey: ["alerts", status ?? "all", severity, q, assignee],
     queryFn: ({ pageParam }) =>
       must(
         api.GET("/api/v1/alerts", {
@@ -56,6 +63,7 @@ export function useAlerts(status: AlertStatus[] | null, severity: Severity | nul
               status: status ?? undefined,
               severity: severity ? [severity] : undefined,
               q: q || undefined,
+              assignee: assignee ?? undefined,
               limit: ALERT_PAGE,
               cursor: pageParam,
             },
@@ -233,6 +241,58 @@ export function useSetVerdict(id: string) {
       }),
     ),
   );
+}
+
+export type Assignable = S["AssignableUser"];
+
+/** Active users, id and email only: open to any analyst, unlike the admin user list. */
+export function useAssignable() {
+  return useQuery({
+    queryKey: ["users", "assignable"],
+    queryFn: () => must(api.GET("/api/v1/users/assignable")),
+    select: (d) => d.items,
+    staleTime: 60_000,
+  });
+}
+
+export function useSetAssignee(id: string) {
+  return useAlertMutation(id, (userId: string | null) =>
+    must(
+      api.PUT("/api/v1/alerts/{alert_id}/assignee", {
+        params: { path: { alert_id: id } },
+        body: { user_id: userId },
+      }),
+    ),
+  );
+}
+
+export type BulkBody = S["BulkStartReview"] | S["BulkClose"] | S["BulkAssign"];
+
+/** The 409 of a bulk request: nothing was applied; `failures` names every alert that could not take the action. */
+export class BulkFailedError extends ApiError {
+  constructor(readonly failures: S["BulkFailure"][]) {
+    super(409, "bulk_failed");
+  }
+}
+
+export function useBulkTriage() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: async (body: BulkBody) => {
+      const { data, error, response } = await api.POST("/api/v1/alerts/bulk", { body });
+      if (data !== undefined) return data;
+      if (response.status === 409 && error !== undefined && "failures" in error)
+        throw new BulkFailedError(error.failures);
+      throw new ApiError(response.status, errorCode(error));
+    },
+    onSuccess: () => {
+      void qc.invalidateQueries({ queryKey: ["alerts"] });
+      void qc.invalidateQueries({ queryKey: ["alert"] });
+      void qc.invalidateQueries({ queryKey: ["sessions"] });
+      void qc.invalidateQueries({ queryKey: ["session"] });
+      void qc.invalidateQueries({ queryKey: ["overview"] });
+    },
+  });
 }
 
 export function useAddNote(id: string) {

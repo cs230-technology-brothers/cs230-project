@@ -4,13 +4,21 @@ import {
   useAlerts,
   useHosts,
   type AlertStatus,
+  type AssigneeFilter,
   type S,
   type Severity as Sev,
+  type Verdict,
 } from "../api/queries";
+import { AssigneeLabel } from "../components/Assignee";
 import { ErrorNotice, RelTime, Severity, Status, TestBadge, UserLabel } from "../components/bits";
+import { ConfirmDialog } from "../components/ConfirmDialog";
 import { ContextBadge, LikelihoodCell, triggerLabel } from "../components/Evidence";
 import { age, count, SEV_LABEL, utcTime } from "../lib/format";
 import { usePageTitle } from "../lib/title";
+import { verdictLabel } from "./session/panels";
+import { BulkBar } from "./alerts/BulkBar";
+import { BULK_MAX, BulkReportView, useBulkActions } from "./alerts/bulk";
+import { ShortcutsDialog, useQueueKeys } from "./alerts/Shortcuts";
 
 const FILTERS: { key: string; label: string; status: AlertStatus[] | null }[] = [
   { key: "open", label: "Open", status: ["new", "triaged"] },
@@ -20,7 +28,8 @@ const FILTERS: { key: string; label: string; status: AlertStatus[] | null }[] = 
   { key: "all", label: "All", status: null },
 ];
 const SEVERITIES: Sev[] = ["high", "medium", "low", "info"];
-const COLS = 6;
+const COLS = 8;
+const NONE: ReadonlySet<string> = new Set();
 const SEARCH_DEBOUNCE_MS = 300;
 // The server rejects longer searches.
 const SEARCH_MAX = 64;
@@ -33,22 +42,46 @@ function AlertRow({
   a,
   fresh,
   aRef,
+  checked,
+  canCheck,
+  onCheck,
 }: {
   a: S["AlertItem"];
   fresh: boolean;
   aRef: number | null | undefined;
+  checked: boolean;
+  canCheck: boolean;
+  onCheck: () => void;
 }) {
   const navigate = useNavigate();
   const to = `/alerts/${a.id}`;
-  const cls = [a.status === "closed" ? "is-closed" : "", fresh ? "is-fresh" : ""].join(" ").trim();
+  const cls = [
+    a.status === "closed" ? "is-closed" : "",
+    fresh ? "is-fresh" : "",
+    checked ? "is-checked" : "",
+  ]
+    .join(" ")
+    .trim();
   return (
     <tr
       className={cls || undefined}
+      data-alert-id={a.id}
+      tabIndex={-1}
       onClick={(e) => {
         // The host link is the keyboard target; a click elsewhere on the row follows it.
-        if (!(e.target instanceof Element) || !e.target.closest("a, button")) void navigate(to);
+        if (!(e.target instanceof Element) || !e.target.closest("a, button, input, label"))
+          void navigate(to);
       }}
     >
+      <td className="col-check">
+        <input
+          type="checkbox"
+          checked={checked}
+          disabled={!checked && !canCheck}
+          aria-label={`Select alert on ${a.session.host.name}`}
+          onChange={onCheck}
+        />
+      </td>
       <td data-label="Severity">
         <Severity value={a.severity} />
       </td>
@@ -84,6 +117,9 @@ function AlertRow({
       </td>
       <td data-label="Status">
         <Status value={a.status} />
+      </td>
+      <td data-label="Assignee">
+        <AssigneeLabel a={a.assignee} />
       </td>
     </tr>
   );
@@ -128,11 +164,14 @@ export function AlertsPage() {
   const sev = isSev(sevParam) ? sevParam : null;
   const search = (params.get("q") ?? "").slice(0, SEARCH_MAX);
   const [text, setText] = useState(search);
-  const q = useAlerts(filter.status, sev, search);
+  const assigneeParam = params.get("assignee");
+  const assignee: AssigneeFilter | null =
+    assigneeParam === "me" || assigneeParam === "none" ? assigneeParam : null;
+  const q = useAlerts(filter.status, sev, search, assignee);
   const pages = q.data?.pages;
   const first = pages?.[0];
   const items = useMemo(() => pages?.flatMap((p) => p.items), [pages]);
-  const viewKey = `${filter.key}|${sev ?? ""}|${search}`;
+  const viewKey = `${filter.key}|${sev ?? ""}|${search}|${assignee ?? ""}`;
   const newCount = first?.new_count ?? 0;
   usePageTitle(newCount > 0 ? `(${newCount}) Alerts` : "Alerts");
 
@@ -179,9 +218,45 @@ export function AlertsPage() {
     // eslint-disable-next-line react-hooks/exhaustive-deps -- setParam is rebuilt every render
   }, [text, search]);
   const counts = first?.counts;
-  const filtered = sev !== null || search !== "";
+  const filtered = sev !== null || search !== "" || assignee !== null;
   const aRef = first?.release?.calibration?.a_ref;
   const what = filter.key === "all" ? "" : `${filter.label.toLowerCase()} `;
+
+  // Selection belongs to one view: a changed filter drops it. Rows that left the list (a poll) drop out too.
+  const navigate = useNavigate();
+  const [sel, setSel] = useState<{ key: string; ids: ReadonlySet<string> }>({
+    key: viewKey,
+    ids: NONE,
+  });
+  const picked = sel.key === viewKey ? sel.ids : NONE;
+  const selected = useMemo(() => (items ?? []).filter((a) => picked.has(a.id)), [items, picked]);
+  const visible = items ?? [];
+  const allPicked = visible.length > 0 && selected.length === Math.min(visible.length, BULK_MAX);
+  const choose = (ids: Iterable<string>) => {
+    setSel({ key: viewKey, ids: new Set(ids) });
+  };
+  const toggle = (id: string) => {
+    const ids = selected.map((a) => a.id);
+    if (ids.includes(id)) choose(ids.filter((i) => i !== id));
+    else if (ids.length < BULK_MAX) choose([...ids, id]);
+  };
+  const bulk = useBulkActions(selected, () => {
+    choose([]);
+  });
+  const [closing, setClosing] = useState<Verdict | null>(null);
+  const [help, setHelp] = useState(false);
+  const rows = useRef<HTMLTableSectionElement>(null);
+  useQueueKeys(rows, {
+    toggle,
+    open: (id) => void navigate(`/alerts/${id}`),
+    help: () => {
+      setHelp(true);
+    },
+  });
+  const selectAll = useRef<HTMLInputElement>(null);
+  useEffect(() => {
+    if (selectAll.current) selectAll.current.indeterminate = selected.length > 0 && !allPicked;
+  }, [selected.length, allPicked]);
 
   return (
     <section aria-labelledby="page-h">
@@ -253,30 +328,75 @@ export function AlertsPage() {
             })}
             <span className="meta">open alerts</span>
           </div>
+          <div className="sev-strip" role="group" aria-label="Filter by assignee">
+            {(
+              [
+                ["me", "Assigned to me"],
+                ["none", "Unassigned"],
+              ] as const
+            ).map(([v, label]) => (
+              <button
+                key={v}
+                type="button"
+                className="sev-strip__btn"
+                aria-pressed={assignee === v}
+                onClick={() => {
+                  setParam("assignee", assignee === v ? null : v);
+                }}
+              >
+                {label}
+              </button>
+            ))}
+          </div>
+          <button
+            type="button"
+            className="btn btn--sm btn--ghost alert-tools__help"
+            aria-haspopup="dialog"
+            onClick={() => {
+              setHelp(true);
+            }}
+          >
+            Shortcuts <kbd>?</kbd>
+          </button>
         </div>
       )}
       <p className="sr-only" role="status" aria-live="polite">
         {announce}
       </p>
+      <BulkReportView report={bulk.report} onDismiss={bulk.dismiss} />
       {q.isError && <ErrorNotice what="alerts" error={q.error} retry={() => void q.refetch()} />}
       <div className="table-scroll panel" role="region" aria-label="Alert queue" tabIndex={0}>
         <table className="alerts alerts--queue">
           <caption className="sr-only">
             {filter.label} alerts{sev ? `, ${SEV_LABEL[sev]} only` : ""}
-            {search ? `, matching “${search}”` : ""}, highest severity first. Open an alert with its
-            host link.
+            {search ? `, matching “${search}”` : ""}
+            {assignee ? (assignee === "me" ? ", assigned to you" : ", unassigned") : ""}, highest
+            severity first. Open an alert with its host link.
           </caption>
           <thead>
             <tr>
+              <th scope="col" className="col-check">
+                <input
+                  ref={selectAll}
+                  type="checkbox"
+                  checked={allPicked}
+                  disabled={visible.length === 0}
+                  aria-label="Select all listed alerts"
+                  onChange={() => {
+                    choose(allPicked ? [] : visible.slice(0, BULK_MAX).map((a) => a.id));
+                  }}
+                />
+              </th>
               <th scope="col">Severity</th>
               <th scope="col">Host / user</th>
               <th scope="col">Reason</th>
               <th scope="col">AI likelihood</th>
               <th scope="col">Opened</th>
               <th scope="col">Status</th>
+              <th scope="col">Assignee</th>
             </tr>
           </thead>
-          <tbody>
+          <tbody ref={rows}>
             {q.isPending &&
               [0, 1, 2].map((i) => (
                 <tr key={i} className="is-loading" aria-hidden="true">
@@ -284,7 +404,17 @@ export function AlertsPage() {
                 </tr>
               ))}
             {items?.map((a) => (
-              <AlertRow key={a.id} a={a} fresh={fresh.has(a.id)} aRef={aRef} />
+              <AlertRow
+                key={a.id}
+                a={a}
+                fresh={fresh.has(a.id)}
+                aRef={aRef}
+                checked={picked.has(a.id)}
+                canCheck={selected.length < BULK_MAX}
+                onCheck={() => {
+                  toggle(a.id);
+                }}
+              />
             ))}
             {items && items.length === 0 && (
               <tr>
@@ -300,7 +430,7 @@ export function AlertsPage() {
                           setParams(filter.key === "open" ? {} : { status: filter.key });
                         }}
                       >
-                        Clear search and severity
+                        {assignee ? "Clear all filters" : "Clear search and severity"}
                       </button>
                     </>
                   ) : filter.key === "open" ? (
@@ -325,6 +455,48 @@ export function AlertsPage() {
             {q.isFetchingNextPage ? "Loading…" : "Load more alerts"}
           </button>
         </p>
+      )}
+      {selected.length > 0 && (
+        <BulkBar
+          n={selected.length}
+          busy={bulk.busy}
+          onReview={() => {
+            bulk.run({ kind: "review" });
+          }}
+          onClose={setClosing}
+          onAssign={(userId) => {
+            bulk.run({ kind: "assign", userId });
+          }}
+          onClear={() => {
+            choose([]);
+          }}
+        />
+      )}
+      {closing && (
+        <ConfirmDialog
+          title={`Close ${count(selected.length, "alert")} as ${verdictLabel(closing)}?`}
+          confirmLabel="Close alerts"
+          busy={bulk.busy}
+          onCancel={() => {
+            setClosing(null);
+          }}
+          onConfirm={() => {
+            bulk.run({ kind: "close", verdict: closing });
+            setClosing(null);
+          }}
+        >
+          <p>
+            Each alert is closed and its session is labelled {verdictLabel(closing)}. A closed alert
+            reopens by itself only if its severity later rises.
+          </p>
+        </ConfirmDialog>
+      )}
+      {help && (
+        <ShortcutsDialog
+          onClose={() => {
+            setHelp(false);
+          }}
+        />
       )}
     </section>
   );

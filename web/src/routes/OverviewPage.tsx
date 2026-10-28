@@ -148,6 +148,7 @@ function Attention({ items }: { items: Overview["attention"] }) {
                   )}
                 </span>
                 <Link to={to}>{a.title}</Link>
+                {a.assigned_to_you && <span className="attn__tag">Assigned to you</span>}
                 {a.at && <RelTime iso={a.at} />}
               </li>
             );

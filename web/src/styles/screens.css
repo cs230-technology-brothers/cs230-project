@@ -146,6 +146,9 @@ table.alerts--queue,
 table.sessions {
   min-width: 52rem;
 }
+table.alerts--queue {
+  min-width: 66rem;
+}
 table.releases {
   min-width: 60rem;
 }
@@ -1218,6 +1221,8 @@ code.id {
   z-index: 10;
   display: grid;
   width: min(15rem, calc(100vw - 2rem));
+  max-height: min(20rem, 60vh);
+  overflow-y: auto;
   padding: var(--sp-1) var(--sp-2);
   background: var(--elevated);
   border: 1px solid var(--divider);
@@ -1631,8 +1636,101 @@ code.id {
   border-radius: var(--r-sm);
 }
 
-/* Users: status text with a glyph; neutral, like alert status */
-.ustatus {
+/* Alerts: selection, assignee, bulk bar, shortcuts */
+.alert-tools__help {
+  margin-left: auto;
+}
+kbd {
+  display: inline-block;
+  min-width: 1.5em;
+  padding: 0 var(--sp-1);
+  font: inherit;
+  font-size: var(--fs-sm);
+  text-align: center;
+  background: var(--surface);
+  border: 1px solid var(--divider);
+  border-radius: var(--r-sm);
+}
+.shortcuts {
+  display: grid;
+  gap: var(--sp-1);
+  margin: 0;
+}
+.shortcuts > div {
+  display: flex;
+  align-items: baseline;
+  gap: var(--sp-3);
+}
+.shortcuts dt {
+  min-width: 4rem;
+}
+.shortcuts dd {
+  margin: 0;
+}
+table.alerts th.col-check,
+table.alerts td.col-check {
+  width: 2.5rem;
+  padding-right: 0;
+}
+table.alerts tbody tr.is-checked td {
+  background: var(--sel-bg);
+}
+table.alerts tbody tr:focus-visible {
+  outline: var(--focus-ring);
+  outline-offset: -2px;
+}
+.assignee {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--sp-1h);
+}
+.assignee__mark {
+  display: inline-grid;
+  place-items: center;
+  width: 1.5rem;
+  height: 1.5rem;
+  font-size: var(--fs-sm);
+  font-weight: 600;
+  color: var(--text);
+  background: var(--sel-bg);
+  border: 1px solid var(--divider);
+  border-radius: 50%;
+}
+.bulk-bar {
+  position: sticky;
+  bottom: 0;
+  z-index: 5;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--sp-2) var(--sp-3);
+  margin-top: var(--sp-2);
+  padding: var(--sp-2) var(--sp-3);
+  background: var(--elevated);
+  border: 1px solid var(--divider);
+  border-radius: var(--r-md);
+  box-shadow: var(--shadow-overlay);
+}
+.bulk-bar__n {
+  margin: 0;
+}
+.bulk-bar__actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--sp-2);
+}
+.bulk-report .notice ul {
+  margin: var(--sp-1) 0;
+  padding-left: var(--sp-4);
+}
+@media (max-width: 40rem) {
+  table.alerts--queue tbody td.col-check {
+    grid-column: 1 / -1;
+  }
+}
+neutral,
+like alert status */ .ustatus {
   display: inline-flex;
   align-items: center;
   gap: var(--sp-1h);

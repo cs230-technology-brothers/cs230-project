@@ -153,6 +153,7 @@ const ERROR_TEXT: Record<string, string> = {
   forbidden: "your account may not do this",
   rate_limited: "too many requests; wait a moment",
   invalid_transition: "the alert changed meanwhile; reload it",
+  invalid_assignee: "that person is disabled or no longer exists",
   preview_busy: "another preview is running; try again in a few seconds",
   no_calibration: "the model has no calibration to preview against",
   other_calibration: "it was made for another model calibration",
