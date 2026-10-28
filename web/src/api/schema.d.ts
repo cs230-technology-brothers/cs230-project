@@ -490,6 +490,111 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/notifications/deliveries": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * List Deliveries
+         * @description Newest first: one row per alert event and rule, and the test emails.
+         */
+        get: operations["list_deliveries_api_v1_notifications_deliveries_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/notifications/rules": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** List Rules */
+        get: operations["list_rules_api_v1_notifications_rules_get"];
+        put?: never;
+        /**
+         * Create Rule
+         * @description Up to 20 recipients, plain addresses only. 422 `unknown_group`; 409 `too_many_rules` at the cap of 100.
+         */
+        post: operations["create_rule_api_v1_notifications_rules_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/notifications/rules/{rule_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        /** Delete Rule */
+        delete: operations["delete_rule_api_v1_notifications_rules__rule_id__delete"];
+        options?: never;
+        head?: never;
+        /**
+         * Update Rule
+         * @description Only the fields sent change; `group_id: null` widens the rule to every host. Turning a rule on starts it from
+         *     now.
+         */
+        patch: operations["update_rule_api_v1_notifications_rules__rule_id__patch"];
+        trace?: never;
+    };
+    "/api/v1/notifications/status": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Get Status
+         * @description Whether mail is set up (from the environment), the sender and host, and what the last 24 hours of deliveries
+         *     came to. No credentials.
+         */
+        get: operations["get_status_api_v1_notifications_status_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/notifications/test": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Send Test
+         * @description Queue a test email; the notifier sends it within seconds (see `/deliveries`). The recipient must be on a rule or
+         *     be your own address. 409 `not_configured`, 422 `recipient_not_allowed`, 429 `rate_limited` after 5 an hour.
+         */
+        post: operations["send_test_api_v1_notifications_test_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/overview": {
         parameters: {
             query?: never;
@@ -1077,38 +1182,6 @@ export interface components {
             /** Name */
             name: string;
         };
-        /** CreateRule */
-        CreateRule: {
-            /**
-             * Effect
-             * @enum {string}
-             */
-            effect: "suppress" | "lower";
-            /**
-             * Enabled
-             * @default true
-             */
-            enabled: boolean;
-            /**
-             * Expires At
-             * Format: date-time
-             */
-            expires_at: string;
-            /** Group Id */
-            group_id?: string | null;
-            /** Host Id */
-            host_id?: string | null;
-            /** Name */
-            name: string;
-            /** Pattern */
-            pattern?: string | null;
-            /** Pattern Kind */
-            pattern_kind?: ("contains" | "prefix") | null;
-            /** Reason */
-            reason: string;
-            /** Uid */
-            uid?: number | null;
-        };
         /**
          * Delay
          * @description Median number of commands before the alert fires (the commands up to and including the trigger).
@@ -1118,6 +1191,81 @@ export interface components {
             candidate: number | null;
             /** Now */
             now: number | null;
+        };
+        /**
+         * Delivery
+         * @description One queue row: an alert event for a rule (kind `alert`) or a test email. `recipient` is set for tests only; an
+         *     alert goes to the rule's recipients. A digest row is `mode: digest` and shares its email with the others sent at
+         *     the same time.
+         */
+        Delivery: {
+            /** Alert Id */
+            alert_id: string | null;
+            /** Attempts */
+            attempts: number;
+            /**
+             * Created At
+             * Format: date-time
+             */
+            created_at: string;
+            /** Event */
+            event: ("opened" | "severity_raised" | "reopened") | null;
+            /** Host */
+            host: string | null;
+            /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
+            /**
+             * Kind
+             * @enum {string}
+             */
+            kind: "alert" | "test";
+            /** Last Error */
+            last_error: string | null;
+            /**
+             * Mode
+             * @enum {string}
+             */
+            mode: "immediate" | "digest";
+            /** Recipient */
+            recipient: string | null;
+            rule: components["schemas"]["DeliveryRule"];
+            /** Sent At */
+            sent_at: string | null;
+            /** Severity */
+            severity: ("info" | "low" | "medium" | "high") | null;
+            /**
+             * Status
+             * @enum {string}
+             */
+            status: "queued" | "sent" | "failed" | "skipped";
+        };
+        /** DeliveryCounts */
+        DeliveryCounts: {
+            /** Failed */
+            failed: number;
+            /** Queued */
+            queued: number;
+            /** Sent */
+            sent: number;
+            /** Skipped */
+            skipped: number;
+        };
+        /** DeliveryPage */
+        DeliveryPage: {
+            /** Items */
+            items: components["schemas"]["Delivery"][];
+            /** Next Cursor */
+            next_cursor: string | null;
+        };
+        /** DeliveryRule */
+        DeliveryRule: {
+            /** Id */
+            id: string | null;
+            /** Name */
+            name: string;
         };
         /**
          * DetectionStatus
@@ -1921,62 +2069,6 @@ export interface components {
             /** Host Tokens */
             host_tokens: number;
         };
-        /**
-         * Rule
-         * @description `active` is enabled and not yet expired, by the database clock: only an active rule matches.
-         *
-         *     `hit_count` counts sessions (once each per rule), not passes. `pattern` is matched against the redacted text of
-         *     the commands that are scored, and only when every one of them matches.
-         */
-        Rule: {
-            /** Active */
-            active: boolean;
-            /**
-             * Created At
-             * Format: date-time
-             */
-            created_at: string;
-            /** Created By */
-            created_by: string | null;
-            /**
-             * Effect
-             * @enum {string}
-             */
-            effect: "suppress" | "lower";
-            /** Enabled */
-            enabled: boolean;
-            /**
-             * Expires At
-             * Format: date-time
-             */
-            expires_at: string;
-            group: components["schemas"]["ScopeRef"] | null;
-            /** Hit Count */
-            hit_count: number;
-            host: components["schemas"]["ScopeRef"] | null;
-            /**
-             * Id
-             * Format: uuid
-             */
-            id: string;
-            /** Last Hit At */
-            last_hit_at: string | null;
-            /** Name */
-            name: string;
-            /** Pattern */
-            pattern: string | null;
-            /** Pattern Kind */
-            pattern_kind: ("contains" | "prefix") | null;
-            /** Reason */
-            reason: string;
-            /** Uid */
-            uid: number | null;
-        };
-        /** RuleList */
-        RuleList: {
-            /** Items */
-            items: components["schemas"]["Rule"][];
-        };
         /** ScopeRef */
         ScopeRef: {
             /**
@@ -1986,6 +2078,14 @@ export interface components {
             id: string;
             /** Name */
             name: string;
+        };
+        /**
+         * SendTest
+         * @description The recipient must be on a rule or be the admin's own address.
+         */
+        SendTest: {
+            /** Recipient */
+            recipient: string;
         };
         /** SensorPackage */
         SensorPackage: {
@@ -2215,6 +2315,34 @@ export interface components {
             /** Medium */
             medium: number;
         };
+        /**
+         * Status
+         * @description What the notifier is set up to do. Credentials never appear. `last_error` is a short code (`auth_failed`,
+         *     `connect_failed`, ...) of the latest failed delivery.
+         */
+        Status: {
+            /** Configured */
+            configured: boolean;
+            counts: components["schemas"]["DeliveryCounts"];
+            /** From Address */
+            from_address: string | null;
+            /** Host */
+            host: string | null;
+            /** Last Error */
+            last_error: string | null;
+            /** Last Failed At */
+            last_failed_at: string | null;
+            /** Last Sent At */
+            last_sent_at: string | null;
+            /** Max Per Rule Hour */
+            max_per_rule_hour: number;
+            /** Port */
+            port: number | null;
+            /** Security */
+            security: ("starttls" | "tls" | "none") | null;
+            /** Window Hours */
+            window_hours: number;
+        };
         /** StatusCounts */
         StatusCounts: {
             /** New */
@@ -2332,22 +2460,6 @@ export interface components {
             /** Name */
             name: string;
         };
-        /**
-         * UpdateRule
-         * @description Only the fields sent change; at least one. Conditions cannot change.
-         */
-        UpdateRule: {
-            /** Effect */
-            effect?: ("suppress" | "lower") | null;
-            /** Enabled */
-            enabled?: boolean | null;
-            /** Expires At */
-            expires_at?: string | null;
-            /** Name */
-            name?: string | null;
-            /** Reason */
-            reason?: string | null;
-        };
         /** UserOut */
         UserOut: {
             /** Email */
@@ -2422,6 +2534,152 @@ export interface components {
             preset?: ("sensitive" | "balanced" | "conservative") | null;
             values?: components["schemas"]["PolicyValues"] | null;
         };
+        /**
+         * CreateRule
+         * @description `group_id` null means every host. `include_commands` adds up to three redacted commands to an immediate email
+         *     (never to a digest); it is off unless asked for. `digest_hour` is the UTC hour a `daily_digest` goes out.
+         */
+        rogue_server__api__notifications__schema__CreateRule: {
+            /**
+             * Digest Hour
+             * @default 8
+             */
+            digest_hour: number;
+            /**
+             * Enabled
+             * @default true
+             */
+            enabled: boolean;
+            /** Events */
+            events?: ("opened" | "severity_raised" | "reopened")[];
+            /** Group Id */
+            group_id?: string | null;
+            /**
+             * Include Commands
+             * @default false
+             */
+            include_commands: boolean;
+            /**
+             * Min Severity
+             * @default medium
+             * @enum {string}
+             */
+            min_severity: "info" | "low" | "medium" | "high";
+            /**
+             * Mode
+             * @default immediate
+             * @enum {string}
+             */
+            mode: "immediate" | "daily_digest";
+            /** Name */
+            name: string;
+            /** Recipients */
+            recipients: string[];
+        };
+        /** Rule */
+        rogue_server__api__notifications__schema__Rule: {
+            /**
+             * Created At
+             * Format: date-time
+             */
+            created_at: string;
+            /** Created By */
+            created_by: string | null;
+            /** Digest Hour */
+            digest_hour: number;
+            /** Enabled */
+            enabled: boolean;
+            /** Events */
+            events: ("opened" | "severity_raised" | "reopened")[];
+            group: components["schemas"]["ScopeRef"] | null;
+            /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
+            /** Include Commands */
+            include_commands: boolean;
+            /**
+             * Min Severity
+             * @enum {string}
+             */
+            min_severity: "info" | "low" | "medium" | "high";
+            /**
+             * Mode
+             * @enum {string}
+             */
+            mode: "immediate" | "daily_digest";
+            /** Name */
+            name: string;
+            /** Recipients */
+            recipients: string[];
+            /**
+             * Updated At
+             * Format: date-time
+             */
+            updated_at: string;
+        };
+        /** RuleList */
+        rogue_server__api__notifications__schema__RuleList: {
+            /** Items */
+            items: components["schemas"]["rogue_server__api__notifications__schema__Rule"][];
+        };
+        /**
+         * UpdateRule
+         * @description Only the fields sent change; at least one. `group_id: null` widens the rule to every host.
+         */
+        rogue_server__api__notifications__schema__UpdateRule: {
+            /** Digest Hour */
+            digest_hour?: number | null;
+            /** Enabled */
+            enabled?: boolean | null;
+            /** Events */
+            events?: ("opened" | "severity_raised" | "reopened")[] | null;
+            /** Group Id */
+            group_id?: string | null;
+            /** Include Commands */
+            include_commands?: boolean | null;
+            /** Min Severity */
+            min_severity?: ("info" | "low" | "medium" | "high") | null;
+            /** Mode */
+            mode?: ("immediate" | "daily_digest") | null;
+            /** Name */
+            name?: string | null;
+            /** Recipients */
+            recipients?: string[] | null;
+        };
+        /** CreateRule */
+        rogue_server__api__suppressions__schema__CreateRule: {
+            /**
+             * Effect
+             * @enum {string}
+             */
+            effect: "suppress" | "lower";
+            /**
+             * Enabled
+             * @default true
+             */
+            enabled: boolean;
+            /**
+             * Expires At
+             * Format: date-time
+             */
+            expires_at: string;
+            /** Group Id */
+            group_id?: string | null;
+            /** Host Id */
+            host_id?: string | null;
+            /** Name */
+            name: string;
+            /** Pattern */
+            pattern?: string | null;
+            /** Pattern Kind */
+            pattern_kind?: ("contains" | "prefix") | null;
+            /** Reason */
+            reason: string;
+            /** Uid */
+            uid?: number | null;
+        };
         /** PreviewRequest */
         rogue_server__api__suppressions__schema__PreviewRequest: {
             /**
@@ -2439,6 +2697,78 @@ export interface components {
             pattern_kind?: ("contains" | "prefix") | null;
             /** Uid */
             uid?: number | null;
+        };
+        /**
+         * Rule
+         * @description `active` is enabled and not yet expired, by the database clock: only an active rule matches.
+         *
+         *     `hit_count` counts sessions (once each per rule), not passes. `pattern` is matched against the redacted text of
+         *     the commands that are scored, and only when every one of them matches.
+         */
+        rogue_server__api__suppressions__schema__Rule: {
+            /** Active */
+            active: boolean;
+            /**
+             * Created At
+             * Format: date-time
+             */
+            created_at: string;
+            /** Created By */
+            created_by: string | null;
+            /**
+             * Effect
+             * @enum {string}
+             */
+            effect: "suppress" | "lower";
+            /** Enabled */
+            enabled: boolean;
+            /**
+             * Expires At
+             * Format: date-time
+             */
+            expires_at: string;
+            group: components["schemas"]["ScopeRef"] | null;
+            /** Hit Count */
+            hit_count: number;
+            host: components["schemas"]["ScopeRef"] | null;
+            /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
+            /** Last Hit At */
+            last_hit_at: string | null;
+            /** Name */
+            name: string;
+            /** Pattern */
+            pattern: string | null;
+            /** Pattern Kind */
+            pattern_kind: ("contains" | "prefix") | null;
+            /** Reason */
+            reason: string;
+            /** Uid */
+            uid: number | null;
+        };
+        /** RuleList */
+        rogue_server__api__suppressions__schema__RuleList: {
+            /** Items */
+            items: components["schemas"]["rogue_server__api__suppressions__schema__Rule"][];
+        };
+        /**
+         * UpdateRule
+         * @description Only the fields sent change; at least one. Conditions cannot change.
+         */
+        rogue_server__api__suppressions__schema__UpdateRule: {
+            /** Effect */
+            effect?: ("suppress" | "lower") | null;
+            /** Enabled */
+            enabled?: boolean | null;
+            /** Expires At */
+            expires_at?: string | null;
+            /** Name */
+            name?: string | null;
+            /** Reason */
+            reason?: string | null;
         };
     };
     responses: never;
@@ -4377,6 +4707,541 @@ export interface operations {
             };
         };
     };
+    list_deliveries_api_v1_notifications_deliveries_get: {
+        parameters: {
+            query?: {
+                limit?: number;
+                cursor?: string | null;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["DeliveryPage"];
+                };
+            };
+            /** @description Unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Conflict */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Unprocessable Content */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Too Many Requests */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
+    list_rules_api_v1_notifications_rules_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["rogue_server__api__notifications__schema__RuleList"];
+                };
+            };
+            /** @description Unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Conflict */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Unprocessable Content */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Too Many Requests */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
+    create_rule_api_v1_notifications_rules_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["rogue_server__api__notifications__schema__CreateRule"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["rogue_server__api__notifications__schema__Rule"];
+                };
+            };
+            /** @description Unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Conflict */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Unprocessable Content */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Too Many Requests */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
+    delete_rule_api_v1_notifications_rules__rule_id__delete: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                rule_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Conflict */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Unprocessable Content */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Too Many Requests */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
+    update_rule_api_v1_notifications_rules__rule_id__patch: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                rule_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["rogue_server__api__notifications__schema__UpdateRule"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["rogue_server__api__notifications__schema__Rule"];
+                };
+            };
+            /** @description Unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Conflict */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Unprocessable Content */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Too Many Requests */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
+    get_status_api_v1_notifications_status_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Status"];
+                };
+            };
+            /** @description Unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Conflict */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Unprocessable Content */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Too Many Requests */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
+    send_test_api_v1_notifications_test_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["SendTest"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Delivery"];
+                };
+            };
+            /** @description Unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Conflict */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Unprocessable Content */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Too Many Requests */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
     get_overview_api_v1_overview_get: {
         parameters: {
             query?: {
@@ -4767,7 +5632,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["RuleList"];
+                    "application/json": components["schemas"]["rogue_server__api__suppressions__schema__RuleList"];
                 };
             };
             /** @description Unauthorized */
@@ -4835,7 +5700,7 @@ export interface operations {
         };
         requestBody: {
             content: {
-                "application/json": components["schemas"]["CreateRule"];
+                "application/json": components["schemas"]["rogue_server__api__suppressions__schema__CreateRule"];
             };
         };
         responses: {
@@ -4845,7 +5710,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["Rule"];
+                    "application/json": components["schemas"]["rogue_server__api__suppressions__schema__Rule"];
                 };
             };
             /** @description Unauthorized */
@@ -5067,7 +5932,7 @@ export interface operations {
         };
         requestBody: {
             content: {
-                "application/json": components["schemas"]["UpdateRule"];
+                "application/json": components["schemas"]["rogue_server__api__suppressions__schema__UpdateRule"];
             };
         };
         responses: {
@@ -5077,7 +5942,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["Rule"];
+                    "application/json": components["schemas"]["rogue_server__api__suppressions__schema__Rule"];
                 };
             };
             /** @description Unauthorized */
