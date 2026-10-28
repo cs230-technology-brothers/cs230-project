@@ -1023,6 +1023,6 @@ test("groups, suppressions and notifications", async ({ page }) => {
   await mock(page, PACKAGES, MAIL_STATUS_OFF);
   await page.setViewportSize({ width: 1440, height: 900 });
   await themed(page, "dark", "/settings/notifications");
-  await page.getByText("Technical details").click();
+  await page.getByText("Technical details", { exact: true }).click();
   await capture(page, `${out}/95-notifications-not-configured-dark`);
 });
