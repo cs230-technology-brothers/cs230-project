@@ -6,7 +6,7 @@ import { describe, expect, it } from "vitest";
 import { AUDIT_ITEMS, audit, signedIn, usersHandler } from "../../test/fixtures";
 import { renderApp } from "../../test/render";
 import { server } from "../../test/server";
-import { dayRange, prefixOf } from "./audit/text";
+import { dayRange, prefixOf, targetText } from "./audit/text";
 
 const page = (items = AUDIT_ITEMS, next_cursor: string | null = null) =>
   http.get("/api/v1/audit", () => HttpResponse.json({ items, next_cursor }));
@@ -38,10 +38,11 @@ describe("audit: table", () => {
     );
 
     const status = row(/09:00:00/);
-    expect(within(status).getByRole("link", { name: /^Alert a1b2c3d4/ })).toHaveAttribute(
+    expect(within(status).getByRole("link", { name: "Alert" })).toHaveAttribute(
       "href",
       "/alerts/a1b2c3d4-0000-4000-8000-000000000000",
     );
+    expect(status).not.toHaveTextContent("a1b2c3d4");
 
     const enrolled = row(/08:00:00/);
     expect(within(enrolled).getByText("A host sensor")).toBeInTheDocument();
@@ -56,6 +57,15 @@ describe("audit: table", () => {
     server.use(...signedIn("admin"), usersHandler(), page([]));
     renderApp("/settings/audit");
     expect(await screen.findByText("Nothing recorded yet.")).toBeInTheDocument();
+  });
+
+  it("names an alert target by its title, never its id", () => {
+    const t = { target_type: "alert", target_id: "a1b2c3d4-0000" };
+    expect(targetText({ ...t, target_label: "Possible AI agent on lab-vm-1" })).toBe(
+      "Possible AI agent on lab-vm-1",
+    );
+    expect(targetText({ ...t, target_label: null })).toBe("Alert");
+    expect(targetText({ ...t, target_id: null, target_label: null })).toBe("Several alerts");
   });
 });
 

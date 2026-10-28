@@ -124,6 +124,7 @@ export function SessionsPage() {
     setParams(next, { replace: true });
   };
   const filtered = Object.keys(filters).length > 0;
+  const truncated = q.hasNextPage && q.data?.pages.at(-1)?.scan_truncated === true;
   const cols: Cols = {
     alert: items.some((x) => x.alert !== null),
     review: items.some((x) => x.verdict !== null),
@@ -253,7 +254,9 @@ export function SessionsPage() {
             {q.data && items.length === 0 && (
               <tr>
                 <td colSpan={nCols} className="empty-row">
-                  {filtered ? (
+                  {truncated ? (
+                    "No matches in the sessions searched so far."
+                  ) : filtered ? (
                     "No sessions match these filters."
                   ) : (
                     <>
@@ -267,15 +270,30 @@ export function SessionsPage() {
           </tbody>
         </table>
       </div>
-      {q.hasNextPage && (
-        <button
-          type="button"
-          className="btn load-more"
-          disabled={q.isFetchingNextPage}
-          onClick={() => void q.fetchNextPage()}
-        >
-          {q.isFetchingNextPage ? "Loading…" : "Load more sessions"}
-        </button>
+      {truncated ? (
+        <p className="notice notice--row" role="status">
+          Still looking… The AI likelihood filter checks older sessions in batches, so more matches
+          may be further back.
+          <button
+            type="button"
+            className="btn"
+            disabled={q.isFetchingNextPage}
+            onClick={() => void q.fetchNextPage()}
+          >
+            {q.isFetchingNextPage ? "Loading…" : "Load more"}
+          </button>
+        </p>
+      ) : (
+        q.hasNextPage && (
+          <button
+            type="button"
+            className="btn load-more"
+            disabled={q.isFetchingNextPage}
+            onClick={() => void q.fetchNextPage()}
+          >
+            {q.isFetchingNextPage ? "Loading…" : "Load more sessions"}
+          </button>
+        )
       )}
     </section>
   );

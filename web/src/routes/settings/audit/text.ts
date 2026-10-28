@@ -56,6 +56,9 @@ export function targetText(
   item: Pick<AuditItem, "target_type" | "target_id" | "target_label">,
 ): string {
   if (!item.target_type) return "–";
+  // An alert is named by its title; the id alone means nothing to a reader.
+  if (item.target_type === "alert")
+    return item.target_label ?? (item.target_id ? "Alert" : "Several alerts");
   const noun = TARGET_NOUN[item.target_type] ?? item.target_type.replace(/_/g, " ");
   const what = item.target_label ?? (item.target_id ? item.target_id.slice(0, 8) : "");
   return what ? `${noun} ${what}` : noun;

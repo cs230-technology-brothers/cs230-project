@@ -112,6 +112,31 @@ describe("sessions list", () => {
     expect(screen.getByText("Not reviewed", { selector: "td" })).toBeInTheDocument();
   });
 
+  it("says it is still looking when a likelihood scan stops early", async () => {
+    const cursors: (string | null)[] = [];
+    server.use(
+      ...signedIn(),
+      http.get("/api/v1/sessions", ({ request }) => {
+        const c = new URL(request.url).searchParams.get("cursor");
+        cursors.push(c);
+        return HttpResponse.json(
+          c
+            ? sessionPage([SUMMARY])
+            : { ...sessionPage([]), next_cursor: "c1", scan_truncated: true },
+        );
+      }),
+    );
+    renderApp("/sessions?band=ai_like");
+    expect(
+      await screen.findByText("No matches in the sessions searched so far."),
+    ).toBeInTheDocument();
+    expect(screen.getByText(/^Still looking/)).toHaveAttribute("role", "status");
+    await userEvent.click(screen.getByRole("button", { name: "Load more" }));
+    expect(await screen.findByRole("link", { name: "lab-vm-1" })).toBeInTheDocument();
+    expect(cursors).toContain("c1");
+    expect(screen.queryByText(/Still looking/)).toBeNull();
+  });
+
   it("shows the error with a retry", async () => {
     server.use(
       ...signedIn(),
