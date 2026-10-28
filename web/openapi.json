@@ -1,6 +1,42 @@
 {
   "components": {
     "schemas": {
+      "Activity": {
+        "description": "Where the session's statistic first alerted and what drove it, from `aggregate.driving` (never re-derived).\n\n`onset_seq` is where AI-like activity was first flagged; `trigger_seq` is where the alert rule fired (the first\ncommand that may alert, `n_min`). `driving_seqs` are the commands of the rolling window ending at the trigger, or\nof the CUSUM run that crossed its level.",
+        "properties": {
+          "driving_seqs": {
+            "items": {
+              "type": "integer"
+            },
+            "title": "Driving Seqs",
+            "type": "array"
+          },
+          "onset_seq": {
+            "title": "Onset Seq",
+            "type": "integer"
+          },
+          "trigger": {
+            "enum": [
+              "rolling",
+              "cusum"
+            ],
+            "title": "Trigger",
+            "type": "string"
+          },
+          "trigger_seq": {
+            "title": "Trigger Seq",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "trigger",
+          "onset_seq",
+          "trigger_seq",
+          "driving_seqs"
+        ],
+        "title": "Activity",
+        "type": "object"
+      },
       "AlertDetail": {
         "properties": {
           "calibration_hash": {
@@ -1954,6 +1990,16 @@
       },
       "SessionDetail": {
         "properties": {
+          "activity": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/Activity"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
           "alert": {
             "anyOf": [
               {
@@ -2123,7 +2169,8 @@
           "parent_session_id",
           "root_session_id",
           "counts",
-          "release"
+          "release",
+          "activity"
         ],
         "title": "SessionDetail",
         "type": "object"
@@ -2204,6 +2251,17 @@
       "SessionScore": {
         "description": "The latest `session_scores` row for the active release (model tag and runtime), with the calibrated\nthresholds it is judged against when there is a calibration.",
         "properties": {
+          "a_ref": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "A Ref"
+          },
           "calibration_hash": {
             "anyOf": [
               {
@@ -2247,6 +2305,17 @@
               }
             ],
             "title": "Cusum Threshold"
+          },
+          "margin": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Margin"
           },
           "mean_logodds": {
             "anyOf": [
@@ -2336,7 +2405,9 @@
           "updated_at",
           "rolling_threshold",
           "cusum_threshold",
-          "n_min"
+          "n_min",
+          "a_ref",
+          "margin"
         ],
         "title": "SessionScore",
         "type": "object"
@@ -2531,6 +2602,56 @@
           "status"
         ],
         "title": "StatusUpdate",
+        "type": "object"
+      },
+      "Strip": {
+        "properties": {
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/StripItem"
+            },
+            "title": "Items",
+            "type": "array"
+          },
+          "truncated": {
+            "title": "Truncated",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "items",
+          "truncated"
+        ],
+        "title": "Strip",
+        "type": "object"
+      },
+      "StripItem": {
+        "description": "One command of the session: its AI-likelihood band and the statistic after it. Never any text.\n\nThe band is the per-command split of DESIGN.md (`ai` very likely, `lean_ai` unclear, `human` unlikely); one line is\nweak evidence, so it is never \"likely\". `not_scored` covers nested, quarantined, masked or pending lines.",
+        "properties": {
+          "band": {
+            "enum": [
+              "very_likely",
+              "unclear",
+              "unlikely",
+              "not_scored"
+            ],
+            "title": "Band",
+            "type": "string"
+          },
+          "seq": {
+            "title": "Seq",
+            "type": "integer"
+          },
+          "trace": {
+            "$ref": "#/components/schemas/TracePoint"
+          }
+        },
+        "required": [
+          "seq",
+          "band",
+          "trace"
+        ],
+        "title": "StripItem",
         "type": "object"
       },
       "Thresholds": {
@@ -4568,6 +4689,91 @@
           }
         },
         "summary": "List Events",
+        "tags": [
+          "sessions"
+        ]
+      }
+    },
+    "/api/v1/sessions/{id}/strip": {
+      "get": {
+        "description": "Every command's AI-likelihood band and trace point in `seq` order, for the session strip. Never any text.",
+        "operationId": "get_strip_api_v1_sessions__id__strip_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "maximum": 9223372036854775807,
+              "minimum": 1,
+              "title": "Id",
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Strip"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Unauthorized"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Forbidden"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Invalid request"
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Too Many Requests"
+          }
+        },
+        "summary": "Get Strip",
         "tags": [
           "sessions"
         ]

@@ -13,6 +13,7 @@ A session alerts at the first n >= n_min with `R_n >= T_R` or `S_n >= h`.
 import math
 from collections.abc import Sequence
 from dataclasses import dataclass
+from typing import Literal
 
 SEVERITIES = ("info", "low", "medium", "high")
 
@@ -114,9 +115,44 @@ def severity(stat: SessionStat, params: Params) -> tuple[float, str] | None:
     """
     if not stat.alerted or stat.R_max is None:
         return None
-    if params.A_ref <= params.T_R:
+    value = margin(stat.R_max, params.T_R, params.A_ref)
+    if not stat.by_rolling_mean or value < 0.25:
+        return value, "info"
+    return value, "low" if value < 0.5 else "medium" if value < 1 else "high"
+
+
+def margin(r_max: float, t_r: float, a_ref: float) -> float:
+    """(R_max - T_R) / (A_ref - T_R): how far past the alert level the rolling mean got (negative: never reached it)."""
+    if a_ref <= t_r:
         raise ValueError("A_ref must be above T_R (such a calibration is rejected)")
-    margin = (stat.R_max - params.T_R) / (params.A_ref - params.T_R)
-    if not stat.by_rolling_mean or margin < 0.25:
-        return margin, "info"
-    return margin, "low" if margin < 0.5 else "medium" if margin < 1 else "high"
+    return (r_max - t_r) / (a_ref - t_r)
+
+
+@dataclass(frozen=True)
+class Driving:
+    """The pieces behind an alert, as 0-based indexes into the kept pieces: `start..trigger` drove it."""
+
+    onset: int  # first piece of the flagged stretch that holds the trigger (n_min not applied)
+    start: int  # first driving piece: the rolling window's start, or the start of the CUSUM run that crossed h
+    trigger: int
+    by: Literal["rolling", "cusum"]
+
+
+def driving(logodds: Sequence[float], params: Params, trigger: int) -> Driving:
+    """What drove the alert that fired at piece `trigger` (`SessionStat.trigger`).
+
+    `by` follows the worker's rule (rolling mean when it is at its level, else CUSUM). The onset is where the
+    contiguous stretch with R >= T_R or S >= h that reaches the trigger began, so it can precede the first piece
+    that may alert (n_min).
+    """
+    values = clipped(logodds, params.clip)
+    rolling, sums = rolling_mean(values, params.k), cusum(values, params.kappa)
+    onset = trigger
+    while onset > 0 and (rolling[onset - 1] >= params.T_R or sums[onset - 1] >= params.h):
+        onset -= 1
+    if rolling[trigger] >= params.T_R:
+        return Driving(onset, max(0, trigger - params.k + 1), trigger, "rolling")
+    start = trigger
+    while start > 0 and sums[start - 1] > 0:
+        start -= 1
+    return Driving(onset, start, trigger, "cusum")

@@ -8,7 +8,7 @@ from fastapi import APIRouter, Depends, Path, Query, Request
 from rogue_server.api.auth import guard, session
 from rogue_server.api.deps import engine_of, not_found
 from rogue_server.api.sessions import store
-from rogue_server.api.sessions.schema import EventKind, EventPage, SessionDetail, SessionPage
+from rogue_server.api.sessions.schema import EventKind, EventPage, SessionDetail, SessionPage, Strip
 from rogue_server.api.shared import ErrorBody, Severity, VerdictFilter
 
 router = APIRouter(
@@ -49,6 +49,15 @@ def list_sessions(
 def get_session(id: SessionId, request: Request, _: Analyst) -> SessionDetail:
     try:
         return store.get_session(engine_of(request), id)
+    except store.SessionNotFoundError:
+        raise not_found() from None
+
+
+@router.get("/{id}/strip", response_model=Strip, responses={404: {"model": ErrorBody}})
+def get_strip(id: SessionId, request: Request, _: Analyst) -> Strip:
+    """Every command's AI-likelihood band and trace point in `seq` order, for the session strip. Never any text."""
+    try:
+        return store.get_strip(engine_of(request), id)
     except store.SessionNotFoundError:
         raise not_found() from None
 

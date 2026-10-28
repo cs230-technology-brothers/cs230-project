@@ -1,8 +1,8 @@
 """Alert routes (architecture.md section 5): the queue and detail for reading; status, verdict and notes for triage.
 
 The triage routes take JSON and a CSRF token like every unsafe analyst route (`guard.analyst`). Lifecycle:
-`new` to `triaged`, and `new` or `triaged` to `closed`; anything else is a 409. Reopening on a higher severity is the
-worker's rule, not an API call.
+`new` to `triaged`, `new` or `triaged` to `closed`, and `closed` back to `triaged` (the analyst's reopen); anything else
+is a 409. Reopening on a higher severity is the worker's rule, not an API call.
 """
 
 from typing import Annotated, Any

@@ -4,6 +4,7 @@ untrusted text and the context-table boundary."""
 import json
 import math
 import secrets
+from datetime import timedelta
 
 import pytest
 from fastapi.testclient import TestClient
@@ -11,7 +12,7 @@ from fastapi.testclient import TestClient
 from rogue_server.worker.scorer import FAKE_TAG
 
 from .auth_util import AuthApp
-from .read_util import ALERTS, HOSTS, MODEL, RULE, SESSIONS, UNTRUSTED, WRAPPED, Seed, World, pages, without
+from .read_util import ALERTS, HOSTS, MODEL, NOW, RULE, SESSIONS, UNTRUSTED, WRAPPED, Seed, World, pages, without
 
 
 def analyst(authapp: AuthApp) -> TestClient:
@@ -183,6 +184,96 @@ def test_events_carry_text_scores_verdicts_unwrap_rule_and_the_trace(authapp: Au
     assert multi["trace"]["cusum"] == pytest.approx(14.5)
     assert (items[5]["scoring"], items[5]["reason"], items[5]["status"]) == ("not_scored", "quarantined", "quarantined")
     assert (items[6]["scoring"], items[6]["reason"], items[6]["pieces"]) == ("pending", None, [])
+
+
+def agent_run(
+    seed: Seed, world: World, logodds: list[float], *, exec_at: tuple[int, ...] = ()
+) -> tuple[int, list[int]]:
+    """A session of typed lines scored with `logodds`, with exec events at the seqs `exec_at`, so that seq and piece
+    index differ. Returns the session and the seqs of the scored lines."""
+    pk = seed.session(world.host, last=NOW + timedelta(minutes=5))
+    seqs: list[int] = []
+    seq = 0
+    for value in logodds:
+        while seq in exec_at:
+            seed.event(pk, seq, "exec", "child")
+            seq += 1
+        seed.score(seed.event(pk, seq, "typed_line", f"cmd {seq}"), 0, "typed_line", value, world.release)
+        seqs.append(seq)
+        seq += 1
+    seed.session_score(pk, world.release.tag, world.release.calibration_hash, n_kept=len(logodds))
+    return pk, seqs
+
+
+def test_the_detail_names_the_onset_and_the_driving_commands(authapp: AuthApp, world: World) -> None:
+    # k 3, n_min 2, kappa 0.5, T_R 2, h 6: R = -6 -6 -6 -2 2 6 2 2, S = 0 0 0 5.5 11 ...; first alert at the fifth line
+    pk, seqs = agent_run(Seed(authapp), world, [-6, -6, -6, 6, 6, 6, -6, 6], exec_at=(2, 7))
+    assert seqs == [0, 1, 3, 4, 5, 6, 8, 9]
+    detail = analyst(authapp).get(f"{SESSIONS}/{pk}").json()
+    assert detail["activity"] == {
+        "trigger": "rolling",
+        "onset_seq": seqs[4],
+        "trigger_seq": seqs[4],
+        "driving_seqs": seqs[2:5],  # the rolling window of three lines ending at the trigger
+    }
+    assert detail["score"]["a_ref"] == 4.0
+
+
+def test_a_session_that_never_alerts_has_no_activity_and_the_score_has_its_margin(
+    authapp: AuthApp, world: World
+) -> None:
+    client = analyst(authapp)
+    pk, _ = agent_run(Seed(authapp), world, [-6, -6, -6, -6])
+    assert client.get(f"{SESSIONS}/{pk}").json()["activity"] is None
+    assert client.get(f"{SESSIONS}/{world.empty}").json()["activity"] is None
+    authapp.q("UPDATE session_scores SET rolling_max = 3.0 WHERE session_pk = :p", p=pk)
+    score = client.get(f"{SESSIONS}/{pk}").json()["score"]
+    assert score["margin"] == pytest.approx(0.5)  # (3 - T_R 2) / (A_ref 4 - T_R 2)
+    authapp.q("UPDATE session_scores SET rolling_max = NULL WHERE session_pk = :p", p=pk)
+    assert client.get(f"{SESSIONS}/{pk}").json()["score"]["margin"] is None
+    listed = {s["id"]: s for s in client.get(SESSIONS, params={"host": world.host}).json()["items"]}
+    assert listed[world.agent]["score"]["margin"] == pytest.approx((5.3333 - 2.0) / 2.0)
+
+
+def test_activity_needs_the_calibration_the_score_was_computed_with(authapp: AuthApp, world: World) -> None:
+    pk, _ = agent_run(Seed(authapp), world, [6, 6, 6, 6])
+    client = analyst(authapp)
+    assert client.get(f"{SESSIONS}/{pk}").json()["activity"]["trigger_seq"] == 1
+    authapp.q("UPDATE session_scores SET calibration_hash = NULL WHERE session_pk = :p", p=pk)
+    assert client.get(f"{SESSIONS}/{pk}").json()["activity"] is None
+
+
+def test_the_strip_has_a_band_and_the_trace_per_command_and_never_text(authapp: AuthApp, world: World) -> None:
+    client = analyst(authapp)
+    body = client.get(f"{SESSIONS}/{world.agent}/strip").json()
+    assert set(body) == {"items", "truncated"} and body["truncated"] is False
+    bands = {i["seq"]: i["band"] for i in body["items"]}
+    # exec (seq 2) is left out; nested, quarantined and pending lines are not scored
+    assert bands == {
+        0: "unlikely",
+        1: "very_likely",
+        3: "not_scored",
+        4: "very_likely",
+        5: "not_scored",
+        6: "not_scored",
+    }
+    assert body["items"][0]["trace"] == {"n_kept": 1, "rolling": -5.0, "cusum": 0.0}
+    for item in body["items"]:
+        assert set(item) == {"seq", "band", "trace"}
+    assert "ls -la" not in json.dumps(body) and UNTRUSTED not in json.dumps(body)
+
+    pk, seqs = agent_run(Seed(authapp), world, [1.0, 8.0])  # 0.73 sits between the balanced and alert thresholds
+    mid = client.get(f"{SESSIONS}/{pk}/strip").json()["items"]
+    assert [(i["seq"], i["band"]) for i in mid] == [(seqs[0], "unclear"), (seqs[1], "very_likely")]
+    assert client.get(f"{SESSIONS}/{world.empty}/strip").json() == {"items": [], "truncated": False}
+    assert client.get(f"{SESSIONS}/999999999/strip").status_code == 404
+    assert client.get(f"{SESSIONS}/abc/strip").status_code == 422
+
+
+def test_the_strip_without_a_release_has_only_unscored_commands(authapp: AuthApp, world: World) -> None:
+    authapp.q("DELETE FROM active_release")
+    items = analyst(authapp).get(f"{SESSIONS}/{world.agent}/strip").json()["items"]
+    assert {i["band"] for i in items} == {"not_scored"}
 
 
 def test_events_filter_by_seq_and_kind_and_page(authapp: AuthApp, world: World) -> None:

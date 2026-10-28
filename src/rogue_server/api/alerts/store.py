@@ -24,7 +24,7 @@ from rogue_server.api.sessions import store as sessions
 from rogue_server.api.sessions.schema import SessionSummary
 from rogue_server.api.shared import severity_rank
 
-TRANSITIONS = {("new", "triaged"), ("new", "closed"), ("triaged", "closed")}
+TRANSITIONS = {("new", "triaged"), ("new", "closed"), ("triaged", "closed"), ("closed", "triaged")}
 
 
 class AlertNotFoundError(Exception):
@@ -173,7 +173,8 @@ def _audit(conn: Connection, action: str, alert_id: UUID, actor: Actor, detail: 
 
 
 def set_status(engine: Engine, alert_id: UUID, status: str, actor: Actor) -> AlertDetail:
-    """new -> triaged, and any open state -> closed. Reopening on a higher severity is the worker's rule."""
+    """new -> triaged, any open state -> closed, and closed -> triaged (an analyst's reopen). The worker also reopens
+    a closed alert, as `new`, when its severity rises above the closing level."""
     with engine.begin() as conn:
         row = _lock(conn, alert_id)
         if (row.status, status) not in TRANSITIONS:
@@ -181,7 +182,8 @@ def set_status(engine: Engine, alert_id: UUID, status: str, actor: Actor) -> Ale
         conn.execute(
             text(
                 "UPDATE alerts SET status = :status, updated_at = now(),"
-                " closed_at = CASE WHEN :status = 'closed' THEN now() ELSE closed_at END,"
+                " closed_at = CASE WHEN :status = 'closed' THEN now()"
+                " WHEN :status = 'triaged' THEN NULL ELSE closed_at END,"
                 " closed_severity = CASE WHEN :status = 'closed' THEN severity ELSE closed_severity END"
                 " WHERE id = :id"
             ),
@@ -189,7 +191,7 @@ def set_status(engine: Engine, alert_id: UUID, status: str, actor: Actor) -> Ale
         )
         detail = {"from": row.status, "to": status}
         _event(conn, alert_id, "status", actor, detail, None)
-        _audit(conn, "alert.status", alert_id, actor, detail)
+        _audit(conn, "alert.reopen" if row.status == "closed" else "alert.status", alert_id, actor, detail)
     return get_alert(engine, alert_id)
 
 

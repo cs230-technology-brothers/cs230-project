@@ -113,9 +113,8 @@ def test_the_lifecycle_new_triaged_closed_leaves_history_and_audit(authapp: Auth
     body = closed.json()
     assert closed.status_code == 200 and body["status"] == "closed"
     assert body["closed_at"] is not None and body["closed_severity"] == "high"  # for the reopen rule
-    for status in ("triaged", "closed"):
-        again = authapp.send(client, "PATCH", path, csrf, {"status": status})
-        assert (again.status_code, again.json()) == (409, {"error": "invalid_transition"})
+    assert authapp.send(client, "PATCH", path, csrf, {"status": "closed"}).status_code == 409
+    assert authapp.send(client, "PATCH", path, csrf, {"status": "new"}).status_code == 422  # only the worker sets new
 
     history = body["history"]
     assert [(h["kind"], h["data"], h["actor_email"]) for h in history] == [
@@ -133,6 +132,29 @@ def test_the_lifecycle_new_triaged_closed_leaves_history_and_audit(authapp: Auth
     # the queue now filters it out of `new`
     new_ids = {a["id"] for a in pages(client, ALERTS, {"status": "new"})}
     assert alert not in new_ids and direct not in new_ids
+
+
+def test_an_analyst_can_reopen_a_closed_alert_into_review(authapp: AuthApp, world: World) -> None:
+    client, csrf, email = authapp.signed_in("analyst")
+    alert = world.alerts["agent"]
+    path = f"{ALERTS}/{alert}"
+    assert authapp.send(client, "PATCH", path, csrf, {"status": "closed"}).status_code == 200
+    reopened = authapp.send(client, "PATCH", path, csrf, {"status": "triaged"})
+    body = reopened.json()
+    assert reopened.status_code == 200 and body["status"] == "triaged" and body["closed_at"] is None
+    assert [(h["kind"], h["data"], h["actor_email"]) for h in body["history"]] == [
+        ("status", {"from": "new", "to": "closed"}, email),
+        ("status", {"from": "closed", "to": "triaged"}, email),
+    ]
+    assert [r.detail for r in authapp.audit("alert.reopen", target_id=alert)] == [{"from": "closed", "to": "triaged"}]
+    assert [r.detail for r in authapp.audit("alert.status", target_id=alert)] == [{"from": "new", "to": "closed"}]
+    # it can be closed again, and the closing level is taken again
+    again = authapp.send(client, "PATCH", path, csrf, {"status": "closed"})
+    assert again.status_code == 200 and again.json()["closed_at"] is not None
+    # an alert that is not closed has nothing to reopen
+    open_alert = f"{ALERTS}/{world.alerts['older']}"
+    assert authapp.send(client, "PATCH", open_alert, csrf, {"status": "triaged"}).status_code == 200
+    assert authapp.send(client, "PATCH", open_alert, csrf, {"status": "triaged"}).status_code == 409
 
 
 def test_status_bodies_are_validated(authapp: AuthApp, world: World) -> None:

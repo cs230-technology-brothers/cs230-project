@@ -7,6 +7,7 @@ from typing import Any
 
 from sqlalchemy import Connection, Engine, text
 
+from rogue_server.aggregate import Params, driving, margin, session_stat
 from rogue_server.api import cursor, heuristic
 from rogue_server.api.release import (
     DEFAULT_CLIP,
@@ -14,11 +15,13 @@ from rogue_server.api.release import (
     CalibrationSummary,
     ReleaseRef,
     Thresholds,
+    calibration_summary,
     load,
     p_ai,
     score_verdict,
 )
 from rogue_server.api.sessions.schema import (
+    Activity,
     AlertRef,
     EventCounts,
     EventItem,
@@ -28,11 +31,17 @@ from rogue_server.api.sessions.schema import (
     SessionPage,
     SessionScore,
     SessionSummary,
+    Strip,
+    StripBand,
+    StripItem,
 )
 from rogue_server.api.shared import HostRef, SessionUser, severity_rank
 from rogue_server.api.trace import TracePoint, trace_points
+from rogue_server.worker.alerts import KEPT_SCORES
 
 RECENT = 50
+STRIP_MAX = 20_000
+BAND_OF_VERDICT: dict[str | None, StripBand] = {"ai": "very_likely", "lean_ai": "unclear", "human": "unlikely"}
 
 
 class SessionNotFoundError(Exception):
@@ -91,6 +100,13 @@ JOINS = """
 def _score(row: Any, calibration: CalibrationSummary | None) -> SessionScore | None:
     if row.n_kept is None:
         return None
+    t_r, a_ref = (calibration.rolling_threshold, calibration.a_ref) if calibration else (None, None)
+    r_max = row.rolling_max
+    ratio = (
+        margin(r_max, t_r, a_ref)
+        if r_max is not None and t_r is not None and a_ref is not None and a_ref > t_r
+        else None
+    )
     return SessionScore(
         n_kept=row.n_kept,
         rolling=row.rolling,
@@ -104,6 +120,8 @@ def _score(row: Any, calibration: CalibrationSummary | None) -> SessionScore | N
         rolling_threshold=calibration.rolling_threshold if calibration else None,
         cusum_threshold=calibration.cusum_threshold if calibration else None,
         n_min=calibration.n_min if calibration else None,
+        a_ref=a_ref,
+        margin=ratio,
     )
 
 
@@ -210,13 +228,97 @@ def get_session(engine: Engine, pk: int) -> SessionDetail:
             raise SessionNotFoundError
         signal = heuristic.for_sessions(conn, [pk])[pk]
         counts = _counts(conn, pk, release)
+        activity = _activity(conn, pk, release, row.sc_calibration_hash)
     return SessionDetail(
         **summary_fields(row, signal, release),
         parent_session_id=row.parent_session_id,
         root_session_id=row.root_session_id,
         counts=counts,
         release=release,
+        activity=activity,
     )
+
+
+def _activity(conn: Connection, pk: int, release: ReleaseRef | None, calibration_hash: str | None) -> Activity | None:
+    """The onset and driving commands, from the same functions the worker alerts with, under the calibration the
+    session's score row was computed with."""
+    if release is None or calibration_hash is None:
+        return None
+    found = conn.execute(
+        text("SELECT calibration, created_at FROM calibrations WHERE calibration_hash = :h"), {"h": calibration_hash}
+    ).one_or_none()
+    if found is None:
+        return None
+    c = calibration_summary(calibration_hash, found.created_at, found.calibration)
+    k, n_min, clip, kappa = c.k, c.n_min, c.clip, c.kappa
+    t_r, h, a_ref = c.rolling_threshold, c.cusum_threshold, c.a_ref
+    if k is None or n_min is None or clip is None or kappa is None or t_r is None or h is None or a_ref is None:
+        return None
+    params = Params(k, n_min, clip, kappa, t_r, h, a_ref)
+    rows = conn.execute(KEPT_SCORES, {"session_pk": pk, "tag": release.tag, "runtime": release.runtime}).all()
+    logodds = [r.logodds for r in rows]
+    stat = session_stat(logodds, params)
+    if stat.trigger is None:
+        return None
+    d = driving(logodds, params, stat.trigger)
+    seqs = [r.seq for r in rows]
+    return Activity(
+        trigger=d.by,
+        onset_seq=seqs[d.onset],
+        trigger_seq=seqs[d.trigger],
+        driving_seqs=sorted(set(seqs[d.start : d.trigger + 1])),
+    )
+
+
+def get_strip(engine: Engine, pk: int) -> Strip:
+    """Every typed line and `sh -c` command of the session as `(seq, band, trace)`, never text."""
+    with engine.connect() as conn:
+        release = load(conn)
+        if conn.execute(text("SELECT 1 FROM sessions WHERE id = :pk"), {"pk": pk}).first() is None:
+            raise SessionNotFoundError
+        seqs = [
+            r.seq
+            for r in conn.execute(
+                text("SELECT seq FROM events WHERE session_pk = :pk AND kind <> 'exec' ORDER BY seq LIMIT :limit"),
+                {"pk": pk, "limit": STRIP_MAX + 1},
+            )
+        ]
+        truncated = len(seqs) > STRIP_MAX
+        seqs = seqs[:STRIP_MAX]
+        if release is None:
+            points = trace_points([], seqs, k=DEFAULT_K, clip=DEFAULT_CLIP, kappa=None)
+            return Strip(
+                items=[StripItem(seq=s, band="not_scored", trace=points[s]) for s in seqs], truncated=truncated
+            )
+        pieces = conn.execute(
+            text(
+                "SELECT e.seq, s.logodds FROM scores s JOIN events e ON e.id = s.event_id"
+                " WHERE e.session_pk = :pk AND s.model_tag = :tag AND s.runtime = :runtime AND s.status = 'scored'"
+                " ORDER BY e.seq, s.part"
+            ),
+            {"pk": pk, "tag": release.tag, "runtime": release.runtime},
+        ).all()
+    thresholds = release.thresholds.commands if release.thresholds else None
+    best: dict[int, float] = {}
+    for p in pieces:
+        best[p.seq] = max(p.logodds, best.get(p.seq, p.logodds))
+    calibration = release.calibration
+    points = trace_points(
+        ((p.seq, p.logodds) for p in pieces),
+        seqs,
+        k=calibration.k if calibration and calibration.k else DEFAULT_K,
+        clip=calibration.clip if calibration and calibration.clip else DEFAULT_CLIP,
+        kappa=calibration.kappa if calibration else None,
+    )
+    items = [
+        StripItem(
+            seq=s,
+            band=BAND_OF_VERDICT.get(score_verdict(best[s], thresholds) if s in best else None, "not_scored"),
+            trace=points[s],
+        )
+        for s in seqs
+    ]
+    return Strip(items=items, truncated=truncated)
 
 
 def _counts(conn: Connection, pk: int, release: ReleaseRef | None) -> EventCounts:

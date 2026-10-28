@@ -41,6 +41,9 @@ class SessionScore(BaseModel):
     rolling_threshold: float | None
     cusum_threshold: float | None
     n_min: int | None
+    a_ref: float | None
+    # (rolling_max - rolling_threshold) / (a_ref - rolling_threshold); null without a calibration or a rolling max
+    margin: float | None
 
 
 class SessionSummary(BaseModel):
@@ -83,11 +86,26 @@ class EventCounts(BaseModel):
     pieces_failed: int
 
 
+class Activity(BaseModel):
+    """Where the session's statistic first alerted and what drove it, from `aggregate.driving` (never re-derived).
+
+    `onset_seq` is where AI-like activity was first flagged; `trigger_seq` is where the alert rule fired (the first
+    command that may alert, `n_min`). `driving_seqs` are the commands of the rolling window ending at the trigger, or
+    of the CUSUM run that crossed its level.
+    """
+
+    trigger: Literal["rolling", "cusum"]
+    onset_seq: int
+    trigger_seq: int
+    driving_seqs: list[int]
+
+
 class SessionDetail(SessionSummary):
     parent_session_id: UUID | None
     root_session_id: UUID
     counts: EventCounts
     release: ReleaseRef | None
+    activity: Activity | None
 
 
 class PieceScore(BaseModel):
@@ -119,6 +137,26 @@ class EventItem(BaseModel):
     p_ai: float | None
     verdict: ScoreVerdict | None
     trace: TracePoint
+
+
+StripBand = Literal["very_likely", "unclear", "unlikely", "not_scored"]
+
+
+class StripItem(BaseModel):
+    """One command of the session: its AI-likelihood band and the statistic after it. Never any text.
+
+    The band is the per-command split of DESIGN.md (`ai` very likely, `lean_ai` unclear, `human` unlikely); one line is
+    weak evidence, so it is never "likely". `not_scored` covers nested, quarantined, masked or pending lines.
+    """
+
+    seq: int
+    band: StripBand
+    trace: TracePoint
+
+
+class Strip(BaseModel):
+    items: list[StripItem]
+    truncated: bool
 
 
 class EventPage(BaseModel):
