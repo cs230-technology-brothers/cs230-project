@@ -1,6 +1,7 @@
 """The session statistic shared by calibration and the worker."""
 
 import math
+from dataclasses import replace
 
 import pytest
 
@@ -193,13 +194,13 @@ def test_apply_policy_names_the_trigger_and_keeps_the_scrub_floor():
 
 def test_the_switches_turn_triggers_off():
     agent = [10.0] * 6
-    no_rolling = aggregate.apply_policy(agent, Params(**{**RELEASED.__dict__, "rolling": False}))
+    no_rolling = aggregate.apply_policy(agent, replace(RELEASED, rolling=False))
     assert (no_rolling.trigger, no_rolling.severity) == ("cusum", "info")  # severity comes from the rolling margin
-    no_cusum = aggregate.apply_policy(agent, Params(**{**RELEASED.__dict__, "cusum": False}))
+    no_cusum = aggregate.apply_policy(agent, replace(RELEASED, cusum=False))
     assert (no_cusum.trigger, no_cusum.severity) == ("rolling", "high")
-    off = Params(**{**RELEASED.__dict__, "rolling": False, "cusum": False, "scrub_evasion": False})
+    off = replace(RELEASED, rolling=False, cusum=False, scrub_evasion=False)
     assert aggregate.apply_policy(agent, off, scrub_quarantined=3).severity is None
-    quiet_scrub = Params(**{**RELEASED.__dict__, "scrub_evasion": False})
+    quiet_scrub = replace(RELEASED, scrub_evasion=False)
     assert aggregate.apply_policy([-8.0] * 6, quiet_scrub, scrub_quarantined=3).severity is None
 
 
