@@ -76,8 +76,11 @@ function Scoped({ groupId, canEdit }: { groupId: string | null; canEdit: boolean
               )}
               {groupId === null && overrides.length > 0 && (
                 <p className="meta">
-                  {count(overrides.length, "group")} with their own setting (
-                  {overrides.map((g) => g.name).join(", ")}) are not affected by this one.
+                  {count(overrides.length, "group")} ({overrides.map((g) => g.name).join(", ")}){" "}
+                  {overrides.length === 1
+                    ? "has its own setting and isn't"
+                    : "have their own settings and aren't"}{" "}
+                  affected.
                 </p>
               )}
             </>

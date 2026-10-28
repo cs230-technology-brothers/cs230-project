@@ -59,17 +59,22 @@ function scoped() {
 }
 
 describe("detection settings: scope", () => {
-  it("offers Global and each group, and mentions groups that have their own setting", async () => {
+  it("offers All hosts and each group, and mentions groups that have their own setting", async () => {
     server.use(...signedIn("admin"), ...detectionHandlers(), groupsHandler());
     const { container } = renderApp("/settings/detection");
     const select = await screen.findByRole("combobox", { name: "Applies to" });
     const options = within(select).getAllByRole("option");
     expect(options).toHaveLength(3);
-    expect(options[0]).toHaveTextContent(/^Global/);
+    expect(options[0]).toHaveTextContent("All hosts (default)");
     expect(options[1]).toHaveTextContent("web-servers");
     expect(options[2]).toHaveTextContent("scratch");
     expect(
-      await screen.findByText(/1 group with their own setting \(scratch\)/),
+      await screen.findByText(
+        (_, el) =>
+          el?.tagName === "P" &&
+          el.textContent.replace(/\s+/g, " ") ===
+            "1 group (scratch) has its own setting and isn't affected.",
+      ),
     ).toBeInTheDocument();
     expect(await axe(container)).toHaveNoViolations();
   });

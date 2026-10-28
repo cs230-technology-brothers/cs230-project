@@ -53,7 +53,7 @@ function Mix({ now, candidate }: { now: S["AlertCounts"]; candidate: S["AlertCou
       <thead>
         <tr>
           <th scope="col">Severity</th>
-          <th scope="col">Today</th>
+          <th scope="col">Current</th>
           <th scope="col">With this setting</th>
         </tr>
       </thead>
@@ -92,12 +92,16 @@ export function ImpactHeadline({ impact }: { impact: S["Impact"] }) {
           No sessions in the last {count(impact.days, "day")} could be compared.
         </p>
       ) : (
-        <p className="preview__sentence">
-          With this setting, <strong>{impact.candidate.total}</strong> of the last {impact.days}{" "}
-          days&apos; {count(impact.compared, "session")} would have alerted (today{" "}
-          <strong>{impact.now.total}</strong>
-          ): +{added.count} new, −{removed.count} fewer.
-        </p>
+        <>
+          <p className="preview__sentence">
+            <strong>{count(impact.candidate.total, "alert")}</strong> with this setting,{" "}
+            <strong>{impact.now.total}</strong> with the current one (last{" "}
+            {count(impact.days, "day")}, {count(impact.compared, "session")}).
+          </p>
+          <p className="meta">
+            {added.count} new · {removed.count} fewer
+          </p>
+        </>
       )}
     </>
   );
@@ -127,7 +131,7 @@ function ImpactSummary({ impact }: { impact: S["Impact"] }) {
         </p>
       )}
       <p>
-        Median delay before an alert: {commands(impact.median_delay_commands.now)} today,{" "}
+        Median delay before an alert: {commands(impact.median_delay_commands.now)} now,{" "}
         {commands(impact.median_delay_commands.candidate)} with this setting.
       </p>
       <Examples label="Newly alerting" changed={added} />
@@ -158,7 +162,6 @@ export function PreviewPanel({ form, scopeNote }: { form: DetectionForm; scopeNo
       <h2 className="detection-h" id={`${id}-h`}>
         Preview impact
       </h2>
-      {scopeNote && <p className="meta">{scopeNote}</p>}
       <div className="preview__controls">
         <div className="field">
           <label htmlFor={`${id}-days`}>Look back</label>
@@ -207,6 +210,7 @@ export function PreviewPanel({ form, scopeNote }: { form: DetectionForm; scopeNo
         ))}
         {result?.impact && <ImpactSummary impact={result.impact} />}
       </div>
+      {scopeNote && <p className="meta">{scopeNote}</p>}
     </section>
   );
 }

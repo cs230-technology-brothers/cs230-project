@@ -97,7 +97,7 @@ describe("detection settings: save", () => {
     expect(calls.preview).toBe(1);
     expect(dialog).toHaveTextContent("Replace Balanced v1 with Sensitive.");
     expect(dialog).toHaveTextContent(
-      "With this setting, 7 of the last 30 days' 40 sessions would have alerted (today 3): +4 new, −1 fewer.",
+      "7 alerts with this setting, 3 with the current one (last 30 days, 40 sessions).",
     );
     expect(dialog).toHaveTextContent("Note: Too quiet on build hosts");
     expect(await axe(container)).toHaveNoViolations();
@@ -129,7 +129,7 @@ describe("detection settings: save", () => {
     const p = await panel();
     await userEvent.click(screen.getByRole("radio", { name: /Sensitive/ }));
     await userEvent.click(screen.getByRole("button", { name: "Preview impact" }));
-    await screen.findByText(/would have alerted/);
+    await screen.findByText(/with the current one/);
     await userEvent.type(p.getByLabelText("Why are you changing it?"), "Because");
     await userEvent.click(p.getByRole("button", { name: "Save setting…" }));
     const dialog = await screen.findByRole("dialog");

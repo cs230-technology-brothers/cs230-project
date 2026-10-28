@@ -72,16 +72,17 @@ describe("detection settings: preview impact", () => {
         (_, el) =>
           el?.tagName === "P" &&
           el.textContent ===
-            "With this setting, 7 of the last 90 days' 40 sessions would have alerted (today 3): +4 new, −1 fewer.",
+            "7 alerts with this setting, 3 with the current one (last 90 days, 40 sessions).",
       ),
     ).toBeInTheDocument();
+    expect(paragraph("4 new · 1 fewer")).toBeInTheDocument();
     expect(bodies).toEqual([{ preset: "sensitive", days: 90 }]);
 
     expect(
       paragraph("1 of the 5 changed sessions was marked human by analysts."),
     ).toBeInTheDocument();
     expect(
-      paragraph("Median delay before an alert: 5 commands today, 4 commands with this setting."),
+      paragraph("Median delay before an alert: 5 commands now, 4 commands with this setting."),
     ).toBeInTheDocument();
     expect(
       paragraph(
@@ -117,7 +118,7 @@ describe("detection settings: preview impact", () => {
     await userEvent.type(n, "7");
     await userEvent.click(p.getByRole("button", { name: "Preview impact" }));
 
-    await p.findByText(/would have alerted/);
+    await p.findByText(/with the current one/);
     expect(bodies).toHaveLength(1);
     expect(bodies[0]).toMatchObject({ values: { n_min: 7, k: 10 }, days: 30 });
   });
@@ -142,7 +143,7 @@ describe("detection settings: preview impact", () => {
     expect(p.queryByText(/marked human/)).not.toBeInTheDocument();
     expect(p.queryByText(/Left out/)).not.toBeInTheDocument();
     expect(
-      paragraph("Median delay before an alert: 5 commands today, no alerts with this setting."),
+      paragraph("Median delay before an alert: 5 commands now, no alerts with this setting."),
     ).toBeInTheDocument();
     expect(p.queryByRole("link")).not.toBeInTheDocument();
   });
@@ -203,7 +204,7 @@ describe("detection settings: preview impact", () => {
     expect(
       await p.findByText(/Fix the marked values in Advanced to see the impact/),
     ).toBeInTheDocument();
-    expect(p.queryByText(/would have alerted/)).not.toBeInTheDocument();
+    expect(p.queryByText(/with the current one/)).not.toBeInTheDocument();
   });
 
   it("drops a stale result when the days change and reports a busy server", async () => {
@@ -213,7 +214,7 @@ describe("detection settings: preview impact", () => {
     const p = await panel();
     await userEvent.click(screen.getByRole("radio", { name: /Sensitive/ }));
     await userEvent.click(p.getByRole("button", { name: "Preview impact" }));
-    await p.findByText(/would have alerted/);
+    await p.findByText(/with the current one/);
 
     server.use(
       http.post(PREVIEW, () =>
@@ -224,7 +225,7 @@ describe("detection settings: preview impact", () => {
       ),
     );
     await userEvent.selectOptions(p.getByLabelText("Look back"), "7");
-    expect(p.queryByText(/would have alerted/)).not.toBeInTheDocument();
+    expect(p.queryByText(/with the current one/)).not.toBeInTheDocument();
     await userEvent.click(p.getByRole("button", { name: "Preview impact" }));
     expect(await p.findByRole("alert")).toHaveTextContent(/Couldn't run the preview/);
   });

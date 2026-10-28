@@ -1,5 +1,6 @@
 import { useId, useState, type ReactNode } from "react";
 import type { S } from "../../../api/queries";
+import { Icon } from "../../../components/Icon";
 import { Toggletip } from "../../../components/Toggletip";
 import { fmt, PRESET_LABEL, type Draft, type NumberKey, type SwitchKey } from "./copy";
 import { DETECTION_OFF_PHRASE, type DetectionForm } from "./form";
@@ -105,7 +106,10 @@ function Problems({ id, items }: { id: string; items: string[] }) {
   return (
     <ul className="field__errors" id={id}>
       {items.map((m) => (
-        <li key={m}>{m}</li>
+        <li key={m}>
+          <Icon name="alert-circle" />
+          {m}
+        </li>
       ))}
     </ul>
   );

@@ -210,8 +210,16 @@
   color: var(--text);
 }
 .field__errors li {
-  padding-left: var(--sp-2);
-  border-left: 3px solid var(--sev-high, var(--brand));
+  display: flex;
+  gap: var(--sp-1h);
+  align-items: flex-start;
+}
+.field__errors .icon {
+  flex: none;
+  inline-size: 1em;
+  block-size: 1em;
+  margin-block-start: 0.15em;
+  color: var(--sev-high, var(--brand));
 }
 .field input[aria-invalid="true"] {
   border-color: var(--sev-high, var(--brand));

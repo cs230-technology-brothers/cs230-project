@@ -31,17 +31,21 @@ export function ScopeSelect({
       <select
         id={id}
         value={value ?? ""}
+        aria-describedby={`${id}-d`}
         onChange={(e) => {
           onChange(e.target.value === "" ? null : e.target.value);
         }}
       >
-        <option value="">Global (hosts in no group, or in a group without its own setting)</option>
+        <option value="">All hosts (default)</option>
         {groups.map((g) => (
           <option key={g.id} value={g.id}>
             {g.name} · {detectionText(g)}
           </option>
         ))}
       </select>
+      <span className="field__hint" id={`${id}-d`}>
+        The default covers every host that isn&apos;t in a group with its own setting.
+      </span>
     </div>
   );
 }

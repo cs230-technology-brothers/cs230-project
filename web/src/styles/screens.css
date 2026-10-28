@@ -234,8 +234,13 @@ tr.is-fresh td {
   font-size: var(--fs-sm);
   color: var(--text-2);
 }
-td > .cell-sub:not(:first-child, .cause) {
-  margin-left: 0.375rem;
+:is(td, th) > .cell-sub:not(.cause) {
+  margin-inline-start: 0.375rem;
+}
+th > .cell-sub:not(.cause) {
+  display: block;
+  margin: 0.125rem 0 0;
+  font-weight: 400;
 }
 .cell-pair {
   display: inline-flex;
