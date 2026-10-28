@@ -134,7 +134,7 @@ function Select({
 }
 
 export function SessionsPage() {
-  usePageTitle("Sessions");
+  usePageTitle("Activity");
   const [params, setParams] = useSearchParams();
   const filters = filtersFrom(params);
   const q = useSessions(filters);
@@ -157,7 +157,7 @@ export function SessionsPage() {
   return (
     <section aria-labelledby="page-h">
       <div className="section-head">
-        <h1 id="page-h">Sessions</h1>
+        <h1 id="page-h">Activity</h1>
         <p className="meta">
           {q.isPending
             ? "Loading…"
@@ -236,7 +236,7 @@ export function SessionsPage() {
       <div className="table-scroll panel" role="region" aria-label="Session list" tabIndex={0}>
         <table className="alerts sessions">
           <caption className="sr-only">
-            Sessions, most recent activity first. Open a session with its host link.
+            Activity, most recent first. Open a session with its host link.
           </caption>
           <thead>
             <tr>
@@ -272,7 +272,7 @@ export function SessionsPage() {
                     "No sessions match these filters."
                   ) : (
                     <>
-                      <strong>No sessions yet.</strong> Sessions appear here as soon as an enrolled
+                      <strong>No activity yet.</strong> Sessions appear here as soon as an enrolled
                       host runs a shell. <Link to="/hosts">Add a host</Link>
                     </>
                   )}

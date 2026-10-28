@@ -1,8 +1,9 @@
 import { HttpResponse, http } from "msw";
 import { setupServer } from "msw/node";
-import { HOST } from "./fixtures";
+import { HOST, alertPage } from "./fixtures";
 
-// Lowest-priority default: the alerts empty state asks how many hosts report.
+// Lowest-priority defaults: the alerts empty state asks how many hosts report; the header bell polls alerts.
 export const server = setupServer(
   http.get("/api/v1/hosts", () => HttpResponse.json({ items: [HOST], next_cursor: null })),
+  http.get("/api/v1/alerts", () => HttpResponse.json(alertPage([], 0))),
 );

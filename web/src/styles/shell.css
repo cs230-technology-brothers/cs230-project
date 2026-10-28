@@ -105,6 +105,25 @@
   color: var(--text);
   background: var(--hover-bg);
 }
+.bell {
+  position: relative;
+  text-decoration: none;
+}
+.bell__n {
+  position: absolute;
+  top: 0;
+  right: 0;
+  min-width: 1.125rem;
+  padding: 0 var(--sp-1);
+  font-size: var(--fs-sm);
+  font-weight: 700;
+  line-height: 1.125rem;
+  text-align: center;
+  font-variant-numeric: tabular-nums;
+  color: var(--bg);
+  background: var(--text);
+  border-radius: 999px;
+}
 .tip-wrap {
   position: relative;
   display: inline-flex;

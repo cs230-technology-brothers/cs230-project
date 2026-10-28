@@ -13,7 +13,7 @@ export function returnPath(state: unknown): string {
     const from = state.from;
     if (from.startsWith("/") && !from.startsWith("//") && !from.startsWith("/login")) return from;
   }
-  return "/alerts";
+  return "/overview";
 }
 
 function Pending({ failed }: { failed: boolean }) {

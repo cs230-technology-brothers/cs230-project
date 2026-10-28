@@ -39,7 +39,7 @@ test("live screens", async ({ page }) => {
   await page.getByLabel("Email").fill(email);
   await page.getByLabel("Password").fill(password);
   await page.getByRole("button", { name: "Sign in" }).click();
-  await page.waitForURL(/\/alerts$/);
+  await page.waitForURL(/\/overview$/);
 
   const alert = await firstHref(page, "/alerts?status=all", "table a.row-link");
   const ai = await firstHref(page, "/sessions?alert=yes", "table a.row-link");

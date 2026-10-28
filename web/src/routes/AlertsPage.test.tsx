@@ -14,7 +14,9 @@ describe("alerts queue", () => {
     server.use(
       ...signedIn(),
       http.get("/api/v1/alerts", ({ request }) => {
-        query = new URL(request.url).search;
+        // The header bell asks for one row of `new`; the queue's own request is the one under test.
+        if (new URL(request.url).searchParams.get("limit") !== "1")
+          query = new URL(request.url).search;
         return HttpResponse.json(alertPage([ALERT], 1));
       }),
     );
@@ -48,7 +50,8 @@ describe("alerts queue", () => {
     server.use(
       ...signedIn(),
       http.get("/api/v1/alerts", ({ request }) => {
-        seen.push(new URL(request.url).searchParams.getAll("status").join(","));
+        const u = new URL(request.url).searchParams;
+        if (u.get("limit") !== "1") seen.push(u.getAll("status").join(","));
         return HttpResponse.json(alertPage([], 0));
       }),
     );

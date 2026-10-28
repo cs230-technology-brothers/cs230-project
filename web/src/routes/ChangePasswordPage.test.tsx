@@ -78,7 +78,7 @@ describe("password change page", () => {
     renderApp("/password");
     await fill("old-password-1234", "new-password-5678", "new-password-5678");
     expect(token).toBe("csrf-1");
-    expect(await screen.findByRole("heading", { name: "Alerts" })).toBeInTheDocument();
+    expect(await screen.findByRole("heading", { name: "Overview" })).toBeInTheDocument();
 
     await userEvent.click(screen.getByLabelText(`Account menu, ${SESSION.user.email}`));
     await userEvent.click(screen.getByRole("button", { name: "Sign out" }));

@@ -61,6 +61,17 @@ export function useAlerts(status: AlertStatus[] | null) {
   });
 }
 
+/** The header bell: the global `new` count from a one-row page, kept apart from the queue's own pages. */
+export function useNewAlertCount() {
+  return useQuery({
+    queryKey: ["alerts", "new-count"],
+    queryFn: () =>
+      must(api.GET("/api/v1/alerts", { params: { query: { status: ["new"], limit: 1 } } })),
+    select: (page) => page.new_count,
+    refetchInterval: ALERT_POLL_MS,
+  });
+}
+
 export function useAlert(id: string) {
   return useQuery({
     queryKey: ["alert", id],

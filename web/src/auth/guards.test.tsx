@@ -1,4 +1,4 @@
-import { screen, waitFor } from "@testing-library/react";
+import { screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { axe } from "jest-axe";
 import { HttpResponse, http } from "msw";
@@ -26,16 +26,34 @@ describe("route guard", () => {
     expect(screen.queryByRole("navigation", { name: "Primary" })).not.toBeInTheDocument();
   });
 
-  it("shows the shell with the four nav entries when signed in", async () => {
+  it("shows the shell with the five nav entries when signed in", async () => {
     server.use(
       http.get("/api/v1/auth/session", () => HttpResponse.json(SESSION)),
       ...shell,
     );
     renderApp("/alerts");
     const nav = await screen.findByRole("navigation", { name: "Primary" });
-    expect(nav).toHaveTextContent(/Alerts\s*Sessions\s*Hosts\s*Settings/);
-    expect(screen.getByRole("link", { name: "Alerts" })).toHaveAttribute("aria-current", "page");
+    expect(nav).toHaveTextContent(/Overview\s*Alerts\s*Activity\s*Hosts\s*Settings/);
+    expect(within(nav).getByRole("link", { name: "Alerts" })).toHaveAttribute(
+      "aria-current",
+      "page",
+    );
     expect(screen.getByRole("heading", { name: "Alerts" })).toBeInTheDocument();
+  });
+
+  it("lands on the overview from / and shows the new-alert count in the bell", async () => {
+    server.use(
+      http.get("/api/v1/auth/session", () => HttpResponse.json(SESSION)),
+      http.get("/api/v1/alerts", ({ request }) => {
+        expect(new URL(request.url).searchParams.getAll("status")).toEqual(["new"]);
+        return HttpResponse.json(alertPage([], 3));
+      }),
+    );
+    renderApp("/");
+    expect(await screen.findByRole("heading", { name: "Overview" })).toBeInTheDocument();
+    const bell = await screen.findByRole("link", { name: "Alerts: 3 new alerts" });
+    expect(bell).toHaveAttribute("href", "/alerts?status=new");
+    expect(bell).toHaveTextContent("3");
   });
 
   it("sends a user who must change the password to /password and hides the nav", async () => {

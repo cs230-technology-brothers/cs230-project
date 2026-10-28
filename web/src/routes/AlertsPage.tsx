@@ -14,6 +14,7 @@ import { usePageTitle } from "../lib/title";
 
 const FILTERS: { key: string; label: string; status: AlertStatus[] | null }[] = [
   { key: "open", label: "Open", status: ["new", "triaged"] },
+  { key: "new", label: "New", status: ["new"] },
   { key: "triaged", label: "In review", status: ["triaged"] },
   { key: "closed", label: "Closed", status: ["closed"] },
   { key: "all", label: "All", status: null },

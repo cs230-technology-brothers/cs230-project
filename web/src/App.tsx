@@ -9,6 +9,7 @@ import { AlertsPage } from "./routes/AlertsPage";
 import { ChangePasswordPage } from "./routes/ChangePasswordPage";
 import { HostsPage } from "./routes/HostsPage";
 import { LoginPage } from "./routes/LoginPage";
+import { OverviewPage } from "./routes/OverviewPage";
 import { NotFound } from "./routes/Placeholder";
 import { SessionDetailPage } from "./routes/SessionDetailPage";
 import { SessionsPage } from "./routes/SessionsPage";
@@ -44,7 +45,8 @@ export function AppRoutes() {
         <Route path="/login" element={<LoginPage />} />
       </Route>
       <Route element={<RequireSession />}>
-        <Route index element={<Navigate to="/alerts" replace />} />
+        <Route index element={<Navigate to="/overview" replace />} />
+        <Route path="/overview" element={<OverviewPage />} />
         <Route path="/alerts" element={<AlertsPage />} />
         <Route path="/alerts/:id" element={<AlertDetailPage />} />
         <Route path="/sessions" element={<SessionsPage />} />

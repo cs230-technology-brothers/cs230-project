@@ -31,7 +31,7 @@ export function ChangePasswordPage() {
           setCurrent("");
           setNext("");
           setConfirm("");
-          if (forced) void navigate("/alerts", { replace: true });
+          if (forced) void navigate("/overview", { replace: true });
           else setDone(true);
         },
       },

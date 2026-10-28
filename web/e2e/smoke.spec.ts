@@ -49,7 +49,7 @@ test("the bootstrap admin signs in, and a wrong password is refused", async ({ p
   await page.getByLabel("Password").fill(password ?? "");
   await page.getByRole("button", { name: "Sign in" }).click();
   // A fresh bootstrap admin must change the password first; after that the alerts screen shows.
-  await expect(page).toHaveURL(/\/(password|alerts)$/);
+  await expect(page).toHaveURL(/\/(password|overview)$/);
   // Sign out sits in the closed account menu, so it is attached but hidden.
   await expect(
     page.getByRole("button", { name: /Sign out|Change password/, includeHidden: true }).first(),

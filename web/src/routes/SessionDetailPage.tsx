@@ -23,7 +23,7 @@ export function SessionDetailPage() {
           </div>
           {!valid ? (
             <p className="empty">
-              Session not found. <Link to="/sessions">Back to Sessions</Link>
+              Session not found. <Link to="/sessions">Back to Activity</Link>
             </p>
           ) : (
             q.isError && (
