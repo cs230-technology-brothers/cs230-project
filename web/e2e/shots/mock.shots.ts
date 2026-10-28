@@ -286,7 +286,7 @@ const HOSTS = [
   host(0),
   host(1, {
     health: {
-      conditions: [{ code: "clock_skew", message: "Clock is 42 s ahead of the server" }],
+      conditions: [{ code: "clock_skew", message: "Clock differs by 42 s" }],
       status: "warning",
     },
     clock_skew_s: 42,
@@ -722,7 +722,7 @@ const audit = (id: number, when: number, over: Partial<S["AuditItem"]>): S["Audi
   detail: {},
   id,
   ip: "10.0.0.5",
-  summary: "Created user (role analyst)",
+  summary: "Created user with the analyst role",
   target_id: "u2",
   target_label: "ben@lab.example",
   target_type: "user",
@@ -732,21 +732,21 @@ const audit = (id: number, when: number, over: Partial<S["AuditItem"]>): S["Audi
 const AUDIT: S["AuditItem"][] = [
   audit(6, 120, {
     action: "alert.bulk",
-    summary: "Closed 2 alerts (verdict true_positive)",
+    summary: "Bulk: closed 2 alerts as AI agent",
     target_id: null,
     target_label: null,
     target_type: null,
   }),
   audit(5, 60, {
     action: "alert.assigned",
-    summary: "Assigned alert (to ben@lab.example)",
+    summary: "Assigned alert to ben@lab.example",
     target_id: "a1b2c3d4-0000-4000-8000-000000000002",
     target_label: null,
     target_type: "alert",
   }),
   audit(4, 0, {
     action: "alert.status",
-    summary: "Changed alert status (from new; to triaged)",
+    summary: "Moved alert from New to In review",
     target_id: ALERT_ID,
     target_label: null,
     target_type: "alert",
@@ -1153,7 +1153,7 @@ test("users, audit and bulk selection", async ({ page }) => {
       await page.getByRole("rowheader", { name: /ben@lab.example/ }).waitFor();
       await capture(page, `${out}/96-users${sfx}-${theme}`);
       await themed(page, theme, "/settings/audit");
-      await page.getByText("Changed alert status").waitFor();
+      await page.getByText("Moved alert from New to In review").waitFor();
       await capture(page, `${out}/97-audit${sfx}-${theme}`);
       await themed(page, theme, "/alerts?status=all");
       const boxes = page.getByRole("checkbox", { name: /^Select alert on/ });

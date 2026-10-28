@@ -148,7 +148,7 @@ function TriageActions({ a }: { a: S["AlertDetail"] }) {
     <div className="triage">
       <div className="triage-row">
         {a.status === "new" && (
-          <button type="button" className="btn" disabled={busy} onClick={review}>
+          <button type="button" className="btn btn--primary" disabled={busy} onClick={review}>
             Start review
           </button>
         )}
@@ -423,16 +423,6 @@ export function DetailLayout({
           {!a && s && <> · {analysedText(s.counts)}</>}
         </p>
         <div className="head-actions">
-          <button
-            type="button"
-            className="btn"
-            aria-haspopup="dialog"
-            onClick={() => {
-              setDrawer(true);
-            }}
-          >
-            Technical details
-          </button>
           {a ? (
             <TriageActions a={a} />
           ) : (
@@ -445,6 +435,16 @@ export function DetailLayout({
               </Link>
             )
           )}
+          <button
+            type="button"
+            className="btn btn--ghost"
+            aria-haspopup="dialog"
+            onClick={() => {
+              setDrawer(true);
+            }}
+          >
+            Technical details
+          </button>
         </div>
       </div>
       <SuppressionNotice a={a} s={s} />

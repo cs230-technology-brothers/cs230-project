@@ -6,7 +6,7 @@ import { describe, expect, it } from "vitest";
 import { AUDIT_ITEMS, audit, signedIn, usersHandler } from "../../test/fixtures";
 import { renderApp } from "../../test/render";
 import { server } from "../../test/server";
-import { dayRange, prefixOf, splitSummary } from "./audit/text";
+import { dayRange, prefixOf } from "./audit/text";
 
 const page = (items = AUDIT_ITEMS, next_cursor: string | null = null) =>
   http.get("/api/v1/audit", () => HttpResponse.json({ items, next_cursor }));
@@ -22,24 +22,22 @@ describe("audit: access", () => {
 });
 
 describe("audit: table", () => {
-  it("shows when, who, action, target and summary, with links where a page exists", async () => {
+  it("shows when, who, what happened and the target, with links where a page exists", async () => {
     server.use(...signedIn("admin"), usersHandler(), page());
     const { container } = renderApp("/settings/audit");
-    await screen.findByText("Changed alert status");
+    await screen.findByText("Moved alert from New to In review");
     expect(screen.getByText("3 events")).toBeInTheDocument();
     const row = (name: RegExp) => screen.getByRole("rowheader", { name }).closest("tr")!;
 
     const created = row(/2026-10-25 10:00:00 UTC/);
     expect(within(created).getByText("ana@lab.example")).toBeInTheDocument();
-    expect(within(created).getByText("Created user")).toBeInTheDocument();
-    expect(within(created).getByText("role analyst")).toBeInTheDocument();
+    expect(within(created).getByText("Created user with the analyst role")).toBeInTheDocument();
     expect(within(created).getByRole("link", { name: "User ben@lab.example" })).toHaveAttribute(
       "href",
       "/settings/users",
     );
 
     const status = row(/09:00:00/);
-    expect(within(status).getByText("from open; to in_review")).toBeInTheDocument();
     expect(within(status).getByRole("link", { name: /^Alert a1b2c3d4/ })).toHaveAttribute(
       "href",
       "/alerts/a1b2c3d4-0000-4000-8000-000000000000",
@@ -130,14 +128,6 @@ describe("audit: filters and paging", () => {
 });
 
 describe("audit: helpers", () => {
-  it("splits a summary into the action and its detail", () => {
-    expect(splitSummary("Created user (role analyst)")).toEqual({
-      label: "Created user",
-      detail: "role analyst",
-    });
-    expect(splitSummary("Signed out")).toEqual({ label: "Signed out", detail: "" });
-  });
-
   it("maps categories to action prefixes and dates to a UTC range", () => {
     expect(prefixOf("hosts")).toBe("host");
     expect(prefixOf("")).toBeUndefined();

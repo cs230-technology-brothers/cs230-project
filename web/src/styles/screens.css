@@ -1615,6 +1615,9 @@ code.id {
   display: grid;
   gap: 0.125rem;
 }
+.drawer-ok {
+  margin: 0;
+}
 .drawer-raw {
   max-height: 16rem;
   overflow: auto;

@@ -151,12 +151,14 @@ function RowMenu({
 function HostRow({
   h,
   admin,
+  grouped,
   onIssued,
   onSaid,
   onOpen,
 }: {
   h: S["Host"];
   admin: boolean;
+  grouped: boolean;
   onIssued: (i: Issued) => void;
   onSaid: (text: string) => void;
   onOpen: (id: string) => void;
@@ -191,7 +193,7 @@ function HostRow({
           </span>
         )}
       </td>
-      <td data-label="Group">{h.group?.name ?? <span className="none">—</span>}</td>
+      {grouped && <td data-label="Group">{h.group?.name ?? <span className="none">—</span>}</td>}
       <td data-label="Last seen">{h.last_seen_at ? <RelTime iso={h.last_seen_at} /> : "never"}</td>
       <td className="num" data-label="Sessions">
         {h.n_sessions.toLocaleString("en-US")}
@@ -249,7 +251,9 @@ export function HostsPage() {
   const opened = params.get("host");
   const opener = useRef<HTMLButtonElement>(null);
   const items = q.data?.items ?? [];
-  const cols = admin ? 7 : 6;
+  // A column of dashes says nothing; show Group once any host is in one.
+  const grouped = items.some((h) => h.group);
+  const cols = (admin ? 7 : 6) - (grouped ? 0 : 1);
   const warn = items.filter(needsAttention);
 
   return (
@@ -300,7 +304,7 @@ export function HostsPage() {
             <tr>
               <th scope="col">Host</th>
               <th scope="col">Health</th>
-              <th scope="col">Group</th>
+              {grouped && <th scope="col">Group</th>}
               <th scope="col">Last seen</th>
               <th scope="col" className="num">
                 Sessions
@@ -327,6 +331,7 @@ export function HostsPage() {
                 key={h.id}
                 h={h}
                 admin={admin}
+                grouped={grouped}
                 onIssued={(i) => {
                   setWizard({ start: i });
                 }}

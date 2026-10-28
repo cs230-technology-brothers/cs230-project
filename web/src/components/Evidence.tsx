@@ -94,9 +94,10 @@ export function LikelihoodCell({
   );
 }
 
+// The AI bands read on from the band label: "Very likely" + " an AI agent ran these commands."
 const VERDICT_SENTENCE: Record<Band, string> = {
-  very_likely: "An AI agent very likely ran these commands.",
-  likely: "An AI agent likely ran these commands.",
+  very_likely: "an AI agent ran these commands.",
+  likely: "an AI agent ran these commands.",
   unclear: "Some commands look AI-written, but the pattern is not clear.",
   unlikely: "These commands look typed by a person.",
 };

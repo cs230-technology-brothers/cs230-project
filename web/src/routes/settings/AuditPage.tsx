@@ -6,32 +6,22 @@ import { ErrorNotice } from "../../components/bits";
 import { Select } from "../../components/Select";
 import { count, utc } from "../../lib/format";
 import { usePageTitle } from "../../lib/title";
-import {
-  actorName,
-  CATEGORIES,
-  dayRange,
-  prefixOf,
-  splitSummary,
-  targetLink,
-  targetText,
-} from "./audit/text";
+import { actorName, CATEGORIES, dayRange, prefixOf, targetLink, targetText } from "./audit/text";
 
 function AuditRow({ item }: { item: AuditItem }) {
-  const { label, detail } = splitSummary(item.summary);
   const link = targetLink(item);
   const target = targetText(item);
   return (
     <tr>
-      <th scope="row">
+      <th scope="row" className="audit-when">
         <time dateTime={item.when}>{utc(item.when)}</time>
       </th>
       <td data-label="Who">
         {actorName(item)}
         {item.ip && <span className="cell-sub">{item.ip}</span>}
       </td>
-      <td data-label="Action">{label}</td>
+      <td data-label="What happened">{item.summary}</td>
       <td data-label="Target">{link ? <Link to={link}>{target}</Link> : target}</td>
-      <td data-label="Summary">{detail || "–"}</td>
     </tr>
   );
 }
@@ -92,7 +82,7 @@ export function AuditPage() {
         Who changed what, newest first. The log is read only. Times are UTC.
       </p>
       <form
-        className="filters"
+        className="filters audit-filters"
         aria-label="Filter the audit log"
         onSubmit={(e) => {
           e.preventDefault();
@@ -170,15 +160,14 @@ export function AuditPage() {
             <tr>
               <th scope="col">When</th>
               <th scope="col">Who</th>
-              <th scope="col">Action</th>
+              <th scope="col">What happened</th>
               <th scope="col">Target</th>
-              <th scope="col">Summary</th>
             </tr>
           </thead>
           <tbody>
             {q.isPending && (
               <tr className="is-loading" aria-hidden="true">
-                <td colSpan={5} />
+                <td colSpan={4} />
               </tr>
             )}
             {items.map((item) => (
@@ -186,7 +175,7 @@ export function AuditPage() {
             ))}
             {q.data && items.length === 0 && (
               <tr>
-                <td colSpan={5} className="empty-row">
+                <td colSpan={4} className="empty-row">
                   {filtered ? "No events match these filters." : "Nothing recorded yet."}
                 </td>
               </tr>

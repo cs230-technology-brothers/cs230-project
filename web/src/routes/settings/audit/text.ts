@@ -14,13 +14,6 @@ export function prefixOf(category: string | null): string | undefined {
   return CATEGORIES.find((c) => c.value === category)?.prefix;
 }
 
-/** The server writes "Label (detail; detail)": the label is the plain action, the rest is the summary. */
-export function splitSummary(summary: string): { label: string; detail: string } {
-  const at = summary.indexOf(" (");
-  if (at < 0 || !summary.endsWith(")")) return { label: summary, detail: "" };
-  return { label: summary.slice(0, at), detail: summary.slice(at + 2, -1) };
-}
-
 export function actorName(item: Pick<AuditItem, "actor_type" | "actor_email">): string {
   if (item.actor_type === "user") return item.actor_email ?? "A removed user";
   if (item.actor_type === "host") return "A host sensor";

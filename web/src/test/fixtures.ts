@@ -742,7 +742,7 @@ export const audit = (a: Partial<S["AuditItem"]> & Pick<S["AuditItem"], "id">): 
   actor_type: "user",
   detail: {},
   ip: "10.0.0.5",
-  summary: "Created user (role analyst)",
+  summary: "Created user with the analyst role",
   target_id: "u2",
   target_label: "ben@lab.example",
   target_type: "user",
@@ -755,7 +755,7 @@ export const AUDIT_ITEMS = [
   audit({
     id: 2,
     action: "alert.status",
-    summary: "Changed alert status (from open; to in_review)",
+    summary: "Moved alert from New to In review",
     target_type: "alert",
     target_id: "a1b2c3d4-0000-4000-8000-000000000000",
     target_label: null,

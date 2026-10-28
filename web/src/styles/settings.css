@@ -421,6 +421,13 @@
 .groups-intro {
   margin: 0 0 var(--sp-3);
 }
+.audit-filters {
+  margin-bottom: var(--sp-5);
+}
+table.alerts tbody th.audit-when {
+  font-weight: 400;
+  white-space: nowrap;
+}
 .row-buttons {
   display: flex;
   flex-wrap: wrap;

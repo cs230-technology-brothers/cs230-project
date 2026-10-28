@@ -73,7 +73,7 @@ describe("alert detail", () => {
     renderApp(PATH);
     await timeline();
     expect(document.querySelector(".verdict-line")).toHaveTextContent(
-      "Very likely An AI agent very likely ran these commands.",
+      "Very likely an AI agent ran these commands.",
     );
     await waitFor(() => {
       expect(document.querySelector(".verdict-line")).toHaveTextContent(

@@ -182,6 +182,31 @@ describe("hosts", () => {
     expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
   });
 
+  it("says no capture problems when every counter is zero, and the clock offset in words", async () => {
+    const host = {
+      ...SILENT,
+      capture_stats: { lost: 0 },
+      clock_skew_s: 42,
+      health: {
+        status: "healthy" as const,
+        conditions: [{ code: "clock_skew", message: "Clock differs by 42 s" }],
+      },
+    };
+    server.use(
+      ...signedIn("analyst"),
+      http.get("/api/v1/hosts", () => HttpResponse.json({ items: [host], next_cursor: null })),
+      http.get("/api/v1/hosts/h2", () => HttpResponse.json(host)),
+    );
+    renderApp("/hosts");
+    expect(screen.queryByRole("columnheader", { name: "Group" })).not.toBeInTheDocument();
+    await userEvent.click(await screen.findByRole("button", { name: "lab-vm-2" }));
+    const drawer = await screen.findByRole("dialog", { name: "lab-vm-2" });
+    expect(drawer).toHaveTextContent("No capture problems");
+    expect(drawer).not.toHaveTextContent("Events lost by the kernel");
+    expect(drawer).toHaveTextContent("Clock offset42 s behind the server");
+    expect(drawer).not.toHaveTextContent("Clock differs by");
+  });
+
   it("re-enrolls from the row menu and shows the new token once", async () => {
     server.use(
       ...signedIn("admin"),

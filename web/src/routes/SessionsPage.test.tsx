@@ -135,7 +135,7 @@ describe("session detail", () => {
     const { container } = renderApp("/sessions/42");
     await screen.findByText(SCRIPT_TEXT);
     expect(document.querySelector(".verdict-line")).toHaveTextContent(
-      "Likely An AI agent likely ran these commands.",
+      "Likely an AI agent ran these commands.",
     );
     expect(document.querySelector(".model-footer")).toHaveTextContent(
       "Detection model v2026-10-24 · Preliminary tuning",
