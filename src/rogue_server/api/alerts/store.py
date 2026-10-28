@@ -13,12 +13,12 @@ from sqlalchemy import Connection, Engine, text
 
 from rogue_server.api import cursor, heuristic
 from rogue_server.api.alerts.schema import (
-    OpenAlertCounts,
     AlertDetail,
     AlertHistoryEntry,
     AlertItem,
     AlertPage,
     AlertSnapshot,
+    OpenAlertCounts,
     SeverityCounts,
     StatusCounts,
 )
