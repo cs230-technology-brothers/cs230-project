@@ -185,29 +185,27 @@ export function tuningText(cal: S["CalibrationSummary"] | null | undefined): str
  * Technical details.
  */
 export function ModelFooter({
-  verb,
   tag,
   cal,
   provisional,
 }: {
-  verb: "Detected" | "Judged";
   tag: string | null | undefined;
   cal: S["CalibrationSummary"] | null | undefined;
   provisional?: boolean | null;
 }) {
   const prelim = provisional ?? cal?.provisional ?? !cal;
   return (
-    <p className="model-footer">
-      {verb} by model {tag ? modelVersion(tag) : "unknown"}
+    <footer className="model-footer">
+      Detection model {tag ? modelVersion(tag) : "unknown"}
       {prelim ? (
         <>
           {" · "}
-          <Toggletip label="preliminary tuning" name="Preliminary tuning: what it means">
+          <Toggletip label="Preliminary tuning" name="Preliminary tuning: what it means">
             {tuningText(cal)}
           </Toggletip>
         </>
       ) : null}
-    </p>
+    </footer>
   );
 }
 

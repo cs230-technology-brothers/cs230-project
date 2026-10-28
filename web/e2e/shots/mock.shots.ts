@@ -120,10 +120,12 @@ function events(): S["EventItem"][] {
 }
 
 const SCORE: S["SessionScore"] = {
+  a_ref: CAL.a_ref,
   calibration_hash: CAL.calibration_hash,
   cusum: 24.1,
   cusum_max: 24.1,
   cusum_threshold: 8,
+  margin: 3.4,
   mean_logodds: 2.4,
   n_kept: 15,
   n_min: 5,
@@ -397,9 +399,20 @@ async function mock(page: Page, packages: S["SensorPackages"] = PACKAGES) {
         next_after_seq: null,
         release: RELEASE,
       });
+    if (/\/api\/v1\/sessions\/[^/]+\/strip$/.test(p))
+      return json(r, {
+        items: events().map((e) => ({
+          band:
+            e.scoring !== "scored" ? "not_scored" : e.verdict === "ai" ? "very_likely" : "unlikely",
+          seq: e.seq,
+          trace: e.trace,
+        })),
+        truncated: false,
+      });
     if (p.startsWith("/api/v1/sessions/"))
       return json(r, {
         ...HOT,
+        activity: { driving_seqs: [8], onset_seq: 4, trigger: "rolling", trigger_seq: 8 },
         counts: {
           exec: 61,
           nested: 0,

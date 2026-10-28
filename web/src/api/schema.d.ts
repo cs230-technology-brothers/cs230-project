@@ -390,10 +390,51 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/sessions/{id}/strip": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Get Strip
+         * @description Every command's AI-likelihood band and trace point in `seq` order, for the session strip. Never any text.
+         */
+        get: operations["get_strip_api_v1_sessions__id__strip_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
 }
 export type webhooks = Record<string, never>;
 export interface components {
     schemas: {
+        /**
+         * Activity
+         * @description Where the session's statistic first alerted and what drove it, from `aggregate.driving` (never re-derived).
+         *
+         *     `onset_seq` is where AI-like activity was first flagged; `trigger_seq` is where the alert rule fired (the first
+         *     command that may alert, `n_min`). `driving_seqs` are the commands of the rolling window ending at the trigger, or
+         *     of the CUSUM run that crossed its level.
+         */
+        Activity: {
+            /** Driving Seqs */
+            driving_seqs: number[];
+            /** Onset Seq */
+            onset_seq: number;
+            /**
+             * Trigger
+             * @enum {string}
+             */
+            trigger: "rolling" | "cusum";
+            /** Trigger Seq */
+            trigger_seq: number;
+        };
         /** AlertDetail */
         AlertDetail: {
             /** Calibration Hash */
@@ -1019,6 +1060,7 @@ export interface components {
         };
         /** SessionDetail */
         SessionDetail: {
+            activity: components["schemas"]["Activity"] | null;
             alert: components["schemas"]["AlertRef"] | null;
             counts: components["schemas"]["EventCounts"];
             /** End Reason */
@@ -1094,6 +1136,8 @@ export interface components {
          *     thresholds it is judged against when there is a calibration.
          */
         SessionScore: {
+            /** A Ref */
+            a_ref: number | null;
             /** Calibration Hash */
             calibration_hash: string | null;
             /** Cusum */
@@ -1102,6 +1146,8 @@ export interface components {
             cusum_max: number | null;
             /** Cusum Threshold */
             cusum_threshold: number | null;
+            /** Margin */
+            margin: number | null;
             /** Mean Logodds */
             mean_logodds: number | null;
             /** N Kept */
@@ -1172,6 +1218,30 @@ export interface components {
              * @enum {string}
              */
             status: "triaged" | "closed";
+        };
+        /** Strip */
+        Strip: {
+            /** Items */
+            items: components["schemas"]["StripItem"][];
+            /** Truncated */
+            truncated: boolean;
+        };
+        /**
+         * StripItem
+         * @description One command of the session: its AI-likelihood band and the statistic after it. Never any text.
+         *
+         *     The band is the per-command split of DESIGN.md (`ai` very likely, `lean_ai` unclear, `human` unlikely); one line is
+         *     weak evidence, so it is never "likely". `not_scored` covers nested, quarantined, masked or pending lines.
+         */
+        StripItem: {
+            /**
+             * Band
+             * @enum {string}
+             */
+            band: "very_likely" | "unclear" | "unlikely" | "not_scored";
+            /** Seq */
+            seq: number;
+            trace: components["schemas"]["TracePoint"];
         };
         /**
          * Thresholds
@@ -2551,6 +2621,73 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["EventPage"];
+                };
+            };
+            /** @description Unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Invalid request */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Too Many Requests */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
+    get_strip_api_v1_sessions__id__strip_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Strip"];
                 };
             };
             /** @description Unauthorized */

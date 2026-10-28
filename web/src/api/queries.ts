@@ -102,6 +102,15 @@ export function useSessionDetail(id: number) {
 
 export const EVENT_PAGE = 500;
 
+/** Every command's band and trace point, never any text: the session strip and the Technical details chart. */
+export function useStrip(id: number) {
+  return useQuery({
+    queryKey: ["strip", id],
+    queryFn: () => must(api.GET("/api/v1/sessions/{id}/strip", { params: { path: { id } } })),
+    enabled: Number.isSafeInteger(id) && id > 0,
+  });
+}
+
 export const SCORED_KINDS: S["EventItem"]["kind"][] = ["typed_line", "shell_c"];
 
 /** `withExec` adds child `execve` argv, which is context only and never scored. */

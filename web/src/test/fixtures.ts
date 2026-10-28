@@ -47,10 +47,12 @@ export const HEURISTIC: S["Heuristic"] = {
 };
 
 const SCORE: S["SessionScore"] = {
+  a_ref: 4,
   calibration_hash: CALIBRATION.calibration_hash,
   cusum: 9.1,
   cusum_max: 9.1,
   cusum_threshold: 8,
+  margin: 1.3,
   mean_logodds: 2.4,
   n_kept: 12,
   n_min: 5,
@@ -145,6 +147,7 @@ export const COUNTS: S["EventCounts"] = {
 
 export const DETAIL: S["SessionDetail"] = {
   ...SUMMARY,
+  activity: { driving_seqs: [2], onset_seq: 2, trigger: "rolling", trigger_seq: 7 },
   counts: COUNTS,
   parent_session_id: null,
   release: RELEASE,
@@ -245,13 +248,35 @@ export const HOST: S["Host"] = {
   unresolved_causes: 0,
 };
 
-/** Signed in plus the header's model chip; add screen handlers with `server.use`. */
+/** Eight commands so the alert's trigger (7) is on the strip; only 1-3 have timeline rows. */
+export const STRIP: S["Strip"] = {
+  items: (
+    [
+      "unlikely",
+      "very_likely",
+      "not_scored",
+      "unclear",
+      "very_likely",
+      "very_likely",
+      "very_likely",
+      "very_likely",
+    ] as const
+  ).map((band, i) => ({
+    band,
+    seq: i + 1,
+    trace: { cusum: null, n_kept: 0, rolling: null },
+  })),
+  truncated: false,
+};
+
+/** Signed in plus the header's model chip and a default strip; add screen handlers with `server.use`. */
 export function signedIn(role: "analyst" | "admin" = "analyst") {
   return [
     http.get("/api/v1/auth/session", () =>
       HttpResponse.json({ ...SESSION, user: { ...SESSION.user, role } }),
     ),
     http.get("/api/v1/model", () => HttpResponse.json(MODEL)),
+    http.get("/api/v1/sessions/:id/strip", () => HttpResponse.json(STRIP)),
   ];
 }
 
