@@ -589,7 +589,7 @@ def test_the_alert_detail_names_the_policy_from_its_snapshot(authapp: AuthApp, d
         {"policy_name": 7, "policy_preset": ["x"]},
     ]
     expected: list[dict[str, Any] | None] = [
-        None,
+        {"name": "Balanced", "version": None, "kind": "preset"},  # before policies: the implicit Balanced
         {"name": "Balanced", "version": None, "kind": "preset"},
         {"name": "Sensitive", "version": 4, "kind": "preset"},
         {"name": "Advanced", "version": 5, "kind": "advanced"},
@@ -600,7 +600,7 @@ def test_the_alert_detail_names_the_policy_from_its_snapshot(authapp: AuthApp, d
         alert = detection.alert(pk, "medium", snapshot=snapshot)
         body = client.get(f"/api/v1/alerts/{alert}").json()
         assert body["policy"] == policy_ref, snapshot
-        if policy_ref:
+        if "policy_hash" in snapshot and policy_ref:
             assert body["snapshot"]["policy_hash"] == snapshot["policy_hash"]
 
 

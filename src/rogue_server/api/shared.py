@@ -29,7 +29,8 @@ class ErrorBody(BaseModel):
 
 class PolicyRef(BaseModel):
     """Which detection policy produced a score or an alert. `version` is null for the implicit Balanced (the worker
-    had no stored policy), and the whole reference is null when the score or alert did not record one."""
+    had no stored policy, as for every score or alert from before policies), and the whole reference is null only when
+    there is no score, no calibration or an unreadable snapshot."""
 
     name: str
     version: int | None

@@ -200,8 +200,15 @@ def _snapshot(raw: Any) -> AlertSnapshot:
         return AlertSnapshot()
 
 
-def _policy(snapshot: AlertSnapshot) -> PolicyRef | None:
-    """The policy the worker applied when it last updated the alert; null for an alert from before policies."""
+def _policy(raw: Any) -> PolicyRef | None:
+    """The policy the worker applied when it last updated the alert. An alert from before policies has none stored
+    and was raised by the calibration's own rule, so it reports the implicit Balanced; null for an unreadable snapshot."""
+    try:
+        snapshot = AlertSnapshot.model_validate(raw)
+    except ValidationError:
+        return None
+    if snapshot.policy_name is None and snapshot.policy_preset is None:
+        return PolicyRef(name="Balanced", version=None, kind="preset")
     if snapshot.policy_name is None or snapshot.policy_preset is None:
         return None
     kind = "advanced" if snapshot.policy_preset == "advanced" else "preset"
@@ -238,7 +245,7 @@ def get_alert(engine: Engine, alert_id: UUID) -> AlertDetail:
     snapshot = _snapshot(row.snapshot)
     return AlertDetail(
         **fields,
-        policy=_policy(snapshot),
+        policy=_policy(row.snapshot),
         suppressed_by=_suppressed_by(row.snapshot),
         snapshot=snapshot,
         history=[
