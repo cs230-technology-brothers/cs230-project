@@ -606,3 +606,74 @@ export function useSendTestEmail() {
     must(api.POST("/api/v1/notifications/test", { body: { recipient } })),
   );
 }
+
+// Users (Settings → Users, admin only). Create and reset answer a one-time temporary password: callers copy it into
+// component state and reset the mutation, so it never stays in the cache (gcTime 0).
+export type UserItem = S["UserItem"];
+export type UserWithPassword = S["UserWithPassword"];
+export type Role = UserItem["role"];
+const usersKey = ["users"] as const;
+
+export function useUsers(enabled: boolean) {
+  return useQuery({
+    queryKey: usersKey,
+    queryFn: () => must(api.GET("/api/v1/users")),
+    enabled,
+  });
+}
+
+function useUserChange<V, R>(call: (v: V) => Promise<R>) {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: call,
+    gcTime: 0,
+    onSuccess: () => {
+      void qc.invalidateQueries({ queryKey: usersKey });
+      void qc.invalidateQueries({ queryKey: ["audit"] });
+    },
+  });
+}
+
+export function useCreateUser() {
+  return useUserChange((body: { email: string; role: Role }) =>
+    must(api.POST("/api/v1/users", { body })),
+  );
+}
+
+export function useUpdateUser() {
+  return useUserChange((v: { id: string; body: { role?: Role; disabled?: boolean } }) =>
+    must(
+      api.PATCH("/api/v1/users/{user_id}", { params: { path: { user_id: v.id } }, body: v.body }),
+    ),
+  );
+}
+
+export function useResetPassword() {
+  return useUserChange((id: string) =>
+    must(api.POST("/api/v1/users/{user_id}/reset-password", { params: { path: { user_id: id } } })),
+  );
+}
+
+export function useUnlockUser() {
+  return useUserChange((id: string) =>
+    must(api.POST("/api/v1/users/{user_id}/unlock", { params: { path: { user_id: id } } })),
+  );
+}
+
+// Audit log (Settings → Audit log, admin only), read with a cursor stack so the page can go back.
+export type AuditItem = S["AuditItem"];
+export type AuditFilters = { actor?: string; action?: string; since?: string; until?: string };
+export const AUDIT_PAGE = 50;
+
+export function useAudit(filters: AuditFilters, cursor: string | null) {
+  return useQuery({
+    queryKey: ["audit", filters, cursor],
+    queryFn: () =>
+      must(
+        api.GET("/api/v1/audit", {
+          params: { query: { ...filters, limit: AUDIT_PAGE, cursor: cursor ?? undefined } },
+        }),
+      ),
+    placeholderData: keepPreviousData,
+  });
+}

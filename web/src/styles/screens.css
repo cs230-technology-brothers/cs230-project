@@ -1224,6 +1224,14 @@ code.id {
   border-radius: var(--r-lg);
   box-shadow: var(--shadow-overlay);
 }
+.menu-btn__panel--up {
+  top: auto;
+  bottom: calc(100% + var(--sp-1));
+}
+.menu-btn__panel--start {
+  right: auto;
+  left: 0;
+}
 .menu-btn__panel .menu-item {
   flex-wrap: wrap;
   gap: 0 var(--sp-2);
@@ -1621,4 +1629,24 @@ code.id {
   background: var(--bg);
   border: 1px solid var(--control);
   border-radius: var(--r-sm);
+}
+
+/* Users: status text with a glyph; neutral, like alert status */
+.ustatus {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--sp-1h);
+  font-size: var(--fs-sm);
+}
+.ustatus--active {
+  color: var(--text-2);
+}
+.ustatus--locked,
+.ustatus--must_change_password {
+  font-weight: 600;
+}
+.ustatus--disabled {
+  color: var(--text-2);
+  text-decoration: line-through;
+  text-decoration-color: var(--divider);
 }

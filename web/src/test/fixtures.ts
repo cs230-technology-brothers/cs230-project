@@ -675,3 +675,42 @@ export const mailHandlers = (
     HttpResponse.json({ items: deliveries, next_cursor: null }),
   ),
 ];
+
+// Users (Settings → Users). `signedIn("admin")` is USER_ME.
+const user = (u: Partial<S["UserItem"]> & Pick<S["UserItem"], "id" | "email">): S["UserItem"] => ({
+  created_at: T0,
+  disabled: false,
+  last_login_at: T0,
+  locked: false,
+  must_change_password: false,
+  role: "analyst",
+  status: "active",
+  ...u,
+});
+
+export const USER_ME = user({ id: "u1", email: "ana@lab.example", role: "admin" });
+export const USER_BEN = user({ id: "u2", email: "ben@lab.example" });
+export const USER_LOCKED = user({
+  id: "u3",
+  email: "locked@lab.example",
+  locked: true,
+  status: "locked",
+});
+export const USER_DISABLED = user({
+  id: "u4",
+  email: "gone@lab.example",
+  disabled: true,
+  last_login_at: null,
+  status: "disabled",
+});
+export const USER_NEW = user({
+  id: "u5",
+  email: "new@lab.example",
+  last_login_at: null,
+  must_change_password: true,
+  status: "must_change_password",
+});
+export const USERS = [USER_ME, USER_BEN, USER_LOCKED, USER_DISABLED, USER_NEW];
+
+export const usersHandler = (items = USERS) =>
+  http.get("/api/v1/users", () => HttpResponse.json({ items }));
