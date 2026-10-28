@@ -5,7 +5,7 @@ import json
 import re
 from collections.abc import Sequence
 from dataclasses import dataclass
-from typing import Any
+from typing import Any, Literal, cast
 from uuid import UUID
 
 from pydantic import ValidationError
@@ -33,7 +33,7 @@ from rogue_server.api.ingest.auth import audit
 from rogue_server.api.release import ReleaseRef, load
 from rogue_server.api.sessions import store as sessions
 from rogue_server.api.sessions.schema import SessionSummary
-from rogue_server.api.shared import PolicyRef, SuppressionRef, severity_rank
+from rogue_server.api.shared import AlertStatus, PolicyRef, SuppressionRef, severity_rank
 
 TRANSITIONS = {("new", "triaged"), ("new", "closed"), ("triaged", "closed"), ("closed", "triaged")}
 
@@ -378,7 +378,8 @@ def bulk(engine: Engine, body: BulkAction, actor: Actor) -> BulkResult:
     """One transaction for the whole request. Every alert is checked against TRANSITIONS before anything is written,
     so one that cannot take the action fails them all (`BulkFailedError`). Each alert gets one event; the audit log
     gets one row for the request, with the ids but no note text."""
-    target = {"start_review": "triaged", "close": "closed"}.get(body.action)
+    targets: dict[str, Literal["triaged", "closed"]] = {"start_review": "triaged", "close": "closed"}
+    target = targets.get(body.action)
     with engine.begin() as conn:
         email = None
         if isinstance(body, BulkAssign) and body.user_id is not None:
@@ -394,7 +395,11 @@ def bulk(engine: Engine, body: BulkAction, actor: Actor) -> BulkResult:
         results = []
         for alert_id in body.ids:
             row = locked[alert_id]
-            status, assignee, changed = row.status, _assignee_ref(row.assignee_id, row.assignee_email), True
+            status, assignee, changed = (
+                cast(AlertStatus, row.status),
+                _assignee_ref(row.assignee_id, row.assignee_email),
+                True,
+            )
             if isinstance(body, BulkAssign):
                 changed = row.assignee_id != body.user_id
                 assignee = None if body.user_id is None else AssigneeRef(id=body.user_id, email=email or "")
