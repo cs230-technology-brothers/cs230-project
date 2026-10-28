@@ -11,6 +11,7 @@ from typing import Any
 from sqlalchemy import Connection, text
 
 from rogue_server.aggregate import RANK, Decision, Policy, apply_policy, max_severity
+from rogue_server.policy_store import PolicyCache
 from rogue_server.worker.scorer import Scorer
 
 KEPT_SCORES = text(
@@ -22,11 +23,13 @@ KEPT_SCORES = text(
 )
 UPSERT_SESSION_SCORE = text(
     """
-    INSERT INTO session_scores (session_pk, model_tag, runtime, calibration_hash, n_kept, rolling, rolling_max,
-                                cusum, cusum_max, mean_logodds, trigger_seq, updated_at)
-    VALUES (:session_pk, :tag, :runtime, :calibration_hash, :n_kept, :rolling, :rolling_max, :cusum, :cusum_max,
-            :mean_logodds, :trigger_seq, now())
-    ON CONFLICT (session_pk, model_tag, runtime, calibration_hash) DO UPDATE SET
+    INSERT INTO session_scores (session_pk, model_tag, runtime, calibration_hash, policy_id, policy_version,
+                                policy_hash, n_kept, rolling, rolling_max, cusum, cusum_max, mean_logodds,
+                                trigger_seq, updated_at)
+    VALUES (:session_pk, :tag, :runtime, :calibration_hash, :policy_id, :policy_version, :policy_hash, :n_kept,
+            :rolling, :rolling_max, :cusum, :cusum_max, :mean_logodds, :trigger_seq, now())
+    ON CONFLICT (session_pk, model_tag, runtime, calibration_hash, policy_hash) DO UPDATE SET
+        policy_id = EXCLUDED.policy_id, policy_version = EXCLUDED.policy_version,
         n_kept = EXCLUDED.n_kept, rolling = EXCLUDED.rolling, rolling_max = EXCLUDED.rolling_max,
         cusum = EXCLUDED.cusum, cusum_max = EXCLUDED.cusum_max, mean_logodds = EXCLUDED.mean_logodds,
         trigger_seq = EXCLUDED.trigger_seq, updated_at = now()
@@ -76,7 +79,10 @@ def evidence(
     return Evidence(decision.severity, decision.trigger, trigger_seq, snapshot)
 
 
-def update_session(conn: Connection, session_pk: int, scorer: Scorer) -> None:
+NO_POLICY = {"policy_id": None, "policy_version": None, "policy_hash": None}
+
+
+def update_session(conn: Connection, session_pk: int, scorer: Scorer, policies: PolicyCache | None = None) -> None:
     key = {"session_pk": session_pk, "tag": scorer.tag, "runtime": scorer.runtime}
     rows = conn.execute(KEPT_SCORES, key).all()
     calibration = scorer.calibration
@@ -99,11 +105,12 @@ def update_session(conn: Connection, session_pk: int, scorer: Scorer) -> None:
         mean = sum(logodds) / len(logodds) if logodds else None
         conn.execute(
             UPSERT_SESSION_SCORE,
-            {**key, "calibration_hash": None, "n_kept": len(logodds), "rolling": None, "rolling_max": None,
-             "cusum": None, "cusum_max": None, "mean_logodds": mean, "trigger_seq": None},
+            {**key, "calibration_hash": None, **NO_POLICY, "n_kept": len(logodds), "rolling": None,
+             "rolling_max": None, "cusum": None, "cusum_max": None, "mean_logodds": mean, "trigger_seq": None},
         )  # fmt: skip
         return
-    params = Policy.from_calibration(calibration)
+    chosen = (policies or PolicyCache()).resolve(conn, calibration)
+    params = chosen.rule
     decision = apply_policy(logodds, params, quarantined)
     stat = decision.stat
     conn.execute(
@@ -111,6 +118,9 @@ def update_session(conn: Connection, session_pk: int, scorer: Scorer) -> None:
         {
             **key,
             "calibration_hash": calibration["calibration_hash"],
+            "policy_id": chosen.id,
+            "policy_version": chosen.version,
+            "policy_hash": chosen.hash,
             "n_kept": stat.n,
             "rolling": stat.R,
             "rolling_max": stat.R_max,
@@ -139,6 +149,7 @@ def update_session(conn: Connection, session_pk: int, scorer: Scorer) -> None:
             "calibration_hash": calibration["calibration_hash"],
             "provisional": calibration.get("provisional"),
             "alpha": calibration.get("alpha"),
+            **chosen.snapshot(),
         },
     )
     if found is not None:
@@ -155,7 +166,7 @@ def _event(conn: Connection, alert_id: Any, kind: str, data: dict[str, Any]) -> 
     )
 
 
-CURRENT_KEYS = ("rolling", "rolling_max", "cusum", "cusum_max", "margin", "calibration_hash")
+CURRENT_KEYS = ("rolling", "rolling_max", "cusum", "cusum_max", "margin", "calibration_hash", "policy_hash")
 
 
 def held_snapshot(held: Any, found: Evidence) -> dict[str, Any]:

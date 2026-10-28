@@ -5,6 +5,7 @@ A version is sealed by `policy.policy_hash`; `intact` recomputes it, so a row ed
 """
 
 import json
+import logging
 from dataclasses import dataclass
 from datetime import datetime
 from typing import Any
@@ -12,6 +13,9 @@ from typing import Any
 from sqlalchemy import Connection, text
 
 from rogue_server import policy
+from rogue_server.aggregate import Policy
+
+log = logging.getLogger("rogue.policy")
 
 POLICY_LOCK = 5_207_004
 COLUMNS = (
@@ -143,3 +147,73 @@ def activate(conn: Connection, policy_id: int, user_id: str | None) -> int | Non
         {"id": policy_id, "by": user_id},
     )
     return previous
+
+
+@dataclass(frozen=True)
+class Resolved:
+    """The rule the worker applies, with what it records next to every score and alert. `id`, `version` and `hash` are
+    None for the implicit Balanced (no usable active policy), which is the calibration's own rule."""
+
+    rule: Policy
+    id: int | None
+    version: int | None
+    preset: str  # sensitive, balanced, conservative or advanced
+    name: str
+    hash: str | None
+
+    def snapshot(self) -> dict[str, Any]:
+        return {
+            "policy_id": self.id,
+            "policy_version": self.version,
+            "policy_hash": self.hash,
+            "policy_preset": self.preset,
+            "policy_name": self.name,
+        }
+
+
+def implicit_balanced(calibration: dict) -> Resolved:
+    return Resolved(Policy.from_calibration(calibration), None, None, "balanced", "Balanced", None)
+
+
+class PolicyCache:
+    """The active policy for one calibration. One cheap query per call; the checks and the rule are rebuilt only when
+    the active hash changes."""
+
+    def __init__(self) -> None:
+        self._built: dict[tuple[str, str], Resolved] = {}
+        self._refused: set[str] = set()
+
+    def resolve(self, conn: Connection, calibration: dict) -> Resolved:
+        active = load_active(conn)
+        if active is None:
+            return implicit_balanced(calibration)
+        key = (active.policy_hash, calibration["calibration_hash"])
+        found = self._built.get(key)
+        if found is None:
+            found = self._build(active, calibration)
+            if found is None:
+                return implicit_balanced(calibration)
+            self._built = {key: found}
+        return found
+
+    def _build(self, active: Stored, calibration: dict) -> Resolved | None:
+        reason = None
+        if active.base_calibration_hash != calibration["calibration_hash"]:
+            reason = "another calibration"
+        elif not intact(active):
+            reason = "hash mismatch"
+        elif not policy.validate(active.values, calibration).ok:
+            reason = "invalid values"
+        if reason is not None:
+            if active.policy_hash not in self._refused:
+                self._refused.add(active.policy_hash)
+                log.error("active policy %s refused (%s); using the implicit Balanced", active.version, reason)
+            return None
+        return Resolved(
+            policy.policy_of(active.values, calibration),
+            active.id,
+            active.version,
+            active.key,
+            active.name,
+            active.policy_hash,
+        )

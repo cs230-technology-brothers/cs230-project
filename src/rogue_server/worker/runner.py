@@ -12,6 +12,7 @@ from typing import Any
 from sqlalchemy import Engine, text
 
 from rogue_server import jobs
+from rogue_server.policy_store import PolicyCache
 from rogue_server.settings import Settings
 from rogue_server.worker import alerts
 from rogue_server.worker.health import WorkerHealth
@@ -64,6 +65,7 @@ class Worker:
         self.health = health
         self.worker_id = worker_id or f"{socket.gethostname()}-{os.getpid()}-{uuid.uuid4().hex[:6]}"
         self.started_at = time.time()
+        self.policies = PolicyCache()
         self._last_housekeeping = 0.0
         self._last_retention = 0.0
 
@@ -153,7 +155,7 @@ class Worker:
         with self.engine.begin() as conn:
             if not jobs.lock_own(conn, job.id, self.worker_id):
                 raise LeaseLostError
-            alerts.update_session(conn, session_pk, scorer)
+            alerts.update_session(conn, session_pk, scorer, self.policies)
             if not jobs.finish(conn, job.id, self.worker_id):
                 raise LeaseLostError
 

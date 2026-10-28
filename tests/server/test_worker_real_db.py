@@ -1,5 +1,6 @@
 """A full worker pass with the real scorer (stub predictor) against Postgres: score rows, session statistic, alerts."""
 
+import json
 import threading
 from collections.abc import Iterator
 
@@ -8,7 +9,7 @@ import pytest
 from sqlalchemy import Engine, text
 
 from rogue_authorship.release import DEFAULT_RELEASE, pinned
-from rogue_server import jobs, unwrap
+from rogue_server import jobs, policy, policy_store, unwrap
 from rogue_server.api.alerts import store
 from rogue_server.calibration import load_calibration
 from rogue_server.migrate.roles import API, OWNER, WORKER
@@ -243,6 +244,7 @@ def test_a_held_severity_keeps_its_evidence_and_records_the_latest_pass_apart(
         "cusum_max": 2.0,
         "margin": 0.3,
         "calibration_hash": first["calibration_hash"],
+        "policy_hash": first["policy_hash"],
     }
 
 
@@ -365,3 +367,201 @@ def test_a_verdict_does_not_wait_for_the_workers_foreign_key_lock_on_the_session
         thread.start()
         assert done.wait(10), "set_verdict is blocked by a FOR KEY SHARE lock on the session"
     thread.join()
+
+
+# --- detection policies (architecture.md, "Detection policies") ---
+
+
+@pytest.fixture
+def policies(engines: tuple[Engine, Engine, Engine]) -> Iterator["PolicySetter"]:
+    """Activates policy versions as the API would, and puts the earlier active one back."""
+    setter = PolicySetter(engines[2])
+    yield setter
+    setter.restore()
+
+
+class PolicySetter:
+    def __init__(self, owner: Engine) -> None:
+        self.owner = owner
+        with owner.connect() as conn:
+            active = policy_store.load_active(conn)
+        self.before = active.id if active else None
+
+    def activate(self, preset: str | None, **changes: object) -> policy_store.Stored:
+        calibration = load_calibration(DEFAULT_RELEASE) or {}
+        values = {**policy.balanced_values(calibration), **PRESET_VALUES.get(preset or "", {}), **changes}
+        with self.owner.begin() as conn:
+            made = policy_store.insert_version(
+                conn,
+                kind="preset" if preset else "advanced",
+                preset=preset,
+                values=values,
+                base_calibration_hash=calibration["calibration_hash"],
+                note="test",
+                created_by=None,
+            )
+            policy_store.activate(conn, made.id, None)
+        return made
+
+    def none(self) -> None:
+        with self.owner.begin() as conn:
+            conn.execute(text("DELETE FROM active_policy"))
+
+    def restore(self) -> None:
+        with self.owner.begin() as conn:
+            conn.execute(text("DELETE FROM active_policy"))
+            if self.before is not None:
+                policy_store.activate(conn, self.before, None)
+
+
+PRESET_VALUES = {
+    "conservative": {"k": 20, "n_min": 10, "T_R": 0.0, "h": 40.0},
+    "sensitive": {"k": 10, "n_min": 3, "T_R": -2.0, "h": 10.0},
+}
+
+
+def score_row(engine: Engine, session_pk: int):
+    with engine.connect() as conn:
+        return conn.execute(
+            text(
+                "SELECT policy_id, policy_version, policy_hash, rolling_max, cusum_max, trigger_seq, n_kept"
+                " FROM session_scores WHERE session_pk = :pk ORDER BY updated_at DESC LIMIT 1"
+            ),
+            {"pk": session_pk},
+        ).one()
+
+
+def test_balanced_decides_exactly_as_the_release_did_with_or_without_the_policy_row(
+    engines: tuple[Engine, Engine, Engine], worker: Worker, stub: Stub, policies: "PolicySetter"
+) -> None:
+    api, wk, _ = engines
+    results = []
+    for setup in (policies.none, lambda: policies.activate("balanced")):
+        setup()
+        worker.policies = policy_store.PolicyCache()
+        pk, _ = seed_session(api, typed(8))
+        run_pass(api, worker, stub, pk, 3.0)
+        row, _ = alert(wk, pk)
+        assert row is not None
+        stat = score_row(wk, pk)
+        keep = ("rolling", "rolling_max", "cusum", "cusum_max", "margin", "rolling_threshold", "cusum_threshold")
+        results.append((row.severity, row.trigger, row.trigger_seq, [row.snapshot[k] for k in keep], stat[3:]))
+    assert results[0] == results[1]
+
+
+def test_an_alert_and_a_score_record_the_active_policy(
+    engines: tuple[Engine, Engine, Engine], worker: Worker, stub: Stub, policies: "PolicySetter"
+) -> None:
+    api, wk, _ = engines
+    made = policies.activate("sensitive")
+    worker.policies = policy_store.PolicyCache()
+    pk, _ = seed_session(api, typed(4))
+    run_pass(api, worker, stub, pk, 10.0)
+    row, _ = alert(wk, pk)
+    assert row is not None and row.trigger_seq == 2  # n_min 3: the third command
+    for key, value in (
+        ("policy_id", made.id),
+        ("policy_version", made.version),
+        ("policy_hash", made.policy_hash),
+        ("policy_preset", "sensitive"),
+        ("policy_name", "Sensitive"),
+        ("rolling_threshold", -2.0),
+    ):
+        assert row.snapshot[key] == value
+    assert row.snapshot["release_tag"] == DEFAULT_RELEASE and row.snapshot["calibration_hash"]
+    stat = score_row(wk, pk)
+    assert (stat.policy_id, stat.policy_version, stat.policy_hash) == (made.id, made.version, made.policy_hash)
+
+
+def test_a_conservative_policy_waits_for_ten_commands(
+    engines: tuple[Engine, Engine, Engine], worker: Worker, stub: Stub, policies: "PolicySetter"
+) -> None:
+    api, wk, _ = engines
+    policies.activate("conservative")
+    worker.policies = policy_store.PolicyCache()
+    pk, _ = seed_session(api, typed(9))
+    run_pass(api, worker, stub, pk, 10.0)
+    assert alert(wk, pk) == (None, [])
+    add_events(api, pk, typed(1))
+    run_pass(api, worker, stub, pk, 10.0)
+    row, kinds = alert(wk, pk)
+    assert row is not None and row.trigger_seq == 9 and kinds == ["opened"]
+
+
+def test_a_new_active_policy_applies_from_the_next_pass_without_a_restart(
+    engines: tuple[Engine, Engine, Engine], worker: Worker, stub: Stub, policies: "PolicySetter"
+) -> None:
+    api, wk, _ = engines
+    policies.activate("conservative")
+    worker.policies = policy_store.PolicyCache()
+    pk, _ = seed_session(api, typed(6))
+    run_pass(api, worker, stub, pk, 10.0)
+    assert alert(wk, pk) == (None, [])
+    made = policies.activate("balanced")  # the same worker object and cache
+    add_events(api, pk, typed(1))
+    run_pass(api, worker, stub, pk, 10.0)
+    row, _ = alert(wk, pk)
+    assert row is not None and row.snapshot["policy_hash"] == made.policy_hash
+
+
+def test_an_open_alert_keeps_its_policy_when_a_stricter_one_sees_less(
+    engines: tuple[Engine, Engine, Engine], worker: Worker, stub: Stub, policies: "PolicySetter"
+) -> None:
+    api, wk, _ = engines
+    first = policies.activate("balanced")
+    worker.policies = policy_store.PolicyCache()
+    pk, _ = seed_session(api, typed(6))
+    run_pass(api, worker, stub, pk, 10.0)
+    before, _ = alert(wk, pk)
+    assert before is not None and before.severity == "high"
+    policies.activate("conservative")
+    add_events(api, pk, typed(1))
+    run_pass(api, worker, stub, pk, 10.0)  # seven commands: below n_min 10, so the new rule has no opinion
+    after, kinds = alert(wk, pk)
+    assert after is not None and (after.severity, after.status, kinds) == ("high", "new", ["opened"])
+    assert after.snapshot["policy_hash"] == first.policy_hash
+    assert score_row(wk, pk).policy_hash != first.policy_hash  # the score row is the latest evaluation
+
+
+@pytest.mark.parametrize("problem", ["another_calibration", "tampered", "invalid"])
+def test_an_unusable_active_policy_falls_back_to_the_implicit_balanced(
+    engines: tuple[Engine, Engine, Engine], worker: Worker, stub: Stub, policies: "PolicySetter", problem: str
+) -> None:
+    api, wk, owner = engines
+    calibration = load_calibration(DEFAULT_RELEASE) or {}
+    values = {**policy.balanced_values(calibration), "n_min": 20 if problem != "invalid" else 0}
+    base, sealed = calibration["calibration_hash"], None
+    if problem == "another_calibration":
+        base = "f" * 64
+    if problem == "tampered":
+        sealed = "e" * 64  # a hash that is not the content's
+    with owner.begin() as conn:
+        version = conn.execute(text("SELECT coalesce(max(version), 0) + 1 FROM policies")).scalar_one()
+        hashed = sealed or policy.policy_hash(
+            base_calibration_hash=base, scope=None, version=version, preset="advanced", values=values
+        )
+        made = conn.execute(
+            text(
+                'INSERT INTO policies (version, kind, "values", base_calibration_hash, policy_hash, note)'
+                " VALUES (:v, 'advanced', CAST(:values AS jsonb), :base, :hash, 'test') RETURNING id"
+            ),
+            {"v": version, "values": json.dumps(values), "base": base, "hash": hashed},
+        ).scalar_one()
+        policy_store.activate(conn, made, None)
+    worker.policies = policy_store.PolicyCache()
+    pk, _ = seed_session(api, typed(6))
+    run_pass(api, worker, stub, pk, 10.0)
+    row, _ = alert(wk, pk)
+    assert row is not None and row.severity == "high"  # Balanced's n_min 5, not the refused policy's
+    assert row.snapshot["policy_id"] is None and row.snapshot["policy_preset"] == "balanced"
+    assert score_row(wk, pk).policy_hash is None
+
+
+def test_the_worker_role_cannot_read_what_a_policy_decision_does_not_need(
+    engines: tuple[Engine, Engine, Engine], policies: "PolicySetter"
+) -> None:
+    _, wk, _ = engines
+    with wk.connect() as conn:
+        assert policy_store.load_active(conn) is not None or policies.before is None
+        with pytest.raises(Exception, match="permission denied"):
+            conn.execute(text("SELECT 1 FROM session_context LIMIT 1"))
