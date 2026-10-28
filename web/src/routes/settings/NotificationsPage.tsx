@@ -198,11 +198,13 @@ function DeliveryRow({ d }: { d: NotifyDelivery }) {
       </th>
       <td data-label="Alert">
         {d.alert_id ? (
-          <Link to={`/alerts/${d.alert_id}`}>{d.title}</Link>
+          <>
+            <Link to={`/alerts/${d.alert_id}`}>{d.title}</Link>
+            <span className="cell-sub">{d.rule.name}</span>
+          </>
         ) : (
           <>Test email{d.recipient && <span className="cell-sub">{d.recipient}</span>}</>
         )}
-        <span className="cell-sub">{d.rule.name}</span>
       </td>
       <td data-label="Host">{d.host ?? "–"}</td>
       <td data-label="Severity">{d.severity ? <Severity value={d.severity} /> : "–"}</td>

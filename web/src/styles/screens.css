@@ -1755,19 +1755,29 @@ table.alerts tbody tr:focus-visible {
   }
   /* A narrow alert is three lines: who and status, why and how AI-like, when and whose. */
   table.alerts--queue tbody tr[data-alert-id] {
-    grid-template-columns: auto auto minmax(0, 1fr) auto;
+    grid-template-columns: auto auto minmax(0, 1fr) fit-content(8rem);
     grid-template-areas:
       "chk sev host status"
       "chk why why like"
       "chk when who who";
     align-items: baseline;
   }
+  /* Paint the card, not each cell, so grid gaps don't show as holes. */
+  table.alerts--queue tbody tr[data-alert-id]:hover {
+    background: var(--hover-bg);
+  }
+  table.alerts--queue tbody tr[data-alert-id].is-checked {
+    background: var(--sel-bg);
+  }
+  table.alerts--queue tbody tr[data-alert-id] td {
+    background: none !important;
+  }
   table.alerts--queue tr[data-alert-id] td[data-label]::before {
     content: none;
   }
   table.alerts--queue tr[data-alert-id] td.col-check {
     grid-area: chk;
-    grid-column: auto;
+    width: auto;
   }
   table.alerts--queue tr[data-alert-id] td:nth-child(2) {
     grid-area: sev;
@@ -1787,6 +1797,15 @@ table.alerts tbody tr:focus-visible {
     font-size: var(--fs-sm);
     color: var(--text-2);
   }
+  /* Full time stays for screen readers but never reflows the card on focus (a click would miss). */
+  table.alerts--queue tr[data-alert-id] td:nth-child(6) .when__full {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+    white-space: nowrap;
+  }
   table.alerts--queue tr[data-alert-id] td:nth-child(7) {
     grid-area: status;
   }
@@ -1795,7 +1814,7 @@ table.alerts tbody tr:focus-visible {
     justify-self: end;
     font-size: var(--fs-sm);
   }
-  table.alerts--queue tr[data-alert-id] :is(td:nth-child(3), td:nth-child(4)) > .cell-sub {
+  table.alerts--queue tr[data-alert-id] td:nth-child(3) > .cell-sub {
     display: inline;
     margin-left: var(--sp-1h);
   }
