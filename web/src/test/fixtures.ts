@@ -373,6 +373,8 @@ export const ACTIVE_POLICY: S["ActivePolicy"] = {
   note: "Initial setting",
   policy_hash: "ab12cd34ef56ab12cd34ef56",
   preset: "balanced",
+  scope: "global",
+  group_id: null,
   state: "stored",
   values: BALANCED_VALUES,
   version: 1,
@@ -383,6 +385,8 @@ export const POLICY_OVERVIEW: S["PolicyOverview"] = {
   advanced_one_liner:
     "Set each number yourself. Use the preview to see how past sessions would have been handled.",
   calibration_hash: CALIBRATION.calibration_hash,
+  group: null,
+  inherited: false,
   footnote:
     "All settings are early estimates based on limited test data. Check the preview before saving.",
   notes: [],

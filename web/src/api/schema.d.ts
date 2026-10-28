@@ -155,14 +155,15 @@ export interface paths {
         };
         /**
          * Get Policy
-         * @description The policy in force and the presets to choose from.
+         * @description The policy in force and the presets to choose from. With `group_id`, the group's override, or (`inherited`) the
+         *     global policy its hosts follow.
          */
         get: operations["get_policy_api_v1_detection_policy_get"];
         put?: never;
         /**
          * Create Policy
          * @description Create a new version from a preset or advanced values and make it the active policy. Advanced values need
-         *     every warning acknowledged (`acknowledged_warnings`).
+         *     every warning acknowledged (`acknowledged_warnings`). With `group_id` it becomes that group's override.
          */
         post: operations["create_policy_api_v1_detection_policy_post"];
         delete?: never;
@@ -180,11 +181,32 @@ export interface paths {
         };
         /**
          * Get History
-         * @description Every version, newest first.
+         * @description Every version of the scope (global, or the group's), newest first.
          */
         get: operations["get_history_api_v1_detection_policy_history_get"];
         put?: never;
         post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/detection/policy/inherit": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Inherit Policy
+         * @description Remove a group's override so its hosts follow the global policy again; returns that global policy. 409
+         *     `no_override` when the group has none. The note is kept in the audit row.
+         */
+        post: operations["inherit_policy_api_v1_detection_policy_inherit_post"];
         delete?: never;
         options?: never;
         head?: never;
@@ -203,7 +225,8 @@ export interface paths {
         /**
          * Preview Policy
          * @description What a candidate would have done over the last `days`, next to the policy in force. Bounded; never any command
-         *     text. Invalid values are a 200 with `valid: false` and the error codes.
+         *     text. Invalid values are a 200 with `valid: false` and the error codes. With `group_id` only that group's hosts are
+         *     replayed.
          */
         post: operations["preview_policy_api_v1_detection_policy_preview_post"];
         delete?: never;
@@ -230,6 +253,48 @@ export interface paths {
         options?: never;
         head?: never;
         patch?: never;
+        trace?: never;
+    };
+    "/api/v1/host-groups": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * List Groups
+         * @description Every group with its host count and whether it has its own detection policy (`override`).
+         */
+        get: operations["list_groups_api_v1_host_groups_get"];
+        put?: never;
+        /** Create Group */
+        post: operations["create_group_api_v1_host_groups_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/host-groups/{group_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        /**
+         * Delete Group
+         * @description Only an empty group can be deleted (409 `group_not_empty` otherwise). Its policy override goes with it.
+         */
+        delete: operations["delete_group_api_v1_host_groups__group_id__delete"];
+        options?: never;
+        head?: never;
+        /** Update Group */
+        patch: operations["update_group_api_v1_host_groups__group_id__patch"];
         trace?: never;
     };
     "/api/v1/hosts": {
@@ -279,6 +344,27 @@ export interface paths {
         put?: never;
         /** Issue Enrollment */
         post: operations["issue_enrollment_api_v1_hosts__host_id__enrollment_tokens_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/hosts/{host_id}/group": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /**
+         * Set Group
+         * @description Put the host in a group, or take it out (`group_id` null). The host's detection policy is its group's override
+         *     if the group has one, else the global policy; it applies from the host's next scoring pass.
+         */
+        put: operations["set_group_api_v1_hosts__host_id__group_put"];
+        post?: never;
         delete?: never;
         options?: never;
         head?: never;
@@ -547,6 +633,8 @@ export interface components {
             created_at: string | null;
             /** Created By */
             created_by: string | null;
+            /** Group Id */
+            group_id?: string | null;
             /** Id */
             id: number | null;
             /**
@@ -562,6 +650,12 @@ export interface components {
             policy_hash: string | null;
             /** Preset */
             preset: ("sensitive" | "balanced" | "conservative") | null;
+            /**
+             * Scope
+             * @default global
+             * @enum {string}
+             */
+            scope: "global" | "group";
             /**
              * State
              * @enum {string}
@@ -897,6 +991,16 @@ export interface components {
             /** Example Session Ids */
             example_session_ids: number[];
         };
+        /** CreateGroup */
+        CreateGroup: {
+            /**
+             * Description
+             * @default
+             */
+            description: string;
+            /** Name */
+            name: string;
+        };
         /** CreateHost */
         CreateHost: {
             /** Name */
@@ -1058,6 +1162,19 @@ export interface components {
             /** Scoring */
             scoring: number;
         };
+        /**
+         * GroupRef
+         * @description A host group, by id and name.
+         */
+        GroupRef: {
+            /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
+            /** Name */
+            name: string;
+        };
         /** HealthCondition */
         HealthCondition: {
             /**
@@ -1116,6 +1233,7 @@ export interface components {
             enrollment_token: components["schemas"]["TokenStatus"];
             /** First Seen At */
             first_seen_at: string | null;
+            group?: components["schemas"]["GroupRef"] | null;
             health: components["schemas"]["HostHealth"];
             host_token: components["schemas"]["TokenStatus"];
             /** Id */
@@ -1177,6 +1295,36 @@ export interface components {
             test: number;
             /** Total */
             total: number;
+        };
+        /**
+         * HostGroup
+         * @description `override` is the group's own detection policy; null means its hosts inherit the global one.
+         */
+        HostGroup: {
+            /**
+             * Created At
+             * Format: date-time
+             */
+            created_at: string;
+            /** Created By */
+            created_by: string | null;
+            /** Description */
+            description: string;
+            /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
+            /** N Hosts */
+            n_hosts: number;
+            /** Name */
+            name: string;
+            override: components["schemas"]["PolicyRef"] | null;
+        };
+        /** HostGroupList */
+        HostGroupList: {
+            /** Items */
+            items: components["schemas"]["HostGroup"][];
         };
         /**
          * HostHealth
@@ -1246,6 +1394,19 @@ export interface components {
             truncated: boolean;
             /** Truncated Reason */
             truncated_reason: ("session_cap" | "time_budget") | null;
+        };
+        /**
+         * InheritRequest
+         * @description Remove a group's override so its hosts follow the global policy again.
+         */
+        InheritRequest: {
+            /**
+             * Group Id
+             * Format: uuid
+             */
+            group_id: string;
+            /** Note */
+            note: string;
         };
         /** Issue */
         Issue: {
@@ -1358,7 +1519,10 @@ export interface components {
             /** Verdict */
             verdict: ("ai" | "lean_ai" | "human") | null;
         };
-        /** PolicyChange */
+        /**
+         * PolicyChange
+         * @description With `group_id` this creates that group's override; without it, the global policy.
+         */
         PolicyChange: {
             /**
              * Acknowledged Warnings
@@ -1367,6 +1531,8 @@ export interface components {
             acknowledged_warnings: string[];
             /** Confirmation */
             confirmation?: string | null;
+            /** Group Id */
+            group_id?: string | null;
             /** Note */
             note: string;
             /** Preset */
@@ -1378,7 +1544,11 @@ export interface components {
             /** Items */
             items: components["schemas"]["PolicyVersion"][];
         };
-        /** PolicyOverview */
+        /**
+         * PolicyOverview
+         * @description `group` is the group asked for (null: the global policy). A group without an override has `inherited` true and
+         *     `active` is then the global policy its hosts follow.
+         */
         PolicyOverview: {
             active: components["schemas"]["ActivePolicy"];
             /** Advanced One Liner */
@@ -1387,6 +1557,12 @@ export interface components {
             calibration_hash: string;
             /** Footnote */
             footnote: string;
+            group?: components["schemas"]["GroupRef"] | null;
+            /**
+             * Inherited
+             * @default false
+             */
+            inherited: boolean;
             /** Notes */
             notes: string[];
             /** Presets */
@@ -1531,13 +1707,19 @@ export interface components {
             /** Handoff Delay Commands */
             handoff_delay_commands: number;
         };
-        /** PreviewRequest */
+        /**
+         * PreviewRequest
+         * @description With `group_id` the replay covers that group's hosts and compares with what the group is judged by now; without
+         *     it, every host not covered by a group override.
+         */
         PreviewRequest: {
             /**
              * Days
              * @default 30
              */
             days: number;
+            /** Group Id */
+            group_id?: string | null;
             /** Preset */
             preset?: ("sensitive" | "balanced" | "conservative") | null;
             values?: components["schemas"]["PolicyValues"] | null;
@@ -1831,6 +2013,14 @@ export interface components {
             last_30d: components["schemas"]["Buckets"];
             last_7d: components["schemas"]["Buckets"];
         };
+        /**
+         * SetGroup
+         * @description `group_id` null removes the host from its group.
+         */
+        SetGroup: {
+            /** Group Id */
+            group_id: string | null;
+        };
         /** SeverityCounts */
         SeverityCounts: {
             /** High */
@@ -1941,6 +2131,16 @@ export interface components {
             too_short: number;
             /** Unclear */
             unclear: number;
+        };
+        /**
+         * UpdateGroup
+         * @description Only the fields sent change; at least one.
+         */
+        UpdateGroup: {
+            /** Description */
+            description?: string | null;
+            /** Name */
+            name?: string | null;
         };
         /** UpdateHost */
         UpdateHost: {
@@ -2470,7 +2670,10 @@ export interface operations {
     };
     get_policy_api_v1_detection_policy_get: {
         parameters: {
-            query?: never;
+            query?: {
+                /** @description A host group; omitted: the global policy. */
+                group_id?: string | null;
+            };
             header?: never;
             path?: never;
             cookie?: never;
@@ -2504,8 +2707,26 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorBody"];
                 };
             };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
             /** @description Conflict */
             409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Invalid request */
+            422: {
                 headers: {
                     [name: string]: unknown;
                 };
@@ -2564,6 +2785,15 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorBody"];
                 };
             };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
             /** @description Conflict */
             409: {
                 headers: {
@@ -2595,7 +2825,10 @@ export interface operations {
     };
     get_history_api_v1_detection_policy_history_get: {
         parameters: {
-            query?: never;
+            query?: {
+                /** @description A host group; omitted: the global policy. */
+                group_id?: string | null;
+            };
             header?: never;
             path?: never;
             cookie?: never;
@@ -2622,6 +2855,102 @@ export interface operations {
             };
             /** @description Forbidden */
             403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Invalid request */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Too Many Requests */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
+    inherit_policy_api_v1_detection_policy_inherit_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["InheritRequest"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ActivePolicy"];
+                };
+            };
+            /** @description Unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Conflict */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Invalid request */
+            422: {
                 headers: {
                     [name: string]: unknown;
                 };
@@ -2680,6 +3009,15 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorBody"];
                 };
             };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
             /** @description Conflict */
             409: {
                 headers: {
@@ -2731,6 +3069,303 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["ActivePolicy"];
+                };
+            };
+            /** @description Unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Conflict */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Invalid request */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Too Many Requests */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
+    list_groups_api_v1_host_groups_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HostGroupList"];
+                };
+            };
+            /** @description Unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Conflict */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Too Many Requests */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
+    create_group_api_v1_host_groups_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["CreateGroup"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HostGroup"];
+                };
+            };
+            /** @description Unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Conflict */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Invalid request */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Too Many Requests */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
+    delete_group_api_v1_host_groups__group_id__delete: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                group_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Conflict */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Invalid request */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Too Many Requests */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
+    update_group_api_v1_host_groups__group_id__patch: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                group_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["UpdateGroup"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HostGroup"];
                 };
             };
             /** @description Unauthorized */
@@ -3118,6 +3753,86 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["EnrollmentIssued"];
+                };
+            };
+            /** @description Unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Conflict */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Invalid request */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Too Many Requests */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
+    set_group_api_v1_hosts__host_id__group_put: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                host_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["SetGroup"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Host"];
                 };
             };
             /** @description Unauthorized */

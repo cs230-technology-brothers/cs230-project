@@ -434,8 +434,8 @@ Sensitive and Conservative are set from a stress model on the development split,
 **Storage.**
 
 - The presets file is separate from the calibration file, so `calibration_hash`, which every released score and alert already carries, does not change. It is sealed with its own `presets_hash` and bound to the calibration by `base_calibration_hash`.
-- `policies` holds immutable versions: `version` (numbered under a lock), `kind` (`preset` or `advanced`), `preset`, `values`, `base_calibration_hash`, a unique `policy_hash` over all of these, a note of 1-500 characters, `created_by`, `created_at`. A trigger rejects `UPDATE`, `DELETE` and `TRUNCATE` for every role, the owner included. `group_id` (null for all hosts) is reserved for per-group policies.
-- `active_policy` is a one-row table (`id = 1`) pointing at the version in force, with `activated_at` and `activated_by`. Only `api` moves the pointer. `worker` has `SELECT` on both tables and writes neither.
+- `policies` holds immutable versions: `version` (numbered under a lock), `kind` (`preset` or `advanced`), `preset`, `values`, `base_calibration_hash`, a unique `policy_hash` over all of these, a note of 1-500 characters, `created_by`, `created_at`. A trigger rejects `UPDATE`, `DELETE` and `TRUNCATE` for every role, the owner included. `group_id` is null for the global policy and a host group's id for that group's override (see "Host groups" below).
+- `active_policy` has one row per scope (`group_id`: null for the global policy, a group's id for its override) pointing at the version in force, with `activated_at` and `activated_by`. Only `api` moves the pointer. `worker` has `SELECT` on both tables and writes neither.
 - `migrate` seeds Balanced for the pinned release and points `active_policy` at it. Running it again keeps whatever an admin activated.
 - Every create and restore is one transaction: the new version, the pointer move and an `audit_log` row (`policy.create`, `policy.restore`). The audit detail holds codes, ids and the note's length, never the note.
 - Restoring an old version copies it as a new version, so history is never rewritten. A version bound to another calibration cannot be restored (409 `other_calibration`).
@@ -450,6 +450,31 @@ Sensitive and Conservative are set from a stress model on the development split,
 - It reads ids, verdicts and log-odds only, never command text. Invalid values return 200 with `valid: false` and the error codes.
 
 **Activation does not rescore the past.** Activating or restoring a policy changes what the worker applies from its next pass on. Existing `session_scores` rows and alerts are not recomputed, and no job is enqueued. A session is evaluated under the new policy the next time it receives events, and then gets a new `session_scores` row under the new `policy_hash` (the old row stays as history). To look at past sessions under a candidate, use the preview.
+
+### Host groups and per-group overrides
+
+A host group is a name (unique ignoring case, 1-64 characters), a description (up to 500) and the hosts in it. A host is in at most one group (`host_group_members.host_id` is the key); a host in none follows the global policy. A group may hold one detection policy override. Groups only choose which policy judges a host's sessions: they never change what the model scores, and no capture-path metadata or command text is involved.
+
+**Resolution.** For each session the worker takes the host's group, then uses the first policy that is usable (right calibration, intact seal, valid values): the group's override, else the global policy, else the implicit Balanced. A refused override therefore falls back to the global policy, not to Balanced. Each `session_scores` row records `policy_scope` (`global` or `group`) and `policy_group_id` next to the policy hash, and the alert snapshot records the scope that set its severity. Moving a host or changing an override applies from the host's next scoring pass; nothing is rescored (see above).
+
+**Versions.** Overrides are ordinary `policies` rows whose `group_id` is the group, numbered per scope (a group's versions start at 1) and sealed with the group id as `scope`. A trigger keeps `active_policy` honest: a pointer must name a version of its own scope. Removing an override deletes only that group's pointer, so its hosts inherit again and its versions stay as history. Only the global pointer is undeletable by the runtime roles.
+
+**API.** All under `/api/v1`; reads need an analyst, writes an admin with CSRF, and every write is one transaction with its audit row.
+
+| Route | Notes |
+|---|---|
+| `GET /host-groups` | Groups with `n_hosts` and `override` (a `PolicyRef` or null). |
+| `POST /host-groups`, `PATCH /host-groups/{id}` | `name`, `description`. `409 name_taken`, `409 too_many_groups` (200 groups). Audit `host_group.created`, `host_group.updated`. |
+| `DELETE /host-groups/{id}` | Only an empty group: `409 group_not_empty`. Its override pointer goes with it. Audit `host_group.deleted`. |
+| `PUT /hosts/{id}/group` | `{"group_id": uuid or null}`; returns the host (`group`: `{id, name}` or null). Audit `host.group_changed` (none when nothing changes). |
+| `GET /detection/policy?group_id=` | The group's override, or `inherited: true` with the global policy it follows; `group` names the group. |
+| `GET /detection/policy/history?group_id=` | The versions of that scope. |
+| `POST /detection/policy/preview` | Optional `group_id`: the replay covers the group's hosts and compares with the policy they follow now. Without it, hosts whose group has an override are left out. |
+| `POST /detection/policy` | Optional `group_id` creates the group's override (audit `policy.override.create`). |
+| `POST /detection/policy/{id}/restore` | Stays in the scope of the version restored (audit `policy.override.restore` for a group's). |
+| `POST /detection/policy/inherit` | `{"group_id", "note"}` removes the override and returns the global policy; `409 no_override` when there is none. The note is kept in the audit row `policy.override.remove` (target: the group), since no policy row is left to hold it. |
+
+An unknown `group_id` is `404 group_not_found`. Group names and descriptions are free text: the UI renders them as text only, and audit details hold ids, field names and lengths (a renamed group's old and new name are the exception).
 
 ## 6. Web app
 
