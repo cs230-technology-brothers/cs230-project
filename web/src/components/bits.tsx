@@ -153,6 +153,8 @@ const ERROR_TEXT: Record<string, string> = {
   forbidden: "your account may not do this",
   rate_limited: "too many requests; wait a moment",
   invalid_transition: "the alert changed meanwhile; reload it",
+  preview_busy: "another preview is running; try again in a few seconds",
+  no_calibration: "the model has no calibration to preview against",
 };
 
 export function describeError(error: unknown): string {

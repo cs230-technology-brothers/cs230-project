@@ -4,6 +4,7 @@ import { ErrorNotice } from "../../components/bits";
 import { usePageTitle } from "../../lib/title";
 import { AdvancedForm } from "./detection/AdvancedForm";
 import { useDetectionForm } from "./detection/form";
+import { PreviewPanel } from "./detection/PreviewPanel";
 import { ActiveSummary, PresetCards } from "./detection/PresetCards";
 
 export function DetectionPage() {
@@ -37,6 +38,7 @@ export function DetectionPage() {
             onSelect={form.pick}
             canEdit={canEdit}
           />
+          {canEdit && <PreviewPanel form={form} />}
           {canEdit && (
             <AdvancedForm form={form} intro={overview.advanced_one_liner} onCheck={form.run} />
           )}
