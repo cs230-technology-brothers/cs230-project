@@ -257,3 +257,17 @@ def test_a_reset_and_a_disable_forget_the_remembered_browsers(authapp: AuthApp) 
     assert authapp.q("SELECT count(*) AS n FROM trusted_devices WHERE user_id = :u", u=target)[0].n == 1
     authapp.send(admin[0], "POST", f"{USERS}/{target}/reset-password", admin[1])
     assert authapp.q("SELECT count(*) AS n FROM trusted_devices WHERE user_id = :u", u=target)[0].n == 0
+
+
+def test_assignable_lists_active_users_for_an_analyst_with_only_id_and_email(authapp: AuthApp) -> None:
+    analyst, _, analyst_email = authapp.signed_in("analyst")
+    disabled_email, _ = authapp.user("analyst")
+    authapp.q("UPDATE users SET disabled = true WHERE email = :e", e=disabled_email)
+
+    assert authapp.new_client().get(f"{USERS}/assignable").status_code == 401
+    response = analyst.get(f"{USERS}/assignable")
+    assert response.status_code == 200, response.text
+    items = response.json()["items"]
+    assert all(set(item) == {"id", "email"} for item in items)
+    emails = {item["email"] for item in items}
+    assert analyst_email in emails and disabled_email not in emails

@@ -15,7 +15,7 @@ from sqlalchemy.exc import IntegrityError
 from rogue_server.api.auth import lockout, passwords, session, trusted
 from rogue_server.api.hosts.store import Actor
 from rogue_server.api.ingest.auth import audit
-from rogue_server.api.users.schema import MAX_USERS, UserItem, UserWithPassword
+from rogue_server.api.users.schema import MAX_USERS, AssignableUser, UserItem, UserWithPassword
 
 USER_LOCK = 5_207_006
 
@@ -97,6 +97,15 @@ def list_users(engine: Engine) -> list[UserItem]:
             text(f"SELECT {COLUMNS} FROM users u ORDER BY lower(u.email), u.id LIMIT :limit"), {"limit": MAX_USERS}
         ).all()
     return [_item(row) for row in rows]
+
+
+def list_assignable(engine: Engine) -> list[AssignableUser]:
+    with engine.connect() as conn:
+        rows = conn.execute(
+            text("SELECT id, email FROM users WHERE NOT disabled ORDER BY lower(email), id LIMIT :limit"),
+            {"limit": MAX_USERS},
+        ).all()
+    return [AssignableUser(id=row.id, email=row.email) for row in rows]
 
 
 def create_user(engine: Engine, email: str, role: str, actor: Actor) -> UserWithPassword:

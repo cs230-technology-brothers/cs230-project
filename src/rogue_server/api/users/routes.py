@@ -1,4 +1,4 @@
-"""User management routes (architecture.md, "Users and audit"): admin only, every one.
+"""User management routes (architecture.md, "Users and audit"): admin only, except `GET /assignable`.
 
 `guard.admin` also enforces the CSRF token on the unsafe methods. Create and reset return a one-time temporary password
 (never logged, only its hash stored); the user must change it at first sign-in. Emailing invites is for the notifier
@@ -16,7 +16,7 @@ from rogue_server.api.deps import ApiError, engine_of, ip_of, not_found
 from rogue_server.api.hosts.store import Actor
 from rogue_server.api.shared import ErrorBody
 from rogue_server.api.users import store
-from rogue_server.api.users.schema import CreateUser, UpdateUser, UserItem, UserList, UserWithPassword
+from rogue_server.api.users.schema import AssignableList, CreateUser, UpdateUser, UserItem, UserList, UserWithPassword
 
 router = APIRouter(
     prefix="/api/v1/users",
@@ -24,10 +24,17 @@ router = APIRouter(
     responses={code: {"model": ErrorBody} for code in (401, 403, 404, 409, 429)},
 )
 Admin = Annotated[session.Principal, Depends(guard.admin)]
+Analyst = Annotated[session.Principal, Depends(guard.analyst)]
 
 
 def _actor(request: Request, principal: session.Principal) -> Actor:
     return Actor("user", principal.user_id, ip_of(request))
+
+
+@router.get("/assignable", response_model=AssignableList)
+def assignable(request: Request, _: Analyst) -> AssignableList:
+    """Active users, id and email only: the assignee picker for any analyst."""
+    return AssignableList(items=store.list_assignable(engine_of(request)))
 
 
 @router.get("", response_model=UserList)

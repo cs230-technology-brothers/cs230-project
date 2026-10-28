@@ -36,6 +36,17 @@ class UserList(BaseModel):
     items: list[UserItem]
 
 
+class AssignableUser(BaseModel):
+    """The only fields an analyst may see of a colleague."""
+
+    id: UUID
+    email: str
+
+
+class AssignableList(BaseModel):
+    items: list[AssignableUser]
+
+
 class UserWithPassword(UserItem):
     """Returned once by create and reset. The caller hands `temporary_password` to the user out of band."""
 
