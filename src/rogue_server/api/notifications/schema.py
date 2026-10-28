@@ -167,6 +167,7 @@ class Status(BaseModel):
     last_sent_at: datetime | None
     last_failed_at: datetime | None
     last_error: str | None
+    last_error_text: str | None  # `last_error` in plain words
 
 
 class DeliveryRule(BaseModel):
@@ -191,6 +192,8 @@ class Delivery(BaseModel):
     status: DeliveryStatus
     attempts: int
     last_error: str | None
+    status_text: str  # `status` in plain words ("Waiting to be sent")
+    error_text: str | None  # `last_error` in plain words ("Couldn't connect to the mail server")
     recipient: str | None
     created_at: datetime
     sent_at: datetime | None

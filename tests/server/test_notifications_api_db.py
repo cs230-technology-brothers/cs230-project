@@ -288,6 +288,7 @@ def test_the_status_says_what_is_configured_to_an_admin_without_credentials(mail
         "last_sent_at",
         "last_failed_at",
         "last_error",
+        "last_error_text",
     }
     assert got["counts"] == {"queued": 0, "sent": 0, "failed": 0, "skipped": 0}
 
@@ -369,6 +370,23 @@ def test_a_delivery_has_a_readable_title(mail: AuthApp) -> None:
     )
     titles = {d["kind"]: d["title"] for d in who[0].get(f"{BASE}/deliveries").json()["items"]}
     assert titles == {"alert": "Possible AI agent on web-01", "test": "Test email"}
+
+
+def test_a_failed_delivery_and_the_status_say_why_in_words_beside_the_code(mail: AuthApp) -> None:
+    who = mail.signed_in("admin")
+    mail.send(who[0], "POST", f"{BASE}/test", who[1], {"recipient": who[2]})
+    mail.q("UPDATE notification_outbox SET status = 'failed', last_error = 'connect_failed'")
+    (item,) = who[0].get(f"{BASE}/deliveries").json()["items"]
+    assert (item["status"], item["status_text"]) == ("failed", "Failed")
+    assert (item["last_error"], item["error_text"]) == ("connect_failed", "Couldn't connect to the mail server")
+    status = who[0].get(f"{BASE}/status").json()
+    assert (status["last_error"], status["last_error_text"]) == (
+        "connect_failed",
+        "Couldn't connect to the mail server",
+    )
+    mail.q("UPDATE notification_outbox SET status = 'queued', last_error = NULL")
+    (item,) = who[0].get(f"{BASE}/deliveries").json()["items"]
+    assert (item["status_text"], item["error_text"]) == ("Waiting to be sent", None)
 
 
 def test_a_row_being_sent_is_queued_to_the_api(mail: AuthApp) -> None:

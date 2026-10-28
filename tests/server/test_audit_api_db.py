@@ -6,6 +6,8 @@ from datetime import UTC, datetime, timedelta
 from typing import Any
 from urllib.parse import urlencode
 
+import pytest
+
 from .auth_util import AuthApp
 
 AUDIT = "/api/v1/audit"
@@ -51,8 +53,8 @@ def test_rows_show_who_did_what_to_whom(authapp: AuthApp) -> None:
     assert (first["action"], second["action"]) == ("user.role_changed", "user.created")
     assert first["actor_email"] == admin_email and first["actor_type"] == "user"
     assert (first["target_type"], first["target_label"]) == ("user", email)
-    assert first["summary"] == "Changed role (from analyst; to admin)"
-    assert second["summary"] == "Created user (role analyst)"
+    assert first["summary"] == "Changed role from analyst to admin"
+    assert second["summary"] == "Created user with the analyst role"
     assert first["when"] > second["when"] or first["id"] > second["id"]
     assert set(first) == {
         "id",
@@ -66,7 +68,9 @@ def test_rows_show_who_did_what_to_whom(authapp: AuthApp) -> None:
         "target_label",
         "ip",
         "summary",
+        "detail",
     }
+    assert first["detail"] == {"from": "analyst", "to": "admin"} and second["detail"] == {"role": "analyst"}
 
     host = authapp.send(admin, "POST", "/api/v1/hosts", csrf, {"name": f"lab-{unique()}"}).json()
     row = fetch(authapp, admin, target_type="host", target_id=host["host_id"], action="host.created").json()["items"][0]
@@ -93,8 +97,8 @@ def test_a_summary_shows_only_known_fields(authapp: AuthApp) -> None:
     for leaked in ("hunter2", "rgt_secret", "curl", "rm -rf", "boss@", "tmp-pass", "free text"):
         assert leaked not in text, leaked
     summaries = {i["action"]: i["summary"] for i in items}
-    assert summaries["login.failure"] == "Sign-in failed (reason bad_password line two)"
-    assert summaries["totally.unknown_action"] == "Totally unknown action (reason bad_password line two)"
+    assert summaries["login.failure"] == "Sign-in failed: bad password line two"
+    assert summaries["totally.unknown_action"] == "Totally unknown action (reason bad password line two)"
     assert summaries["alert.note"] == "Added a note (length 12)"
 
 
@@ -171,3 +175,31 @@ def test_bad_parameters_are_refused(authapp: AuthApp) -> None:
         assert (response.status_code, response.json()) == (422, {"error": "invalid_request"}), query
     garbage = fetch(authapp, admin, cursor="garbage")
     assert (garbage.status_code, garbage.json()) == (422, {"error": "invalid_cursor"})
+
+
+@pytest.mark.parametrize(
+    ("action", "detail", "summary"),
+    [
+        ("alert.status", {"from": "new", "to": "triaged"}, "Moved alert from New to In review"),
+        ("alert.reopen", {"from": "closed", "to": "triaged"}, "Reopened alert from Closed to In review"),
+        ("alert.verdict", {"verdict": "agent", "previous": None}, "Marked as AI agent"),
+        ("alert.verdict", {"verdict": "human", "previous": "agent"}, "Marked as human (was AI agent)"),
+        ("alert.assigned", {"from": None, "to": "a@lab.test"}, "Assigned alert to a@lab.test"),
+        ("alert.assigned", {"from": "a@lab.test", "to": None}, "Removed the assignee (was a@lab.test)"),
+        ("alert.bulk", {"action": "start_review", "total": 2, "ids": ["x"]}, "Bulk: moved 2 alerts to In review"),
+        ("alert.bulk", {"action": "close", "total": 1, "verdict": "mixed"}, "Bulk: closed 1 alert as mixed"),
+        ("login.failure", {"reason": "bad_password"}, "Sign-in failed: wrong password"),
+        ("host.updated", {"fields": ["name"], "old_name": "a", "new_name": "b"}, "Renamed host from a to b"),
+        ("alert.status", {"from": 5}, "Changed alert status (from 5)"),
+    ],
+)
+def test_a_summary_is_in_plain_words_and_the_codes_stay_in_their_own_fields(
+    authapp: AuthApp, action: str, detail: dict[str, Any], summary: str
+) -> None:
+    admin = authapp.signed_in("admin")[0]
+    marker = unique()
+    put(authapp, action, marker, detail)
+    (item,) = fetch(authapp, admin, target_id=marker).json()["items"]
+    assert item["summary"] == summary
+    assert item["action"] == action
+    assert "ids" not in item["detail"] and all(k in detail for k in item["detail"])

@@ -8,7 +8,7 @@ from sqlalchemy import Engine, text
 
 from rogue_server.api import cursor
 from rogue_server.api.audit.schema import AuditItem, AuditPage
-from rogue_server.api.audit.summary import summarize
+from rogue_server.api.audit.summary import codes, summarize
 
 FROM = """
     FROM audit_log a
@@ -87,6 +87,7 @@ def list_audit(
             target_label=r.target_label,
             ip=r.ip,
             summary=summarize(r.action, r.detail),
+            detail=codes(r.detail),
         )
         for r in page
     ]

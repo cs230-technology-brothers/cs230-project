@@ -20,7 +20,8 @@ class AuditItem(BaseModel):
     target_id: str | None
     target_label: str | None
     ip: str | None
-    summary: str
+    summary: str  # in plain words ("Marked as AI agent"); the codes are `action` and `detail`
+    detail: dict[str, str | int | float | bool | list[str]]  # the allowlisted detail keys, raw
 
 
 class AuditPage(BaseModel):

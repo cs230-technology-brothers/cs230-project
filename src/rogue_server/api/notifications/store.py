@@ -13,6 +13,7 @@ from rogue_server import notify
 from rogue_server.api import cursor
 from rogue_server.api.hosts.store import Actor
 from rogue_server.api.ingest.auth import audit
+from rogue_server.api.notifications import words
 from rogue_server.api.notifications.schema import (
     CreateRule,
     Delivery,
@@ -281,6 +282,8 @@ def queue_test(engine: Engine, recipient: str, actor: Actor, own_email: str) -> 
         status="queued",
         attempts=0,
         last_error=None,
+        status_text=words.status_text("queued"),
+        error_text=None,
         recipient=recipient,
         created_at=row.created_at,
         sent_at=None,
@@ -328,6 +331,7 @@ def status(engine: Engine, settings: Settings, *, admin: bool) -> Status:
         last_sent_at=last.sent,
         last_failed_at=last.failed_at,
         last_error=last.last_error,
+        last_error_text=words.error_text(last.last_error),
     )
 
 
@@ -348,6 +352,7 @@ def deliveries(engine: Engine, after: str | None, limit: int) -> DeliveryPage:
         ).all()
     page = rows[:limit]
     hosts = [notify.clean_text(r.host, notify.MAX_HOST_IN_SUBJECT) if r.host else None for r in page]
+    statuses = ["queued" if r.status == "sending" else r.status for r in page]
     items = [
         Delivery(
             id=r.id,
@@ -359,14 +364,16 @@ def deliveries(engine: Engine, after: str | None, limit: int) -> DeliveryPage:
             host=host,
             severity=r.severity,
             mode=r.mode,
-            status="queued" if r.status == "sending" else r.status,
+            status=status,
             attempts=r.attempts,
             last_error=r.last_error,
+            status_text=words.status_text(status),
+            error_text=words.error_text(r.last_error),
             recipient=r.recipient,
             created_at=r.created_at,
             sent_at=r.sent_at,
         )
-        for r, host in zip(page, hosts, strict=True)
+        for r, host, status in zip(page, hosts, statuses, strict=True)
     ]
     more = cursor.encode(page[-1].created_at.isoformat(), str(page[-1].id)) if page and len(rows) > limit else None
     return DeliveryPage(items=items, next_cursor=more)
