@@ -22,6 +22,7 @@ from rogue_server.api import (
     hosts,
     ingest,
     model,
+    notifications,
     overview,
     sensor,
     sessions,
@@ -175,6 +176,7 @@ def create_app(settings: Settings, engine: Engine | None = None, pool: ScrubPool
     app.include_router(hosts.router)
     app.include_router(hostgroups.router)
     app.include_router(suppressions.router)
+    app.include_router(notifications.router)
     app.include_router(sessions.router)
     app.include_router(alerts.router)
     app.include_router(model.router)

@@ -114,6 +114,20 @@ def authapp_week(migrated: Cluster) -> Iterator[AuthApp]:
 
 
 @pytest.fixture
+def authapp_mail(migrated: Cluster) -> Iterator[AuthApp]:
+    """Like `authapp`, with the SMTP settings of a configured mail server."""
+    overrides = {
+        "rogue_smtp_host": "mail.lab.test",
+        "rogue_smtp_security": "starttls",
+        "rogue_smtp_from": "rogue@lab.test",
+    }
+    for ingest in _ingest(migrated, ScrubPool(1), "https://testserver", **overrides):
+        ingest.q("DELETE FROM rate_limits")
+        yield AuthApp(ingest)
+        ingest.q("DELETE FROM users WHERE email LIKE '%@lab.test'")
+
+
+@pytest.fixture
 def authapp_sensor(migrated: Cluster, tmp_path: Path) -> Iterator[tuple[AuthApp, Path]]:
     """Like `authapp`, with ROGUE_SENSOR_SERVER_URL set and ROGUE_SENSOR_DIST_DIR an empty temp directory."""
     overrides = {"rogue_sensor_server_url": "http://proxy:8080", "rogue_sensor_dist_dir": str(tmp_path)}
