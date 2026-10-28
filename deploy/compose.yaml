@@ -212,7 +212,7 @@ services:
   mailpit:
     image: axllent/mailpit:v1.32.0
     profiles: [mail]
-    command: ["--max", "500", "--smtp-bind-addr", "0.0.0.0:1025", "--listen", "0.0.0.0:8025"]
+    command: ["--max", "500", "--smtp", "0.0.0.0:1025", "--listen", "0.0.0.0:8025"]
     ports:
       - "127.0.0.1:8025:8025"
     networks: [mail]
@@ -223,6 +223,8 @@ services:
       retries: 6
       start_period: 5s
     read_only: true
+    tmpfs:
+      - /tmp # its message store is a temporary SQLite file
     cap_drop: [ALL]
     security_opt: [no-new-privileges:true]
     restart: unless-stopped

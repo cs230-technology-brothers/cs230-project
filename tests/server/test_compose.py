@@ -111,6 +111,17 @@ def test_ports_bind_to_the_configured_address_and_default_to_loopback() -> None:
     assert env_of("api")["ROGUE_BIND_ADDR"] == "${ROGUE_BIND_ADDR:-127.0.0.1}"
 
 
+def test_mailpit_command_uses_flags_of_the_pinned_image() -> None:
+    # v1.32 has --smtp (not --smtp-bind-addr); an unknown flag crash-loops the container
+    command = SERVICES["mailpit"]["command"]
+    assert command[command.index("--smtp") + 1] == "0.0.0.0:1025"
+    assert command[command.index("--listen") + 1] == "0.0.0.0:8025"
+    assert {arg for arg in command if arg.startswith("--")} <= {"--max", "--smtp", "--listen"}
+    # read_only root plus a message store in /tmp: without the tmpfs it crash-loops
+    assert SERVICES["mailpit"]["read_only"] is True
+    assert any(t.split()[0] == "/tmp" for t in SERVICES["mailpit"]["tmpfs"])
+
+
 def test_networks() -> None:
     networks = COMPOSE["networks"]
     assert networks["edge"]["internal"] is True
