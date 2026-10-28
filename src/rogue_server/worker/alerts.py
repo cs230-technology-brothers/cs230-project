@@ -2,16 +2,23 @@
 
 After a scoring pass, `update_session` recomputes the session's statistic from its stored (clipped) scores and
 opens, refreshes or reopens its single alert. Without a calibration it only stores `n_kept` and the mean.
+
+Suppression rules act after the policy: the statistic is always stored; a matching `suppress` rule keeps the alert
+from opening or rising, a `lower` rule caps it one level down. An open alert is never closed by a rule. A session with
+quarantined events (scrub evasion) is never suppressed.
 """
 
 import json
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from typing import Any
 
 from sqlalchemy import Connection, text
 
+from rogue_server import suppression
 from rogue_server.aggregate import RANK, Decision, Policy, apply_policy, max_severity
 from rogue_server.policy_store import PolicyCache
+from rogue_server.suppression import Rule
+from rogue_server.worker import suppress
 from rogue_server.worker.scorer import Scorer
 
 KEPT_SCORES = text(
@@ -25,12 +32,14 @@ UPSERT_SESSION_SCORE = text(
     """
     INSERT INTO session_scores (session_pk, model_tag, runtime, calibration_hash, policy_id, policy_version,
                                 policy_hash, policy_scope, policy_group_id, n_kept, rolling, rolling_max, cusum,
-                                cusum_max, mean_logodds, trigger_seq, updated_at)
+                                cusum_max, mean_logodds, trigger_seq, suppressed_by, updated_at)
     VALUES (:session_pk, :tag, :runtime, :calibration_hash, :policy_id, :policy_version, :policy_hash, :policy_scope,
-            :policy_group_id, :n_kept, :rolling, :rolling_max, :cusum, :cusum_max, :mean_logodds, :trigger_seq, now())
+            :policy_group_id, :n_kept, :rolling, :rolling_max, :cusum, :cusum_max, :mean_logodds, :trigger_seq,
+            :suppressed_by, now())
     ON CONFLICT (session_pk, model_tag, runtime, calibration_hash, policy_hash) DO UPDATE SET
         policy_id = EXCLUDED.policy_id, policy_version = EXCLUDED.policy_version,
         policy_scope = EXCLUDED.policy_scope, policy_group_id = EXCLUDED.policy_group_id,
+        suppressed_by = EXCLUDED.suppressed_by,
         n_kept = EXCLUDED.n_kept, rolling = EXCLUDED.rolling, rolling_max = EXCLUDED.rolling_max,
         cusum = EXCLUDED.cusum, cusum_max = EXCLUDED.cusum_max, mean_logodds = EXCLUDED.mean_logodds,
         trigger_seq = EXCLUDED.trigger_seq, updated_at = now()
@@ -122,32 +131,14 @@ def update_session(conn: Connection, session_pk: int, scorer: Scorer, policies: 
         conn.execute(
             UPSERT_SESSION_SCORE,
             {**key, "calibration_hash": None, **NO_POLICY, "n_kept": len(logodds), "rolling": None,
-             "rolling_max": None, "cusum": None, "cusum_max": None, "mean_logodds": mean, "trigger_seq": None},
+             "rolling_max": None, "cusum": None, "cusum_max": None, "mean_logodds": mean, "trigger_seq": None,
+             "suppressed_by": None},
         )  # fmt: skip
         return
     chosen = (policies or PolicyCache()).resolve(conn, calibration, host_group(conn, session_pk))
     params = chosen.rule
     decision = apply_policy(logodds, params, quarantined)
     stat = decision.stat
-    conn.execute(
-        UPSERT_SESSION_SCORE,
-        {
-            **key,
-            "calibration_hash": calibration["calibration_hash"],
-            "policy_id": chosen.id,
-            "policy_version": chosen.version,
-            "policy_hash": chosen.hash,
-            "policy_scope": chosen.scope,
-            "policy_group_id": chosen.group_id,
-            "n_kept": stat.n,
-            "rolling": stat.R,
-            "rolling_max": stat.R_max,
-            "cusum": stat.S,
-            "cusum_max": stat.S_max,
-            "mean_logodds": stat.mean_logodds,
-            "trigger_seq": seqs[stat.trigger] if stat.trigger is not None else None,
-        },
-    )
     first = (
         conn.execute(
             text("SELECT min(seq) FROM events WHERE session_pk = :session_pk AND status = 'quarantined'"), key
@@ -170,8 +161,41 @@ def update_session(conn: Connection, session_pk: int, scorer: Scorer, policies: 
             **chosen.snapshot(),
         },
     )
-    if found is not None:
+    rule: Rule | None = None
+    if found is not None and not quarantined:
+        matched = suppress.matching(conn, session_pk)
+        rule = suppression.decide(matched)
+        suppress.record_hits(conn, session_pk, matched)
+    conn.execute(
+        UPSERT_SESSION_SCORE,
+        {
+            **key,
+            "calibration_hash": calibration["calibration_hash"],
+            "policy_id": chosen.id,
+            "policy_version": chosen.version,
+            "policy_hash": chosen.hash,
+            "policy_scope": chosen.scope,
+            "policy_group_id": chosen.group_id,
+            "n_kept": stat.n,
+            "rolling": stat.R,
+            "rolling_max": stat.R_max,
+            "cusum": stat.S,
+            "cusum_max": stat.S_max,
+            "mean_logodds": stat.mean_logodds,
+            "trigger_seq": seqs[stat.trigger] if stat.trigger is not None else None,
+            "suppressed_by": rule.id if rule else None,
+        },
+    )
+    if found is None:
+        return
+    if rule is None:
         apply(conn, session_pk, found, calibration["calibration_hash"])
+    elif rule.effect == "lower":
+        mark = {"id": rule.id, "name": rule.name, "effect": rule.effect, "original_severity": found.severity}
+        capped = replace(
+            found, severity=suppression.LOWERED[found.severity], snapshot={**found.snapshot, "suppressed_by": mark}
+        )
+        apply(conn, session_pk, capped, calibration["calibration_hash"])
 
 
 def _event(conn: Connection, alert_id: Any, kind: str, data: dict[str, Any]) -> None:
@@ -195,8 +219,11 @@ def held_snapshot(held: Any, found: Evidence) -> dict[str, Any]:
     """
     old = held if isinstance(held, dict) else {}
     current = {"severity": found.severity, **{k: found.snapshot[k] for k in CURRENT_KEYS}}
+    kept = {k: v for k, v in old.items() if k != "suppressed_by"}
+    if "suppressed_by" in found.snapshot:
+        kept["suppressed_by"] = found.snapshot["suppressed_by"]
     return {
-        **old,
+        **kept,
         "n_kept": found.snapshot["n_kept"],
         "scrub_quarantined": found.snapshot["scrub_quarantined"],
         "current": current,

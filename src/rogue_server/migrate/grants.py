@@ -30,6 +30,8 @@ API_TABLES: dict[str, str] = {
     "active_policy": "SELECT, INSERT, UPDATE, DELETE",  # DELETE: a group's override goes back to inherit
     "host_groups": "SELECT, INSERT, UPDATE, DELETE",
     "host_group_members": "SELECT, INSERT, UPDATE, DELETE",
+    "suppression_rules": "SELECT, INSERT, UPDATE, DELETE",
+    "suppression_hits": "SELECT",  # written by the worker; deleted with its rule or session by the foreign keys
     "alerts": "SELECT, INSERT, UPDATE",
     "alert_events": "SELECT, INSERT",
     "users": "SELECT, INSERT, UPDATE",
@@ -63,10 +65,13 @@ WORKER_TABLES: dict[str, str] = {
     "active_policy": "SELECT",
     "host_groups": "SELECT",  # the worker resolves a host's group policy; it writes neither
     "host_group_members": "SELECT",
+    "suppression_rules": "SELECT",  # plus UPDATE on the hit columns only (WORKER_RULE_HIT_COLUMNS)
+    "suppression_hits": "SELECT, INSERT, UPDATE",
     "audit_log": "INSERT",
     "alembic_version": "SELECT",
 }
 WORKER_EVENT_COLUMNS = ("id", "session_pk", "seq", "ts", "kind", "text", "status", "nested_in")
+WORKER_RULE_HIT_COLUMNS = ("hit_count", "last_hit_at")
 PURGE_FUNCTIONS = (
     "purge_expired_events(integer)",
     "purge_audit(integer)",
@@ -95,5 +100,7 @@ def apply(conn: Connection) -> None:
         conn.execute(text(f"GRANT {privileges} ON {table} TO {WORKER}"))
     columns = ", ".join(WORKER_EVENT_COLUMNS)
     conn.execute(text(f"GRANT SELECT ({columns}) ON events TO {WORKER}"))
+    hit_columns = ", ".join(WORKER_RULE_HIT_COLUMNS)
+    conn.execute(text(f"GRANT UPDATE ({hit_columns}) ON suppression_rules TO {WORKER}"))
     for function in PURGE_FUNCTIONS:
         conn.execute(text(f"GRANT EXECUTE ON FUNCTION {function} TO {WORKER}"))
