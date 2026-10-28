@@ -195,6 +195,15 @@ class Driving:
     by: Literal["rolling", "cusum"]
 
 
+def driving_pieces(logodds: Sequence[float], found: Driving) -> list[int]:
+    """The pieces of `start..trigger` that pushed the statistic up (log-odds above 0), as 0-based indexes.
+
+    The rolling window or CUSUM run also holds human-like pieces; marking those as "what drove the alert" would blame
+    commands the model rated Unlikely.
+    """
+    return [i for i in range(found.start, found.trigger + 1) if logodds[i] > 0]
+
+
 def driving(logodds: Sequence[float], params: Policy, trigger: int) -> Driving:
     """What drove the alert that fired at piece `trigger` (`SessionStat.trigger`).
 

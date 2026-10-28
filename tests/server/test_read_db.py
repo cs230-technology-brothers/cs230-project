@@ -215,7 +215,7 @@ def test_the_detail_names_the_onset_and_the_driving_commands(authapp: AuthApp, w
         "trigger": "rolling",
         "onset_seq": seqs[4],
         "trigger_seq": seqs[4],
-        "driving_seqs": seqs[2:5],  # the rolling window of three lines ending at the trigger
+        "driving_seqs": seqs[3:5],  # the window of three lines ending at the trigger, minus the human-like one
     }
     assert detail["score"]["a_ref"] == 4.0
 

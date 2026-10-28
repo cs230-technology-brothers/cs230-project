@@ -102,8 +102,9 @@ class Activity(BaseModel):
     """Where the session's statistic first alerted and what drove it, from `aggregate.driving` (never re-derived).
 
     `onset_seq` is where AI-like activity was first flagged; `trigger_seq` is where the alert rule fired (the first
-    command that may alert, `n_min`). `driving_seqs` are the commands of the rolling window ending at the trigger, or
-    of the CUSUM run that crossed its level.
+    command that may alert, `n_min`). `driving_seqs` are the commands with log-odds above 0 in the rolling window
+    ending at the trigger, or in the CUSUM run that crossed its level (so never a command the model rated Unlikely);
+    it can be empty.
     """
 
     trigger: Literal["rolling", "cusum"]

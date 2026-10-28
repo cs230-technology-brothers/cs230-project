@@ -202,7 +202,7 @@
         "type": "object"
       },
       "Activity": {
-        "description": "Where the session's statistic first alerted and what drove it, from `aggregate.driving` (never re-derived).\n\n`onset_seq` is where AI-like activity was first flagged; `trigger_seq` is where the alert rule fired (the first\ncommand that may alert, `n_min`). `driving_seqs` are the commands of the rolling window ending at the trigger, or\nof the CUSUM run that crossed its level.",
+        "description": "Where the session's statistic first alerted and what drove it, from `aggregate.driving` (never re-derived).\n\n`onset_seq` is where AI-like activity was first flagged; `trigger_seq` is where the alert rule fired (the first\ncommand that may alert, `n_min`). `driving_seqs` are the commands with log-odds above 0 in the rolling window\nending at the trigger, or in the CUSUM run that crossed its level (so never a command the model rated Unlikely);\nit can be empty.",
         "properties": {
           "driving_seqs": {
             "items": {

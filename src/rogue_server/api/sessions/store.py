@@ -11,7 +11,7 @@ from sqlalchemy.exc import OperationalError
 
 from rogue_server import likelihood
 from rogue_server import policy as policies
-from rogue_server.aggregate import Params, driving, margin, session_stat
+from rogue_server.aggregate import Params, driving, driving_pieces, margin, session_stat
 from rogue_server.api import cursor, heuristic
 from rogue_server.api.release import (
     DEFAULT_CLIP,
@@ -354,7 +354,7 @@ def _activity(
         trigger=d.by,
         onset_seq=seqs[d.onset],
         trigger_seq=seqs[d.trigger],
-        driving_seqs=sorted(set(seqs[d.start : d.trigger + 1])),
+        driving_seqs=sorted({seqs[i] for i in driving_pieces(logodds, d)}),
     )
 
 

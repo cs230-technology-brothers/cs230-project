@@ -99,6 +99,17 @@ def test_driving_of_a_rolling_alert_is_the_window_ending_at_the_trigger():
     assert aggregate.driving(logodds, PARAMS, trigger) == aggregate.Driving(onset=3, start=1, trigger=3, by="rolling")
 
 
+def test_the_driving_pieces_are_the_positive_ones_of_the_window():
+    params = Params(k=4, n_min=2, clip=10.0, kappa=0.0, T_R=1.0, h=600.0, A_ref=8.0)
+    logodds = [-9, 6, -2, 0, 6, 6]  # the window ending at the trigger holds a negative and a zero piece
+    trigger = trigger_of(logodds, params)
+    found = aggregate.driving(logodds, params, trigger)
+    window = range(found.start, found.trigger + 1)
+    assert aggregate.driving_pieces(logodds, found) == [i for i in window if logodds[i] > 0]
+    assert all(logodds[i] > 0 for i in aggregate.driving_pieces(logodds, found))
+    assert any(logodds[i] <= 0 for i in window)  # the window is wider than the pieces that drove it
+
+
 def test_driving_of_a_cusum_alert_is_the_run_that_crossed_h():
     params = Params(k=10, n_min=2, clip=10.0, kappa=0.0, T_R=5.0, h=6.0, A_ref=8.0)
     logodds = [-9, 2, 2, 2, 2]  # S: 0, 2, 4, 6, 8; R never reaches 5

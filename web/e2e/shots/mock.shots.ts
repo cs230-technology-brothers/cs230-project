@@ -896,7 +896,7 @@ async function mock(
     if (p.startsWith("/api/v1/sessions/"))
       return json(r, {
         ...HOT,
-        activity: { driving_seqs: [6, 7, 8], onset_seq: 4, trigger: "rolling", trigger_seq: 8 },
+        activity: { driving_seqs: [7, 8], onset_seq: 8, trigger: "rolling", trigger_seq: 8 },
         counts: {
           exec: 61,
           nested: 0,
