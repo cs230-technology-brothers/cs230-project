@@ -218,13 +218,16 @@ function alert(
 }
 const ALERTS = [
   alert(HOT, "high", "new", "rolling", ALERT_ID),
-  alert(
-    { ...summary(5), heuristic: HEUR, score: { ...SCORE, cusum_max: 11.2, rolling_max: -1.1 } },
-    "medium",
-    "triaged",
-    "cusum",
-    "a1b2c3d4-0000-4000-8000-000000000002",
-  ),
+  {
+    ...alert(
+      { ...summary(5), heuristic: HEUR, score: { ...SCORE, cusum_max: 11.2, rolling_max: -1.1 } },
+      "medium",
+      "triaged",
+      "cusum",
+      "a1b2c3d4-0000-4000-8000-000000000002",
+    ),
+    assignee: { id: "u2", email: "ben@lab.example" },
+  },
   alert(
     { ...summary(6), scrub_quarantined: 3 },
     "low",
@@ -669,6 +672,86 @@ const DELIVERIES: S["Delivery"][] = [
   },
 ];
 
+const userItem = (id: string, email: string, over: Partial<S["UserItem"]> = {}): S["UserItem"] => ({
+  created_at: at(-86400 * 30),
+  disabled: false,
+  email,
+  id,
+  last_login_at: at(-3600),
+  locked: false,
+  must_change_password: false,
+  role: "analyst",
+  status: "active",
+  ...over,
+});
+const USERS: S["UserItem"][] = [
+  userItem("u1", "ana@lab.example", { role: "admin" }),
+  userItem("u2", "ben@lab.example", { last_login_at: at(-86400 * 2) }),
+  userItem("u3", "locked@lab.example", { locked: true, status: "locked" }),
+  userItem("u4", "gone@lab.example", { disabled: true, last_login_at: null, status: "disabled" }),
+  userItem("u5", "new@lab.example", {
+    last_login_at: null,
+    must_change_password: true,
+    status: "must_change_password",
+  }),
+];
+
+const audit = (id: number, when: number, over: Partial<S["AuditItem"]>): S["AuditItem"] => ({
+  action: "user.created",
+  actor_email: "ana@lab.example",
+  actor_id: "u1",
+  actor_type: "user",
+  id,
+  ip: "10.0.0.5",
+  summary: "Created user (role analyst)",
+  target_id: "u2",
+  target_label: "ben@lab.example",
+  target_type: "user",
+  when: at(when),
+  ...over,
+});
+const AUDIT: S["AuditItem"][] = [
+  audit(6, 120, {
+    action: "alert.bulk",
+    summary: "Closed 2 alerts (verdict true_positive)",
+    target_id: null,
+    target_label: null,
+    target_type: null,
+  }),
+  audit(5, 60, {
+    action: "alert.assigned",
+    summary: "Assigned alert (to ben@lab.example)",
+    target_id: "a1b2c3d4-0000-4000-8000-000000000002",
+    target_label: null,
+    target_type: "alert",
+  }),
+  audit(4, 0, {
+    action: "alert.status",
+    summary: "Changed alert status (from new; to triaged)",
+    target_id: ALERT_ID,
+    target_label: null,
+    target_type: "alert",
+  }),
+  audit(3, -600, {
+    action: "user.disabled",
+    summary: "Disabled user",
+    target_id: "u4",
+    target_label: "gone@lab.example",
+  }),
+  audit(2, -1200, { action: "user.created" }),
+  audit(1, -3600, {
+    action: "host.enrolled",
+    actor_email: null,
+    actor_id: "h1",
+    actor_type: "host",
+    ip: null,
+    summary: "Sensor enrolled",
+    target_id: HOSTS[0]!.id,
+    target_label: "lab-vm-1",
+    target_type: "host",
+  }),
+];
+
 async function mock(
   page: Page,
   packages: S["SensorPackages"] = PACKAGES,
@@ -703,6 +786,12 @@ async function mock(
         idle_expires_at: at(7200),
       });
     if (p === "/api/v1/overview") return json(r, SUMMARY_OVERVIEW);
+    if (p === "/api/v1/users") return json(r, { items: USERS });
+    if (p === "/api/v1/users/assignable")
+      return json(r, {
+        items: USERS.filter((x) => x.status === "active").map(({ id, email }) => ({ id, email })),
+      });
+    if (p === "/api/v1/audit") return json(r, { items: AUDIT, next_cursor: null });
     const hostId = /^\/api\/v1\/hosts\/([^/]+)$/.exec(p)?.[1];
     if (hostId) return json(r, HOSTS.find((h) => h.id === hostId) ?? HOSTS[0]);
     if (p === "/api/v1/detection/policy") return json(r, OVERVIEW);
@@ -1028,4 +1117,32 @@ test("groups, suppressions and notifications", async ({ page }) => {
   await themed(page, "dark", "/settings/notifications");
   await page.getByText("Technical details", { exact: true }).click();
   await capture(page, `${out}/95-notifications-not-configured-dark`);
+});
+
+// Settings → Users and Audit log as an admin, and the alert queue with two rows selected so the bulk bar shows.
+test("users, audit and bulk selection", async ({ page }) => {
+  test.setTimeout(180_000);
+  await mock(page);
+  const out = `${OUT}/p7`;
+  for (const [w, h, sfx] of [
+    [1440, 900, ""],
+    [390, 844, "-narrow"],
+  ] as const) {
+    await page.setViewportSize({ width: w, height: h });
+    for (const theme of ["dark", "light"]) {
+      await themed(page, theme, "/settings/users");
+      await page.getByRole("rowheader", { name: /ben@lab.example/ }).waitFor();
+      await capture(page, `${out}/96-users${sfx}-${theme}`);
+      await themed(page, theme, "/settings/audit");
+      await page.getByText("Changed alert status").waitFor();
+      await capture(page, `${out}/97-audit${sfx}-${theme}`);
+      await themed(page, theme, "/alerts?status=all");
+      const boxes = page.getByRole("checkbox", { name: /^Select alert on/ });
+      await boxes.nth(0).check();
+      await boxes.nth(1).check();
+      await page.getByRole("region", { name: "Bulk actions" }).waitFor();
+      await page.waitForTimeout(300);
+      await capture(page, `${out}/98-alerts-bulk${sfx}-${theme}`);
+    }
+  }
 });
