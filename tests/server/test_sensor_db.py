@@ -1,5 +1,6 @@
 """GET /api/v1/sensor/package over the https test app: auth, the server URL and the listed packages."""
 
+import os
 from pathlib import Path
 
 from .auth_util import AuthApp
@@ -23,10 +24,19 @@ def test_it_lists_the_packages_with_the_server_url(authapp_sensor: tuple[AuthApp
     assert empty.json() == {"server_url": "http://proxy:8080", "checksums_file": "SHA256SUMS", "packages": []}
     assert empty.headers["cache-control"] == "no-store"
 
-    (dist / "rogue-sensor-0.1.0-linux-arm64.tar.gz").write_bytes(b"0" * 7)
+    package = dist / "rogue-sensor-0.1.0-linux-arm64.tar.gz"
+    package.write_bytes(b"0" * 7)
+    os.utime(package, (1_700_000_000, 1_700_000_000))
     (dist / "SHA256SUMS").write_text(f"{SHA}  rogue-sensor-0.1.0-linux-arm64.tar.gz\n")
     assert client.get(PATH).json()["packages"] == [
-        {"file": "rogue-sensor-0.1.0-linux-arm64.tar.gz", "version": "0.1.0", "arch": "arm64", "size": 7, "sha256": SHA}
+        {
+            "file": "rogue-sensor-0.1.0-linux-arm64.tar.gz",
+            "version": "0.1.0",
+            "arch": "arm64",
+            "size": 7,
+            "sha256": SHA,
+            "built_at": "2023-11-14T22:13:20Z",
+        }
     ]
 
 
