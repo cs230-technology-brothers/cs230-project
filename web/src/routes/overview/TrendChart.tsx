@@ -172,13 +172,13 @@ export function TrendChart({ days }: { days: Day[] }) {
       </div>
       <ul className="trend__legend" aria-label="Chart key">
         <li>
-          <Swatch uid={uid} kind="ai" /> AI-like (hatched)
+          <Swatch uid={uid} kind="ai" /> AI-like
         </li>
         <li>
-          <Swatch uid={uid} kind="unc" /> Unclear (dotted)
+          <Swatch uid={uid} kind="unc" /> Unclear
         </li>
         <li>
-          <Swatch uid={uid} kind="human" /> Human-like (solid)
+          <Swatch uid={uid} kind="human" /> Human-like
         </li>
         <li>
           <Swatch uid={uid} kind="alert" /> Alert opened

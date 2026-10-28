@@ -58,7 +58,7 @@ describe("alert detail", () => {
     expect(row1).toHaveTextContent("Unlikely");
     expect(row2).toHaveTextContent("Very likely");
     expect(row2).not.toHaveTextContent("0.9981");
-    expect(row3).toHaveTextContent("Masked: nothing left to score after cleaning");
+    expect(row3).toHaveTextContent("Not scored (redacted)");
     expect(screen.queryByLabelText("Show scores")).toBeNull();
     await userEvent.click(screen.getByLabelText(/^Account menu/));
     await userEvent.click(screen.getByLabelText("Show technical details inline"));

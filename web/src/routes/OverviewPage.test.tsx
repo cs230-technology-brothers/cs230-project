@@ -21,10 +21,7 @@ describe("overview", () => {
       "href",
       "/alerts?sev=medium",
     );
-    expect(within(alerts).getByRole("link", { name: "0 Watch" })).toHaveAttribute(
-      "href",
-      "/alerts?sev=info",
-    );
+    expect(within(alerts).queryByRole("link", { name: "0 Watch" })).not.toBeInTheDocument();
     expect(alerts).toHaveTextContent("4 new · 2 in review");
 
     const hosts = screen.getByRole("region", { name: "Hosts" });

@@ -3,6 +3,7 @@ import { Link } from "react-router";
 import { useOverview, type S } from "../api/queries";
 import { ErrorNotice, RelTime, Severity } from "../components/bits";
 import { Icon } from "../components/Icon";
+import { Toggletip } from "../components/Toggletip";
 import { coarse, count, modelVersion, SEV_LABEL, utcTime } from "../lib/format";
 import { usePageTitle } from "../lib/title";
 import { TrendChart } from "./overview/TrendChart";
@@ -34,28 +35,38 @@ function modelLine(d: Detection): string {
   const policy = d.policy
     ? ` · policy ${d.policy.name}${d.policy.version === null ? "" : ` v${d.policy.version}`}`
     : "";
-  return `${model}${policy}${d.model?.provisional ? " · preliminary tuning" : ""}`;
+  return `${model}${policy}`;
 }
 
-function AlertsTile({ alerts }: { alerts: Overview["alerts"] }) {
+function AlertsTile({ alerts, suppressed }: { alerts: Overview["alerts"]; suppressed: number }) {
+  const shown = SEVERITIES.filter((s) => alerts.severity[s] > 0);
   return (
     <section className="tile" aria-labelledby="tile-alerts">
       <h2 id="tile-alerts" className="tile__k">
         <Link to="/alerts">Open alerts</Link>
       </h2>
       <p className="tile__v">{alerts.total}</p>
-      <ul className="chips" aria-label="Open alerts by severity">
-        {SEVERITIES.map((s) => (
-          <li key={s}>
-            <Link className={`chip chip--${s}`} to={`/alerts?sev=${s}`}>
-              <span className="chip__n">{alerts.severity[s]}</span> {SEV_LABEL[s]}
-            </Link>
-          </li>
-        ))}
-      </ul>
+      {shown.length > 0 && (
+        <ul className="chips" aria-label="Open alerts by severity">
+          {shown.map((s) => (
+            <li key={s}>
+              <Link className={`chip chip--${s}`} to={`/alerts?sev=${s}`}>
+                <span className="chip__n">{alerts.severity[s]}</span> {SEV_LABEL[s]}
+              </Link>
+            </li>
+          ))}
+        </ul>
+      )}
       <p className="tile__sub">
         {alerts.status.new} new · {alerts.status.triaged} in review
       </p>
+      {suppressed > 0 && (
+        <p className="tile__sub">
+          <Link to="/settings/suppressions">
+            {count(suppressed, "session")} suppressed in the last 7 days
+          </Link>
+        </p>
+      )}
     </section>
   );
 }
@@ -171,7 +182,19 @@ export function OverviewPage() {
       <div className="section-head">
         <h1 id="page-h">Overview</h1>
         <p className="meta">
-          {o ? `Updated ${utcTime(o.generated_at)} UTC · refreshes every 30 s` : "Loading…"}
+          {o ? (
+            <>
+              <span className="live">
+                <span className="live__dot" aria-hidden="true" />
+                Live
+              </span>{" "}
+              <Toggletip label="" name="About updates">
+                Updated {utcTime(o.generated_at)} UTC. This page refreshes every 30 seconds.
+              </Toggletip>
+            </>
+          ) : (
+            "Loading…"
+          )}
         </p>
         <label className="overview__test">
           <input
@@ -205,18 +228,11 @@ export function OverviewPage() {
         o && (
           <>
             <div className="tiles">
-              <AlertsTile alerts={o.alerts} />
+              <AlertsTile alerts={o.alerts} suppressed={o.suppressed_sessions_7d} />
               <HostsTile hosts={o.hosts} />
               <DetectionTile d={o.detection} />
               <AiTile w={o.sessions.last_7d} />
             </div>
-            {o.suppressed_sessions_7d > 0 && (
-              <p className="meta overview__suppressed">
-                <Link to="/settings/suppressions">
-                  {count(o.suppressed_sessions_7d, "session")} suppressed in the last 7 days
-                </Link>
-              </p>
-            )}
             <section className="panel overview__block" aria-labelledby="trend-h">
               <div className="overview__head">
                 <h2 id="trend-h" className="block-h">

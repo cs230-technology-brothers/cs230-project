@@ -247,6 +247,17 @@ th > .cell-sub:not(.cause) {
   align-items: center;
   gap: 0.5rem;
 }
+.live {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--sp-1h);
+}
+.live__dot {
+  inline-size: 0.5rem;
+  block-size: 0.5rem;
+  border-radius: 50%;
+  background: var(--ok);
+}
 .tag {
   display: inline-block;
   margin-left: 0.375rem;

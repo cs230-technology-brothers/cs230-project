@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { useEvents, type S } from "../../api/queries";
 import { CommandBand, CommandText, ErrorNotice } from "../../components/bits";
+import { Toggletip } from "../../components/Toggletip";
 import { count, prob, utc, utcTime } from "../../lib/format";
 import { commandBand } from "../../lib/likelihood";
 import { useShowTechnical } from "../../prefs/technical";
@@ -11,16 +12,16 @@ export type Filter = "all" | "ai" | "driving";
 export type Jump = { seq: number; n: number };
 
 const CAPTURE: Record<S["EventItem"]["kind"], string> = {
-  typed_line: "typed",
-  shell_c: "sh -c",
-  exec: "exec",
+  typed_line: "Typed",
+  shell_c: "Tool or script",
+  exec: "Child process",
 };
 
 const REASON: Record<string, string> = {
   context_only: "Context only: child exec argv, never scored",
   nested_unit: "Nested unit: scored as part of its parent",
   quarantined: "Quarantined by the scrubber, not scored",
-  masked: "Masked: nothing left to score after cleaning",
+  masked: "Not scored (redacted)",
   skipped: "Skipped",
   unwrap_failed: "Skipped: a wrapper matched but did not unwrap",
   unwrap_unmatched_marker: "Skipped: a harness wrapper marker, but no unwrap rule matched",
@@ -87,6 +88,17 @@ function ScoreCell({
     );
   }
   if (e.scoring === "pending") return <span className="none">Waiting for the worker</span>;
+  if (e.reason === "masked") {
+    return (
+      <span className="none">
+        {reasonText(e.reason)}{" "}
+        <Toggletip label="" name="Why it wasn't scored">
+          Secrets and personal details were removed before scoring, and nothing was left for the
+          model to judge.
+        </Toggletip>
+      </span>
+    );
+  }
   return <span className="none">{reasonText(e.reason)}</span>;
 }
 
@@ -228,7 +240,7 @@ export function Timeline({
               <th
                 scope="col"
                 className="col-cap"
-                title="How the line was captured. Shown for context; never model input."
+                title="How the line was captured: typed at a prompt, handed to a shell by a tool or script (sh -c), or a child process. Shown for context; never model input."
               >
                 Capture
               </th>
@@ -285,8 +297,8 @@ export function Timeline({
             {!q.isPending && events.length === 0 && !q.isError && (
               <tr>
                 <td colSpan={5} className="empty-row">
-                  No commands recorded in this session yet. Typed lines and sh -c commands appear
-                  here as they run.
+                  No commands recorded in this session yet. Typed lines and commands run by tools
+                  appear here as they run.
                 </td>
               </tr>
             )}
