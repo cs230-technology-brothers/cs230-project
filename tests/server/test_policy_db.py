@@ -1,6 +1,7 @@
 """Detection policies against a real Postgres: the schema of migration 0008, the seed and the grants."""
 
 import json
+from typing import LiteralString
 
 import psycopg
 import pytest
@@ -180,25 +181,35 @@ def test_stored_values_round_trip_through_json(migrated: Cluster) -> None:
     assert json.loads(json.dumps(active.values)) == active.values
 
 
+def scalar(conn: psycopg.Connection, sql: LiteralString) -> object:
+    row = conn.execute(sql).fetchone()
+    assert row is not None
+    return row[0]
+
+
 def test_host_groups_hold_one_host_once_and_one_override_per_scope(migrated: Cluster) -> None:
     reset(migrated)
     first = seeded(migrated)
     with migrated.connect(OWNER) as conn:
-        host = conn.execute("INSERT INTO hosts (name, kind) VALUES ('g-host', 'replay') RETURNING id").fetchone()[0]
-        one = conn.execute("INSERT INTO host_groups (name) VALUES ('Dev') RETURNING id").fetchone()[0]
-        two = conn.execute("INSERT INTO host_groups (name) VALUES ('Prod') RETURNING id").fetchone()[0]
+        host = scalar(conn, "INSERT INTO hosts (name, kind) VALUES ('g-host', 'replay') RETURNING id")
+        one = scalar(conn, "INSERT INTO host_groups (name) VALUES ('Dev') RETURNING id")
+        two = scalar(conn, "INSERT INTO host_groups (name) VALUES ('Prod') RETURNING id")
         with pytest.raises(psycopg.errors.UniqueViolation):  # names are unique, ignoring case
             conn.execute("INSERT INTO host_groups (name) VALUES ('dEV')")
     with migrated.connect(OWNER) as conn:
         conn.execute("INSERT INTO host_group_members (host_id, group_id) VALUES (%s, %s)", (host, one))
         with pytest.raises(psycopg.errors.UniqueViolation):  # a host is in at most one group
             conn.execute("INSERT INTO host_group_members (host_id, group_id) VALUES (%s, %s)", (host, two))
-    with migrated.connect(OWNER) as conn:
-        with pytest.raises(psycopg.errors.ForeignKeyViolation):  # a group with members cannot be dropped
-            conn.execute("DELETE FROM host_groups WHERE id = %s", (one,))
-    with migrated.connect(OWNER) as conn:
-        with pytest.raises(psycopg.errors.CheckViolation):  # a global version cannot be a group's override
-            conn.execute("INSERT INTO active_policy (group_id, policy_id) VALUES (%s, %s)", (one, first.id))
+    with (
+        migrated.connect(OWNER) as conn,
+        pytest.raises(psycopg.errors.ForeignKeyViolation),  # a group with members cannot be dropped
+    ):
+        conn.execute("DELETE FROM host_groups WHERE id = %s", (one,))
+    with (
+        migrated.connect(OWNER) as conn,
+        pytest.raises(psycopg.errors.CheckViolation),  # a global version cannot be a group's override
+    ):
+        conn.execute("INSERT INTO active_policy (group_id, policy_id) VALUES (%s, %s)", (one, first.id))
     with migrated.connect(OWNER) as conn:
         conn.execute("DELETE FROM host_group_members")
         conn.execute("DELETE FROM host_groups")
@@ -208,9 +219,8 @@ def test_host_groups_hold_one_host_once_and_one_override_per_scope(migrated: Clu
 def test_the_api_may_remove_a_group_override_but_not_the_global_pointer(migrated: Cluster) -> None:
     reset(migrated)
     seeded(migrated)
-    with migrated.connect(API) as conn:
-        with pytest.raises(DENIED):
-            conn.execute("DELETE FROM active_policy WHERE group_id IS NULL")
+    with migrated.connect(API) as conn, pytest.raises(DENIED):
+        conn.execute("DELETE FROM active_policy WHERE group_id IS NULL")
     with migrated.connect(API) as conn:
         assert conn.execute("DELETE FROM active_policy WHERE group_id IS NOT NULL").rowcount == 0
     with migrated.connect(OWNER) as conn:

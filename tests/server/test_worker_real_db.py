@@ -1,8 +1,8 @@
 """A full worker pass with the real scorer (stub predictor) against Postgres: score rows, session statistic, alerts."""
 
 import json
-import uuid
 import threading
+import uuid
 from collections.abc import Iterator
 
 import numpy as np

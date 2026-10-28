@@ -5,6 +5,8 @@ from typing import Annotated, Any, Literal
 
 from pydantic import BaseModel, ConfigDict, StringConstraints
 
+from rogue_server.api.shared import GroupRef
+
 HostName = Annotated[
     str,
     StringConstraints(strip_whitespace=True, min_length=1, max_length=64, pattern=r"^[A-Za-z0-9][A-Za-z0-9._ -]*$"),
@@ -71,6 +73,7 @@ class Host(BaseModel):
     n_sessions: int
     last_session_at: datetime | None
     open_alerts: int
+    group: GroupRef | None = None  # the host's group; null means ungrouped
 
 
 class HostPage(BaseModel):

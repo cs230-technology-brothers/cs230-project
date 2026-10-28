@@ -41,7 +41,8 @@ STATEMENTS = [
     """
     CREATE FUNCTION active_policy_scope() RETURNS trigger LANGUAGE plpgsql AS $$
     BEGIN
-        IF NOT EXISTS (SELECT 1 FROM policies p WHERE p.id = NEW.policy_id AND p.group_id IS NOT DISTINCT FROM NEW.group_id) THEN
+        IF NOT EXISTS (
+            SELECT 1 FROM policies p WHERE p.id = NEW.policy_id AND p.group_id IS NOT DISTINCT FROM NEW.group_id) THEN
             RAISE EXCEPTION 'the policy belongs to another scope' USING ERRCODE = 'check_violation';
         END IF;
         RETURN NEW;

@@ -11,6 +11,8 @@ from fastapi import APIRouter, Depends, Query, Request
 
 from rogue_server.api.auth import guard, session
 from rogue_server.api.deps import ApiError, engine_of, ip_of, not_found, settings_of
+from rogue_server.api.hostgroups import store as group_store
+from rogue_server.api.hostgroups.schema import SetGroup
 from rogue_server.api.hosts import store
 from rogue_server.api.hosts.schema import (
     CreateHost,
@@ -98,3 +100,18 @@ def update_host(host_id: UUID, body: UpdateHost, request: Request, principal: Ad
         raise not_found() from None
     except store.NameTakenError:
         raise ApiError(409, "name_taken") from None
+
+
+@router.put("/{host_id}/group", response_model=Host)
+def set_group(host_id: UUID, body: SetGroup, request: Request, principal: Admin) -> Host:
+    """Put the host in a group, or take it out (`group_id` null). The host's detection policy is its group's override
+    if the group has one, else the global policy; it applies from the host's next scoring pass."""
+    try:
+        group_store.set_host_group(
+            engine_of(request), str(host_id), str(body.group_id) if body.group_id else None, _actor(request, principal)
+        )
+        return Host(**store.get_host(engine_of(request), settings_of(request), str(host_id)))
+    except store.HostNotFoundError:
+        raise not_found() from None
+    except group_store.GroupNotFoundError:
+        raise ApiError(404, "group_not_found") from None

@@ -56,8 +56,10 @@ HOST_SQL = (
     " EXISTS (SELECT 1 FROM host_tokens t WHERE t.host_id = h.id) AS ever_enrolled,"
     " coalesce((SELECT min(t.created_at) FROM host_tokens t WHERE t.host_id = h.id),"
     "   (SELECT min(b.received_at) FROM ingest_batches b WHERE b.host_id = h.id)) AS first_seen_at,"
-    " ht.status AS ht_status, ht.expires_at AS ht_expires_at, et.status AS et_status, et.expires_at AS et_expires_at"
+    " ht.status AS ht_status, ht.expires_at AS ht_expires_at, et.status AS et_status, et.expires_at AS et_expires_at,"
+    " g.id AS group_id, g.name AS group_name"
     " FROM hosts h"
+    " LEFT JOIN host_group_members gm ON gm.host_id = h.id LEFT JOIN host_groups g ON g.id = gm.group_id"
     " LEFT JOIN LATERAL (SELECT CASE WHEN t.expires_at <= now() THEN 'expired' ELSE t.status END AS status,"
     "   t.expires_at FROM host_tokens t WHERE t.host_id = h.id AND t.status IN ('active', 'grace')"
     "   ORDER BY (t.status = 'active') DESC, t.created_at DESC LIMIT 1) ht ON true"
@@ -90,6 +92,7 @@ def _row_to_host(row: Any, expected_scrubber: str) -> dict[str, Any]:
         "open_alerts": row.open_alerts,
         "ever_enrolled": row.ever_enrolled,
         "first_seen_at": row.first_seen_at,
+        "group": {"id": row.group_id, "name": row.group_name} if row.group_id is not None else None,
     }
     host["health"] = derive(host, expected_scrubber=expected_scrubber, now=row.db_now)
     host["state"], host["cause"] = state_of(host, host["health"], now=row.db_now)

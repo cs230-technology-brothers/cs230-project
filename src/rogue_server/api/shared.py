@@ -36,6 +36,13 @@ class PolicyRef(BaseModel):
     kind: Literal["preset", "advanced"]
 
 
+class GroupRef(BaseModel):
+    """A host group, by id and name."""
+
+    id: UUID
+    name: str
+
+
 class HostRef(BaseModel):
     id: UUID
     name: str
