@@ -29,7 +29,7 @@ def settings(port: int, **fields: object) -> Settings:
 
 
 def message() -> object:
-    return render.build_message(render.sample_mail(), "rogue@lab.test", RECIPIENTS)
+    return render.build_message(render.sample_mail(), "rogue@lab.test")
 
 
 def test_a_message_is_delivered_to_every_recipient() -> None:

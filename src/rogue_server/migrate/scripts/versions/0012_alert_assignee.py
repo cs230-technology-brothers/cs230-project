@@ -28,9 +28,9 @@ def upgrade() -> None:
 
 
 def downgrade() -> None:
+    """Deletes the `assignee` events (the assignment history) so the narrower CHECK can be validated."""
+    op.execute(sa.text("DELETE FROM alert_events WHERE kind = 'assignee'"))
     op.execute(sa.text("ALTER TABLE alert_events DROP CONSTRAINT alert_events_kind_check"))
-    op.execute(
-        sa.text(f"ALTER TABLE alert_events ADD CONSTRAINT alert_events_kind_check CHECK (kind IN ({KINDS})) NOT VALID")
-    )
+    op.execute(sa.text(f"ALTER TABLE alert_events ADD CONSTRAINT alert_events_kind_check CHECK (kind IN ({KINDS}))"))
     op.execute(sa.text("DROP INDEX alerts_assignee_idx"))
     op.execute(sa.text("ALTER TABLE alerts DROP COLUMN assignee_id"))

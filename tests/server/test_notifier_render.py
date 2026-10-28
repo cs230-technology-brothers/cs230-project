@@ -72,16 +72,16 @@ def test_a_subject_has_no_line_break_whatever_the_host_name_holds() -> None:
     mail = render.alert_mail(item(host="web-1\r\nBcc: evil@example.org"), PUBLIC, "rule\nX-Evil: 1")
     assert "\r" not in mail.subject and "\n" not in mail.subject
     assert mail.subject == "[Rogue] High: possible AI agent on web-1 Bcc: evil@example.org"
-    message = render.build_message(mail, "rogue@lab.test", ["soc@example.org"])
+    message = render.build_message(mail, "rogue@lab.test")
     parsed = BytesParser(policy=policy.default).parsebytes(message.as_bytes())
     assert parsed["Bcc"] is None and parsed["X-Evil"] is None
-    assert parsed["To"] == "soc@example.org" and parsed["Auto-Submitted"] == "auto-generated"
+    assert parsed["To"] == "rogue@lab.test" and parsed["Auto-Submitted"] == "auto-generated"
 
 
 def test_a_header_the_policy_would_split_is_refused_not_sent() -> None:
     mail = render.Mail("subject", "text", "<p>html</p>")
     with pytest.raises(ValueError):
-        render.build_message(mail, "rogue@lab.test\nBcc: x@example.org", ["soc@example.org"])
+        render.build_message(mail, "rogue@lab.test\nBcc: x@example.org")
 
 
 def test_a_long_host_name_is_cut_in_the_subject_and_an_empty_one_has_a_fallback() -> None:

@@ -1,19 +1,28 @@
 """The Overview queries: a handful of aggregates, no per-row detail.
 
 Sessions are bucketed in Python from their latest score row (`rogue_server.likelihood`), so the cut-offs live in one
-place; everything else is counted in SQL.
+place; everything else is counted in SQL. The aggregates are cached for `CACHE_SECONDS` per (days, include_test) in
+each process, and every query has a statement timeout (503 `overview_timeout`). The attention list is per caller and is
+never cached.
 """
 
+import threading
+import time as clock
+import weakref
 from collections import Counter
+from dataclasses import dataclass
 from datetime import UTC, date, datetime, time, timedelta
 from typing import Any, Literal
 
+from psycopg.errors import QueryCanceled
 from sqlalchemy import Connection, Engine, text
+from sqlalchemy.exc import OperationalError
 
 from rogue_server import likelihood
 from rogue_server.api.alerts import store as alerts
 from rogue_server.api.detection.store import active_ref
 from rogue_server.api.hosts.health import SILENT_AFTER_S
+from rogue_server.api.ingest.errors import IngestError
 from rogue_server.api.model import store as model
 from rogue_server.api.overview.schema import (
     Attention,
@@ -34,6 +43,8 @@ QUEUE_STUCK_AFTER_S = 300.0
 ATTENTION_MAX = 5
 ATTENTION_HOSTS = 2  # slots kept for silent hosts before alerts fill the rest
 WINDOWS = (7, 30)
+STATEMENT_TIMEOUT_MS = 8000
+CACHE_SECONDS = 30.0
 
 # The latest score row of a session under the active release, as the session list picks it.
 SESSION_ROWS_SQL = """
@@ -195,26 +206,65 @@ def _attention(
     return items + shown_alerts + host_items[: room - len(shown_alerts)]
 
 
-def overview(engine: Engine, *, days: int, include_test: bool, user_id: str | None = None) -> Overview:
+@dataclass(frozen=True)
+class _Shared:
+    """What every analyst sees for one (days, include_test): all but the attention list, which is per caller."""
+
+    overview: Overview
+    silent: list[Any]
+    at: float
+
+
+_cache: weakref.WeakKeyDictionary[Engine, dict[tuple[int, bool], _Shared]] = weakref.WeakKeyDictionary()
+_locks: dict[tuple[int, bool], threading.Lock] = {}
+_guard = threading.Lock()
+
+
+def _timeout_error() -> IngestError:
+    return IngestError(503, "overview_timeout", {"Retry-After": "30"})
+
+
+def _shared(engine: Engine, days: int, include_test: bool) -> _Shared:
+    """The aggregates, recomputed at most once per `CACHE_SECONDS` per (days, include_test) in this process; callers
+    that arrive meanwhile wait for the one that is computing. Not shared between processes."""
+    key = (days, include_test)
+    with _guard:
+        lock = _locks.setdefault(key, threading.Lock())
+        entries = _cache.setdefault(engine, {})
+    with lock:
+        found = entries.get(key)
+        if found is not None and clock.monotonic() - found.at < CACHE_SECONDS:
+            return found
+        built = _build(engine, days, include_test)
+        entries[key] = built
+        return built
+
+
+def _build(engine: Engine, days: int, include_test: bool) -> _Shared:
     now = datetime.now(UTC)
     today = now.date()
     window = max(days, max(WINDOWS))
     first = today - timedelta(days=window - 1)
-    with engine.connect() as conn:
-        release = load(conn)
-        per_day = _daily(conn, release, first, include_test=include_test)
-        open_alerts = alerts.counts(conn, include_test=include_test)
-        host_counts, silent = _hosts(conn, include_test=include_test)
-        detection = _detection(engine, conn, release)
-        attention = _attention(conn, detection, silent, now, include_test=include_test, user_id=user_id)
-        suppressed = conn.execute(
-            text(
-                "SELECT count(DISTINCT x.session_pk) FROM suppression_hits x JOIN sessions s ON s.id = x.session_pk"
-                " JOIN hosts h ON h.id = s.host_id"
-                " WHERE x.last_hit_at >= :since AND (:include_test OR h.kind <> 'replay')"
-            ),
-            {"since": now - timedelta(days=7), "include_test": include_test},
-        ).scalar_one()
+    try:
+        with engine.connect() as conn:
+            conn.execute(text(f"SET LOCAL statement_timeout = {STATEMENT_TIMEOUT_MS}"))
+            release = load(conn)
+            per_day = _daily(conn, release, first, include_test=include_test)
+            open_alerts = alerts.counts(conn, include_test=include_test)
+            host_counts, silent = _hosts(conn, include_test=include_test)
+            detection = _detection(engine, conn, release)
+            suppressed = conn.execute(
+                text(
+                    "SELECT count(DISTINCT x.session_pk) FROM suppression_hits x JOIN sessions s ON s.id = x.session_pk"
+                    " JOIN hosts h ON h.id = s.host_id"
+                    " WHERE x.last_hit_at >= :since AND (:include_test OR h.kind <> 'replay')"
+                ),
+                {"since": now - timedelta(days=7), "include_test": include_test},
+            ).scalar_one()
+    except OperationalError as error:
+        if not isinstance(error.orig, QueryCanceled):
+            raise
+        raise _timeout_error() from None
     series = [today - timedelta(days=n) for n in range(window - 1, -1, -1)]
     daily = {d: per_day.get(d, Counter()) for d in series}
     trend = [
@@ -222,7 +272,7 @@ def overview(engine: Engine, *, days: int, include_test: bool, user_id: str | No
         for d in series[-days:]
     ]
     windows = {f"last_{n}d": _buckets([daily[d] for d in series[-n:]]) for n in WINDOWS}
-    return Overview(
+    built = Overview(
         generated_at=now,
         include_test=include_test,
         alerts=open_alerts,
@@ -230,9 +280,30 @@ def overview(engine: Engine, *, days: int, include_test: bool, user_id: str | No
         detection=detection,
         sessions=SessionWindows(**windows),
         trend=trend,
-        attention=attention,
+        attention=[],
         likelihood=LikelihoodBands(
             ai_like_margin=likelihood.AI_LIKE_MARGIN, very_likely_margin=likelihood.VERY_LIKELY_MARGIN
         ),
         suppressed_sessions_7d=suppressed,
     )
+    return _Shared(built, silent, clock.monotonic())
+
+
+def overview(engine: Engine, *, days: int, include_test: bool, user_id: str | None = None) -> Overview:
+    shared = _shared(engine, days, include_test)
+    try:
+        with engine.connect() as conn:
+            conn.execute(text(f"SET LOCAL statement_timeout = {STATEMENT_TIMEOUT_MS}"))
+            attention = _attention(
+                conn,
+                shared.overview.detection,
+                shared.silent,
+                datetime.now(UTC),
+                include_test=include_test,
+                user_id=user_id,
+            )
+    except OperationalError as error:
+        if not isinstance(error.orig, QueryCanceled):
+            raise
+        raise _timeout_error() from None
+    return shared.overview.model_copy(update={"attention": attention})

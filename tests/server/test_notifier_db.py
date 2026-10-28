@@ -299,6 +299,7 @@ def test_the_host_name_never_adds_a_header(
     mail = smtp_server.state.messages[0]
     assert mail.message["Bcc"] is None and "\n" not in str(mail.message["Subject"])
     assert mail.recipients == ["soc@example.org"]
+    assert "soc@example.org" not in mail.raw.decode()  # the envelope only; `To:` is the sender
 
 
 # -- the hourly cap and the digest -----------------------------------------------------------------

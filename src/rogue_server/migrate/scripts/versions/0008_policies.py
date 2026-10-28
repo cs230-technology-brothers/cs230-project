@@ -80,6 +80,8 @@ def upgrade() -> None:
 
 
 def downgrade() -> None:
+    """Loses data: deletes every policy-scored `session_scores` row and drops all policy versions and the
+    active-policy pointer. Back up first."""
     op.execute(sa.text("DELETE FROM session_scores WHERE policy_hash IS NOT NULL"))
     op.execute(sa.text("ALTER TABLE session_scores DROP CONSTRAINT session_scores_key"))
     for column in ("policy_hash", "policy_version", "policy_id"):

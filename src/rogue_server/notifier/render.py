@@ -153,13 +153,14 @@ def _html(body: str) -> str:
     return f'<!doctype html><html><body style="font-family: sans-serif">{body}</body></html>'
 
 
-def build_message(mail: Mail, sender: str, recipients: list[str]) -> EmailMessage:
-    """The message. Addresses are validated plain addresses and the subject is one cleaned line; the SMTP policy also
-    refuses a header value with a line break, so no field can add a header."""
+def build_message(mail: Mail, sender: str) -> EmailMessage:
+    """The message. `To:` is the sender: the recipients are in the SMTP envelope only, so a reader never sees who else
+    got it. The subject is one cleaned line and the SMTP policy refuses a header value with a line break, so no field
+    can add a header."""
     message = EmailMessage(policy=policy.SMTP)
     message["Subject"] = notify.clean_text(mail.subject, 200)
     message["From"] = sender
-    message["To"] = ", ".join(recipients)
+    message["To"] = sender
     message["Date"] = formatdate(usegmt=True)
     message["Message-ID"] = make_msgid(domain=sender.rpartition("@")[2])
     message["Auto-Submitted"] = "auto-generated"

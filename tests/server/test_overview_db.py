@@ -7,6 +7,7 @@ from typing import Any
 import pytest
 
 from rogue_server import likelihood
+from rogue_server.api.overview import store as overview_store
 from rogue_server.api.sessions import store as sessions_store
 
 from .auth_util import AuthApp
@@ -410,3 +411,60 @@ def test_a_session_is_judged_against_the_policy_it_was_scored_under(authapp: Aut
         pol=policy,
     )
     assert get(authapp)["sessions"]["last_7d"] == {"ai_like": 0, "unclear": 0, "human_like": 1, "too_short": 0}
+
+
+def test_the_aggregates_are_cached_per_days_and_include_test_but_attention_is_not(
+    authapp: AuthApp, slate: Seed, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(overview_store, "CACHE_SECONDS", 30.0)
+    release = slate.activate()
+    beat(authapp, release.tag)
+    host = slate.host(name="web-1")
+    first = get(authapp)
+    assert first["hosts"]["total"] == 1 and first["attention"] == []
+    slate.host(name="web-2")
+    alert = slate.alert(slate.session(host, last=datetime.now(UTC)), "high", opened=datetime.now(UTC))
+    cached = get(authapp)
+    assert (cached["generated_at"], cached["hosts"]["total"], cached["alerts"]) == (
+        first["generated_at"],
+        1,
+        first["alerts"],
+    )
+    assert [i["id"] for i in cached["attention"]] == [alert]  # per caller, always fresh
+    assert get(authapp, days=7)["hosts"]["total"] == 2  # another key
+    assert get(authapp, include_test="true")["hosts"]["total"] == 2  # another key
+    monkeypatch.setattr(overview_store, "CACHE_SECONDS", 0.0)
+    assert get(authapp)["hosts"]["total"] == 2
+
+
+def test_a_cached_overview_does_not_carry_one_callers_assignments_to_another(
+    authapp: AuthApp, slate: Seed, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(overview_store, "CACHE_SECONDS", 30.0)
+    release = slate.activate()
+    beat(authapp, release.tag)
+    host = slate.host(name="web-1")
+    mine = slate.alert(slate.session(host, last=datetime.now(UTC)), "low", "triaged", opened=datetime.now(UTC))
+    client, _, email = authapp.signed_in("analyst")
+    authapp.q("UPDATE alerts SET assignee_id = (SELECT id FROM users WHERE email = :e) WHERE id = :a", e=email, a=mine)
+    assert [i["assigned_to_you"] for i in client.get(OVERVIEW).json()["attention"]] == [True]
+    assert get(authapp)["attention"] == []  # another analyst, same cache entry
+
+
+def test_a_slow_overview_query_is_a_503_with_a_retry_hint(
+    authapp: AuthApp, slate: Seed, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    release = slate.activate()
+    scored_session(slate, slate.host(), release, 0, n_kept=5, rolling_max=1.0, cusum_max=1.0)
+    monkeypatch.setattr(overview_store, "STATEMENT_TIMEOUT_MS", 100)
+    monkeypatch.setattr(
+        overview_store, "SESSION_ROWS_SQL", overview_store.SESSION_ROWS_SQL + " AND pg_sleep(1) IS NULL"
+    )
+    response = authapp.signed_in("analyst")[0].get(OVERVIEW)
+    assert (response.status_code, response.json(), response.headers["Retry-After"]) == (
+        503,
+        {"error": "overview_timeout"},
+        "30",
+    )
+    monkeypatch.undo()
+    assert get(authapp)["hosts"]["total"] == 1  # nothing cached from the failure

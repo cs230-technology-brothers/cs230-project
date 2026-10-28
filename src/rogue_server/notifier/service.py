@@ -337,7 +337,7 @@ class Notifier:
             counts.failed += len(ids)
             return None
         try:
-            message = render.build_message(mail, self.settings.rogue_smtp_from, valid)
+            message = render.build_message(mail, self.settings.rogue_smtp_from)
         except ValueError:  # a header the policy refuses: not retryable
             self._fail(conn, ids, attempts, smtp.SendError("bad_message", permanent=True), counts)
             return None

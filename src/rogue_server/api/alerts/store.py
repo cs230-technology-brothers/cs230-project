@@ -377,7 +377,8 @@ BULK_LOCK = """
 def bulk(engine: Engine, body: BulkAction, actor: Actor) -> BulkResult:
     """One transaction for the whole request. Every alert is checked against TRANSITIONS before anything is written,
     so one that cannot take the action fails them all (`BulkFailedError`). Each alert gets one event; the audit log
-    gets one row for the request, with the ids but no note text."""
+    gets one row for the request, with the ids but no note text, plus an `alert.reopen` row for each closed alert a
+    `start_review` reopens (as the single-alert path does)."""
     targets: dict[str, Literal["triaged", "closed"]] = {"start_review": "triaged", "close": "closed"}
     target = targets.get(body.action)
     with engine.begin() as conn:
@@ -428,6 +429,10 @@ def bulk(engine: Engine, body: BulkAction, actor: Actor) -> BulkResult:
                     {"status": status, "id": alert_id},
                 )
                 detail: dict[str, Any] = {"from": row.status, "to": status, "bulk": True}
+                reopened = row.status == "closed" and status == "triaged"
+                if reopened:
+                    detail["reopened"] = True
+                    _audit(conn, "alert.reopen", alert_id, actor, {"from": "closed", "to": "triaged", "bulk": True})
                 if isinstance(body, BulkClose):
                     conn.execute(
                         text("UPDATE sessions SET verdict = :verdict WHERE id = :pk"),

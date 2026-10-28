@@ -207,6 +207,15 @@ def test_bulk_close_sets_the_verdict_and_the_closing_level(authapp: AuthApp, wor
         )[0].n
         == 4
     )
+    assert events(authapp, world.alerts["agent"])[-1].data == {
+        "from": "closed",
+        "to": "triaged",
+        "bulk": True,
+        "reopened": True,
+    }
+    reopens = authapp.audit("alert.reopen")
+    assert sorted(str(r.target_id) for r in reopens) == sorted(ids)
+    assert all(r.detail == {"from": "closed", "to": "triaged", "bulk": True} for r in reopens)
 
 
 def test_bulk_assign_sets_and_clears_the_assignee(authapp: AuthApp, world: World) -> None:

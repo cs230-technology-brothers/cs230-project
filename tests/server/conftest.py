@@ -18,6 +18,7 @@ from pydantic import SecretStr
 from sqlalchemy.engine import make_url
 
 from rogue_server.api.app import create_app
+from rogue_server.api.overview import store as overview_store
 from rogue_server.migrate import run
 from rogue_server.migrate.roles import API, OWNER
 from rogue_server.scrubpool import ScrubPool
@@ -28,6 +29,15 @@ from .ingest_util import Ingest
 from .read_util import Seed, World, build
 
 TEST_URL_ENV = "ROGUE_TEST_DATABASE_URL"
+
+
+@pytest.fixture(autouse=True)
+def _no_overview_cache(monkeypatch: pytest.MonkeyPatch) -> Iterator[None]:
+    """The tests change the data between requests; the cache tests turn it back on."""
+    monkeypatch.setattr(overview_store, "CACHE_SECONDS", 0.0)
+    overview_store._cache.clear()
+    yield
+    overview_store._cache.clear()
 
 
 @pytest.fixture(scope="session")
