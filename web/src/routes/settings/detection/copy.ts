@@ -46,7 +46,9 @@ const NUMBER_KEYS: NumberKey[] = ["k", "n_min", "T_R", "h", "kappa", "b1", "b2",
 /** Values from the form, or the first text that is not a number (a local error, never sent). */
 export function fromDraft(
   d: Draft,
-): { values: PolicyValues; errors?: undefined } | { errors: Partial<Record<NumberKey, string>> } {
+):
+  | { values: PolicyValues; errors?: undefined }
+  | { values?: undefined; errors: Partial<Record<NumberKey, string>> } {
   const errors: Partial<Record<NumberKey, string>> = {};
   const n = {} as Record<NumberKey, number>;
   for (const key of NUMBER_KEYS) {

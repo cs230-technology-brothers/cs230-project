@@ -1,8 +1,9 @@
-import { useState } from "react";
-import { useModel, usePolicy, type PresetName } from "../../api/queries";
+import { useModel, usePolicy } from "../../api/queries";
 import { useSession } from "../../auth/session";
 import { ErrorNotice } from "../../components/bits";
 import { usePageTitle } from "../../lib/title";
+import { AdvancedForm } from "./detection/AdvancedForm";
+import { useDetectionForm } from "./detection/form";
 import { ActiveSummary, PresetCards } from "./detection/PresetCards";
 
 export function DetectionPage() {
@@ -11,10 +12,8 @@ export function DetectionPage() {
   const model = useModel();
   const { session } = useSession();
   const canEdit = session?.user.role === "admin";
-  const [picked, setPicked] = useState<PresetName | null>(null);
-
   const overview = policy.data;
-  const selected = picked ?? overview?.active.preset ?? null;
+  const form = useDetectionForm(overview);
 
   return (
     <section aria-labelledby="page-h">
@@ -33,11 +32,14 @@ export function DetectionPage() {
           <ActiveSummary active={overview.active} calibration={model.data?.release?.calibration} />
           <PresetCards
             presets={overview.presets}
-            currentPreset={overview.active.preset}
-            selected={selected}
-            onSelect={setPicked}
+            currentPreset={overview.active.kind === "preset" ? overview.active.preset : null}
+            selected={form.selected}
+            onSelect={form.pick}
             canEdit={canEdit}
           />
+          {canEdit && (
+            <AdvancedForm form={form} intro={overview.advanced_one_liner} onCheck={form.run} />
+          )}
           <p className="meta">{overview.footnote}</p>
         </div>
       )}
