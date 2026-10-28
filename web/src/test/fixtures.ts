@@ -285,12 +285,16 @@ export function signedIn(role: "analyst" | "admin" = "analyst") {
   ];
 }
 
-export const alertPage = (items: S["AlertItem"][], newCount = items.length): S["AlertPage"] => ({
-  counts: {
+export const alertPage = (
+  items: S["AlertItem"][],
+  newCount = items.length,
+  counts: S["OpenAlertCounts"] = {
     severity: { high: 0, info: 0, low: 0, medium: 0 },
     status: { new: 0, triaged: 0 },
     total: 0,
   },
+): S["AlertPage"] => ({
+  counts,
   items,
   new_count: newCount,
   next_cursor: null,

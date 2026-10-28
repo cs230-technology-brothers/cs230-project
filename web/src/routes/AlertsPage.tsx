@@ -21,6 +21,9 @@ const FILTERS: { key: string; label: string; status: AlertStatus[] | null }[] = 
 ];
 const SEVERITIES: Sev[] = ["high", "medium", "low", "info"];
 const COLS = 6;
+const SEARCH_DEBOUNCE_MS = 300;
+// The server rejects longer searches.
+const SEARCH_MAX = 64;
 
 function isSev(v: string | null): v is Sev {
   return v !== null && (SEVERITIES as string[]).includes(v);
@@ -123,10 +126,13 @@ export function AlertsPage() {
   const filter = FILTERS.find((f) => f.key === params.get("status")) ?? FILTERS[0]!;
   const sevParam = params.get("sev");
   const sev = isSev(sevParam) ? sevParam : null;
-  const q = useAlerts(filter.status);
+  const search = (params.get("q") ?? "").slice(0, SEARCH_MAX);
+  const [text, setText] = useState(search);
+  const q = useAlerts(filter.status, sev, search);
   const pages = q.data?.pages;
   const first = pages?.[0];
   const items = useMemo(() => pages?.flatMap((p) => p.items), [pages]);
+  const viewKey = `${filter.key}|${sev ?? ""}|${search}`;
   const newCount = first?.new_count ?? 0;
   usePageTitle(newCount > 0 ? `(${newCount}) Alerts` : "Alerts");
 
@@ -143,26 +149,37 @@ export function AlertsPage() {
     }
     lastNew.current = first.new_count;
     const ids = items.map((a) => a.id);
-    if (seen.current?.key === filter.key) {
+    if (seen.current?.key === viewKey) {
       const before = seen.current.ids;
       const added = ids.filter((id) => !before.has(id));
       if (added.length) setFresh(new Set(added));
       for (const id of ids) before.add(id);
     } else {
-      seen.current = { key: filter.key, ids: new Set(ids) };
+      seen.current = { key: viewKey, ids: new Set(ids) };
       setFresh(new Set());
     }
-  }, [first, items, q.isPlaceholderData, filter.key]);
+  }, [first, items, q.isPlaceholderData, viewKey]);
 
-  const setParam = (k: string, v: string | null) => {
+  const setParam = (k: string, v: string | null, replace = false) => {
     const next = new URLSearchParams(params);
     if (v === null) next.delete(k);
     else next.set(k, v);
-    setParams(next);
+    setParams(next, { replace });
   };
-  const bySev = new Map<Sev, number>();
-  for (const a of items ?? []) bySev.set(a.severity, (bySev.get(a.severity) ?? 0) + 1);
-  const shown = sev ? items?.filter((a) => a.severity === sev) : items;
+  // Typing updates the URL (and so the request) only after a pause.
+  useEffect(() => {
+    const wanted = text.trim();
+    if (wanted === search) return;
+    const t = setTimeout(() => {
+      setParam("q", wanted || null, true);
+    }, SEARCH_DEBOUNCE_MS);
+    return () => {
+      clearTimeout(t);
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- setParam is rebuilt every render
+  }, [text, search]);
+  const counts = first?.counts;
+  const filtered = sev !== null || search !== "";
   const aRef = first?.release?.calibration?.a_ref;
   const what = filter.key === "all" ? "" : `${filter.label.toLowerCase()} `;
 
@@ -192,7 +209,7 @@ export function AlertsPage() {
                 name="alert-status"
                 checked={f.key === filter.key}
                 onChange={() => {
-                  setParams(f.key === "open" ? {} : { status: f.key });
+                  setParam("status", f.key === "open" ? null : f.key);
                 }}
               />
               {f.label}
@@ -200,26 +217,42 @@ export function AlertsPage() {
           ))}
         </fieldset>
       </div>
-      {items && items.length > 0 && (
-        <div className="sev-strip" role="group" aria-label="Filter by severity">
-          {SEVERITIES.map((s) => {
-            const n = bySev.get(s) ?? 0;
-            return (
-              <button
-                key={s}
-                type="button"
-                className={`sev-strip__btn sev-strip__btn--${s}`}
-                aria-pressed={sev === s}
-                disabled={n === 0 && sev !== s}
-                onClick={() => {
-                  setParam("sev", sev === s ? null : s);
-                }}
-              >
-                <span className="sev-strip__n">{n}</span> {SEV_LABEL[s]}
-              </button>
-            );
-          })}
-          {q.hasNextPage && <span className="meta">in the first {items.length} loaded</span>}
+      {(counts || filtered) && (
+        <div className="alert-tools">
+          <div className="alert-search">
+            <label htmlFor="alert-q">Search</label>
+            <input
+              id="alert-q"
+              type="search"
+              value={text}
+              maxLength={SEARCH_MAX}
+              placeholder="Host name or user ID"
+              autoComplete="off"
+              onChange={(e) => {
+                setText(e.target.value);
+              }}
+            />
+          </div>
+          <div className="sev-strip" role="group" aria-label="Filter by severity">
+            {SEVERITIES.map((s) => {
+              const n = counts?.severity[s] ?? 0;
+              return (
+                <button
+                  key={s}
+                  type="button"
+                  className={`sev-strip__btn sev-strip__btn--${s}`}
+                  aria-pressed={sev === s}
+                  disabled={n === 0 && sev !== s}
+                  onClick={() => {
+                    setParam("sev", sev === s ? null : s);
+                  }}
+                >
+                  <span className="sev-strip__n">{n}</span> {SEV_LABEL[s]}
+                </button>
+              );
+            })}
+            <span className="meta">open alerts</span>
+          </div>
         </div>
       )}
       <p className="sr-only" role="status" aria-live="polite">
@@ -229,8 +262,9 @@ export function AlertsPage() {
       <div className="table-scroll panel" role="region" aria-label="Alert queue" tabIndex={0}>
         <table className="alerts alerts--queue">
           <caption className="sr-only">
-            {filter.label} alerts{sev ? `, ${SEV_LABEL[sev]} only` : ""}, highest severity first.
-            Open an alert with its host link.
+            {filter.label} alerts{sev ? `, ${SEV_LABEL[sev]} only` : ""}
+            {search ? `, matching “${search}”` : ""}, highest severity first. Open an alert with its
+            host link.
           </caption>
           <thead>
             <tr>
@@ -249,33 +283,31 @@ export function AlertsPage() {
                   <td colSpan={COLS} />
                 </tr>
               ))}
-            {shown?.map((a) => (
+            {items?.map((a) => (
               <AlertRow key={a.id} a={a} fresh={fresh.has(a.id)} aRef={aRef} />
             ))}
             {items && items.length === 0 && (
               <tr>
                 <td colSpan={COLS} className="empty-row">
-                  {filter.key === "open" ? (
+                  {filtered ? (
+                    <>
+                      <strong>No {what}alerts match.</strong>{" "}
+                      <button
+                        type="button"
+                        className="btn btn--sm btn--ghost"
+                        onClick={() => {
+                          setText("");
+                          setParams(filter.key === "open" ? {} : { status: filter.key });
+                        }}
+                      >
+                        Clear search and severity
+                      </button>
+                    </>
+                  ) : filter.key === "open" ? (
                     <AllQuiet what={what} />
                   ) : (
                     <strong>No {what}alerts.</strong>
                   )}
-                </td>
-              </tr>
-            )}
-            {sev && shown && shown.length === 0 && items && items.length > 0 && (
-              <tr>
-                <td colSpan={COLS} className="empty-row">
-                  No {SEV_LABEL[sev]} alerts here.{" "}
-                  <button
-                    type="button"
-                    className="btn btn--sm btn--ghost"
-                    onClick={() => {
-                      setParam("sev", null);
-                    }}
-                  >
-                    Show all severities
-                  </button>
                 </td>
               </tr>
             )}

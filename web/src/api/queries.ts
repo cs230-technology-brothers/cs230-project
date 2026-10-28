@@ -45,13 +45,21 @@ export function useReleases() {
 export const ALERT_PAGE = 200;
 
 /** Polling refetches every loaded page, so "Load more" rows stay live too. */
-export function useAlerts(status: AlertStatus[] | null) {
+export function useAlerts(status: AlertStatus[] | null, severity: Severity | null, q: string) {
   return useInfiniteQuery({
-    queryKey: ["alerts", status ?? "all"],
+    queryKey: ["alerts", status ?? "all", severity, q],
     queryFn: ({ pageParam }) =>
       must(
         api.GET("/api/v1/alerts", {
-          params: { query: { status: status ?? undefined, limit: ALERT_PAGE, cursor: pageParam } },
+          params: {
+            query: {
+              status: status ?? undefined,
+              severity: severity ? [severity] : undefined,
+              q: q || undefined,
+              limit: ALERT_PAGE,
+              cursor: pageParam,
+            },
+          },
         }),
       ),
     initialPageParam: null as string | null,

@@ -1524,3 +1524,32 @@ table.hosts .conditions li + li::before {
   font-size: var(--fs-sm);
   color: var(--text-2);
 }
+
+/* Alerts: search beside the severity chips */
+.alert-tools {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--sp-1) var(--sp-3);
+  margin-bottom: var(--sp-2);
+}
+.alert-tools .sev-strip {
+  margin-bottom: 0;
+}
+.alert-search {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--sp-1);
+  font-size: var(--fs-sm);
+}
+.alert-search input {
+  width: 16rem;
+  max-width: 100%;
+  min-height: var(--control-h-sm);
+  padding: 0 var(--sp-2);
+  font: inherit;
+  color: var(--text);
+  background: var(--bg);
+  border: 1px solid var(--control);
+  border-radius: var(--r-sm);
+}

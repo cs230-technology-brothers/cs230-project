@@ -75,21 +75,99 @@ describe("alerts queue", () => {
     expect(document.title).toBe("Alerts · ROGUE");
   });
 
-  it("filters the loaded rows by severity from the summary strip", async () => {
+  it("shows the server's severity counts and filters through the severity query", async () => {
     const low = { ...ALERT, id: `${ALERT.id.slice(0, -1)}9`, severity: "low" as const };
+    const counts = {
+      severity: { high: 7, info: 0, low: 1, medium: 0 },
+      status: { new: 8, triaged: 0 },
+      total: 8,
+    };
+    const seen: string[][] = [];
     server.use(
       ...signedIn(),
-      http.get("/api/v1/alerts", () => HttpResponse.json(alertPage([ALERT, low], 2))),
+      http.get("/api/v1/alerts", ({ request }) => {
+        const u = new URL(request.url).searchParams;
+        if (u.get("limit") === "1") return HttpResponse.json(alertPage([], 8));
+        const sevs = u.getAll("severity");
+        seen.push(sevs);
+        return HttpResponse.json(alertPage(sevs.includes("low") ? [low] : [ALERT], 8, counts));
+      }),
     );
     renderApp("/alerts");
     const strip = await screen.findByRole("group", { name: "Filter by severity" });
+    // 7 high alerts exist although the loaded page holds one row.
+    expect(within(strip).getByRole("button", { name: "7 High" })).toBeEnabled();
     expect(within(strip).getByRole("button", { name: "0 Medium" })).toBeDisabled();
+    expect(seen[0]).toEqual([]);
     await userEvent.click(within(strip).getByRole("button", { name: "1 Low" }));
+    await waitFor(() => {
+      expect(seen.at(-1)).toEqual(["low"]);
+    });
     expect(within(strip).getByRole("button", { name: "1 Low" })).toHaveAttribute(
       "aria-pressed",
       "true",
     );
-    expect(screen.getAllByRole("link", { name: "lab-vm-1" })).toHaveLength(1);
+    // The counts stay put under a severity filter.
+    expect(within(strip).getByRole("button", { name: "7 High" })).toBeEnabled();
+  });
+
+  it("opens with the severity from the link and keeps it when the status changes", async () => {
+    const seen: URLSearchParams[] = [];
+    server.use(
+      ...signedIn(),
+      http.get("/api/v1/alerts", ({ request }) => {
+        const u = new URL(request.url).searchParams;
+        if (u.get("limit") !== "1") seen.push(u);
+        return HttpResponse.json(alertPage([], 0));
+      }),
+    );
+    renderApp("/alerts?sev=high");
+    await screen.findByText(/No open alerts match/);
+    expect(seen[0]!.getAll("severity")).toEqual(["high"]);
+    await userEvent.click(screen.getByLabelText("Closed"));
+    await screen.findByText(/No closed alerts match/);
+    expect(seen.at(-1)!.getAll("severity")).toEqual(["high"]);
+    expect(seen.at(-1)!.getAll("status")).toEqual(["closed"]);
+  });
+
+  it("searches after a pause, sending one request for what was typed", async () => {
+    const queries: (string | null)[] = [];
+    server.use(
+      ...signedIn(),
+      http.get("/api/v1/alerts", ({ request }) => {
+        const u = new URL(request.url).searchParams;
+        if (u.get("limit") !== "1") queries.push(u.get("q"));
+        return HttpResponse.json(alertPage([ALERT], 1));
+      }),
+    );
+    renderApp("/alerts");
+    await screen.findByRole("link", { name: "lab-vm-1" });
+    expect(queries).toEqual([null]);
+    await userEvent.type(screen.getByRole("searchbox", { name: "Search" }), "lab");
+    await waitFor(() => {
+      expect(queries.at(-1)).toBe("lab");
+    });
+    expect(queries.filter((q) => q !== null && q !== "lab")).toEqual([]);
+  });
+
+  it("starts from the search in the link and clears it from the empty state", async () => {
+    const queries: (string | null)[] = [];
+    server.use(
+      ...signedIn(),
+      http.get("/api/v1/alerts", ({ request }) => {
+        const u = new URL(request.url).searchParams;
+        if (u.get("limit") !== "1") queries.push(u.get("q"));
+        return HttpResponse.json(alertPage([], 0));
+      }),
+    );
+    renderApp("/alerts?q=nope");
+    expect(await screen.findByRole("searchbox", { name: "Search" })).toHaveValue("nope");
+    await screen.findByText(/No open alerts match/);
+    expect(queries[0]).toBe("nope");
+    await userEvent.click(screen.getByRole("button", { name: "Clear search and severity" }));
+    await screen.findByText(/No open alerts\./);
+    expect(screen.getByRole("searchbox", { name: "Search" })).toHaveValue("");
+    expect(queries.at(-1)).toBeNull();
   });
 
   it("loads the next page through the cursor", async () => {
