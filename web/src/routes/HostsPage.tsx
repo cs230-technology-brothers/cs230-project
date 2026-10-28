@@ -9,6 +9,7 @@ import { count } from "../lib/format";
 import { usePageTitle } from "../lib/title";
 import { AddHostWizard, type Issued } from "./hosts/AddHostWizard";
 import { HostDrawer } from "./hosts/HostDrawer";
+import { MoveGroupDialog } from "./hosts/MoveGroup";
 import { STATE_FIX, STATE_GLYPH, STATE_LABEL, needsAttention, summarize } from "./hosts/state";
 
 /** The `⋯` menu of a row: re-enroll with a new token, or disconnect after a confirmation. */
@@ -24,6 +25,7 @@ function RowMenu({
   const issue = useIssueEnrollment();
   const revoke = useRevokeHost();
   const [confirm, setConfirm] = useState(false);
+  const [moving, setMoving] = useState(false);
   const [error, setError] = useState("");
   const menu = useRef<HTMLDetailsElement>(null);
   const summary = useRef<HTMLElement>(null);
@@ -74,6 +76,18 @@ function RowMenu({
             className="menu-item"
             onClick={() => {
               close();
+              setMoving(true);
+            }}
+          >
+            <Icon name="folder" />
+            <span>Move to group…</span>
+            <span className="menu-item__hint">Change which detection setting applies</span>
+          </button>
+          <button
+            type="button"
+            className="menu-item"
+            onClick={() => {
+              close();
               setError("");
               setConfirm(true);
             }}
@@ -84,6 +98,18 @@ function RowMenu({
           </button>
         </div>
       </details>
+      {moving && (
+        <MoveGroupDialog
+          host={h}
+          onCancel={() => {
+            setMoving(false);
+          }}
+          onDone={(text) => {
+            onSaid(text);
+            setMoving(false);
+          }}
+        />
+      )}
       {confirm && (
         <ConfirmDialog
           title={`Disconnect ${h.name}?`}
@@ -165,6 +191,7 @@ function HostRow({
           </span>
         )}
       </td>
+      <td data-label="Group">{h.group?.name ?? <span className="none">—</span>}</td>
       <td data-label="Last seen">{h.last_seen_at ? <RelTime iso={h.last_seen_at} /> : "never"}</td>
       <td className="num" data-label="Sessions">
         {h.n_sessions.toLocaleString("en-US")}
@@ -222,7 +249,7 @@ export function HostsPage() {
   const opened = params.get("host");
   const opener = useRef<HTMLButtonElement>(null);
   const items = q.data?.items ?? [];
-  const cols = admin ? 6 : 5;
+  const cols = admin ? 7 : 6;
   const warn = items.filter(needsAttention);
 
   return (
@@ -273,6 +300,7 @@ export function HostsPage() {
             <tr>
               <th scope="col">Host</th>
               <th scope="col">Health</th>
+              <th scope="col">Group</th>
               <th scope="col">Last seen</th>
               <th scope="col" className="num">
                 Sessions

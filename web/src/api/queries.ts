@@ -378,3 +378,63 @@ export function useRestorePolicy() {
     ),
   );
 }
+
+// Host groups (Settings → Host groups). A group change can move hosts and their detection setting, so it stales both.
+export const groupsKey = ["host-groups"] as const;
+
+export function useGroups() {
+  return useQuery({
+    queryKey: groupsKey,
+    queryFn: () => must(api.GET("/api/v1/host-groups")),
+  });
+}
+
+function useGroupChange<V, R>(call: (v: V) => Promise<R>) {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: call,
+    onSuccess: () => {
+      void qc.invalidateQueries({ queryKey: groupsKey });
+      void qc.invalidateQueries({ queryKey: ["hosts"] });
+      void qc.invalidateQueries({ queryKey: ["host"] });
+      void qc.invalidateQueries({ queryKey: ["detection"] });
+    },
+  });
+}
+
+export function useCreateGroup() {
+  return useGroupChange((body: { name: string; description: string }) =>
+    must(api.POST("/api/v1/host-groups", { body })),
+  );
+}
+
+export function useUpdateGroup() {
+  return useGroupChange((v: { id: string; name: string; description: string }) =>
+    must(
+      api.PATCH("/api/v1/host-groups/{group_id}", {
+        params: { path: { group_id: v.id } },
+        body: { name: v.name, description: v.description },
+      }),
+    ),
+  );
+}
+
+export function useDeleteGroup() {
+  return useGroupChange(async (id: string) => {
+    const { error, response } = await api.DELETE("/api/v1/host-groups/{group_id}", {
+      params: { path: { group_id: id } },
+    });
+    if (!response.ok) throw new ApiError(response.status, errorCode(error));
+  });
+}
+
+export function useSetHostGroup() {
+  return useGroupChange((v: { hostId: string; groupId: string | null }) =>
+    must(
+      api.PUT("/api/v1/hosts/{host_id}/group", {
+        params: { path: { host_id: v.hostId } },
+        body: { group_id: v.groupId },
+      }),
+    ),
+  );
+}

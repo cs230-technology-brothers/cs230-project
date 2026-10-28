@@ -1,8 +1,9 @@
 import { NavLink, Outlet } from "react-router";
 
-// Add an entry when its page exists (planned: Notifications, Suppressions, Users, Audit log).
+// Add an entry when its page exists (planned: Notifications, Users, Audit log).
 const SECTIONS: { to: string; label: string }[] = [
   { to: "/settings/detection", label: "Detection" },
+  { to: "/settings/groups", label: "Host groups" },
   { to: "/settings/model", label: "Model" },
 ];
 

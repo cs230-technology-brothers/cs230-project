@@ -408,3 +408,17 @@
   justify-content: flex-end;
   gap: var(--sp-2);
 }
+
+/* Host groups */
+.groups-intro {
+  margin: 0 0 var(--sp-3);
+}
+.row-buttons {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--sp-1h);
+}
+.groups td {
+  white-space: normal;
+  vertical-align: top;
+}

@@ -13,6 +13,7 @@ import { OverviewPage } from "./routes/OverviewPage";
 import { NotFound } from "./routes/Placeholder";
 import { SessionDetailPage } from "./routes/SessionDetailPage";
 import { SessionsPage } from "./routes/SessionsPage";
+import { GroupsPage } from "./routes/settings/GroupsPage";
 import { DetectionPage } from "./routes/settings/DetectionPage";
 import { ModelPage } from "./routes/settings/ModelPage";
 import { SettingsLayout } from "./routes/settings/SettingsLayout";
@@ -56,6 +57,7 @@ export function AppRoutes() {
         <Route path="/settings" element={<SettingsLayout />}>
           <Route index element={<Navigate to="detection" replace />} />
           <Route path="detection" element={<DetectionPage />} />
+          <Route path="groups" element={<GroupsPage />} />
           <Route path="model" element={<ModelPage />} />
         </Route>
         <Route path="/password" element={<ChangePasswordPage />} />

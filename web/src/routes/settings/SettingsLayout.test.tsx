@@ -23,7 +23,7 @@ describe("settings layout", () => {
       within(sub)
         .getAllByRole("link")
         .map((l) => l.textContent),
-    ).toEqual(["Detection", "Model"]);
+    ).toEqual(["Detection", "Host groups", "Model"]);
     const primary = screen.getByRole("navigation", { name: "Primary" });
     expect(within(primary).getByRole("link", { name: "Settings" })).toHaveAttribute(
       "aria-current",

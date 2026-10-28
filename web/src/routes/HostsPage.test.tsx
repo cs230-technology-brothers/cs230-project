@@ -4,7 +4,7 @@ import { axe } from "jest-axe";
 import { HttpResponse, http } from "msw";
 import { describe, expect, it, vi } from "vitest";
 import type { S } from "../api/queries";
-import { HOST, signedIn } from "../test/fixtures";
+import { GROUP, GROUP_EMPTY, HOST, groupsHandler, signedIn } from "../test/fixtures";
 import { renderApp } from "../test/render";
 import { server } from "../test/server";
 
@@ -498,5 +498,125 @@ describe("hosts", () => {
     );
     renderApp("/hosts?add=1");
     expect(await screen.findByLabelText("Host name")).toBeInTheDocument();
+  });
+
+  describe("groups", () => {
+    const grouped = { ...HOST, group: { id: GROUP.id, name: GROUP.name } };
+
+    it("shows each host's group in a column", async () => {
+      server.use(
+        ...signedIn("analyst"),
+        http.get("/api/v1/hosts", () =>
+          HttpResponse.json({ items: [grouped, { ...SILENT }], next_cursor: null }),
+        ),
+      );
+      const { container } = renderApp("/hosts");
+      const a = (await screen.findByRole("rowheader", { name: "lab-vm-1" })).closest("tr")!;
+      expect(screen.getByRole("columnheader", { name: "Group" })).toBeInTheDocument();
+      expect(within(a).getByText("web-servers")).toBeInTheDocument();
+      const b = screen.getByRole("rowheader", { name: "lab-vm-2" }).closest("tr")!;
+      expect(within(b).getByText("—")).toBeInTheDocument();
+      expect(await axe(container)).toHaveNoViolations();
+    });
+
+    it("moves a host to a group from the row menu", async () => {
+      let body: unknown = null;
+      server.use(
+        ...signedIn("admin"),
+        groupsHandler(),
+        http.get("/api/v1/hosts", () => HttpResponse.json({ items: [HOST], next_cursor: null })),
+        http.put("/api/v1/hosts/:id/group", async ({ request }) => {
+          body = await request.json();
+          return HttpResponse.json(grouped);
+        }),
+      );
+      renderApp("/hosts");
+      await userEvent.click(
+        await screen.findByLabelText("Actions for lab-vm-1", { selector: "summary" }),
+      );
+      await userEvent.click(screen.getByText("Move to group…"));
+      const dialog = await screen.findByRole("dialog", { name: "Move lab-vm-1 to a group" });
+      const move = within(dialog).getByRole("button", { name: "Move host" });
+      expect(move).toBeDisabled();
+      await userEvent.selectOptions(await within(dialog).findByLabelText("Group"), GROUP.id);
+      expect(dialog).toHaveTextContent("web-servers: Inherits global");
+      await userEvent.click(move);
+      expect(await screen.findByText("Moved lab-vm-1 to web-servers.")).toBeInTheDocument();
+      expect(body).toEqual({ group_id: GROUP.id });
+    });
+
+    it("takes a host out of its group and names the setting it then follows", async () => {
+      let body: unknown = null;
+      server.use(
+        ...signedIn("admin"),
+        groupsHandler(),
+        http.get("/api/v1/hosts", () => HttpResponse.json({ items: [grouped], next_cursor: null })),
+        http.put("/api/v1/hosts/:id/group", async ({ request }) => {
+          body = await request.json();
+          return HttpResponse.json(HOST);
+        }),
+      );
+      renderApp("/hosts");
+      await userEvent.click(
+        await screen.findByLabelText("Actions for lab-vm-1", { selector: "summary" }),
+      );
+      await userEvent.click(screen.getByText("Move to group…"));
+      const dialog = await screen.findByRole("dialog");
+      const select = await within(dialog).findByLabelText("Group");
+      expect(select).toHaveValue(GROUP.id);
+      await userEvent.selectOptions(select, "");
+      expect(dialog).toHaveTextContent("follows the global detection setting");
+      await userEvent.click(within(dialog).getByRole("button", { name: "Move host" }));
+      expect(await screen.findByText("Took lab-vm-1 out of its group.")).toBeInTheDocument();
+      expect(body).toEqual({ group_id: null });
+    });
+
+    it("shows a refused move", async () => {
+      server.use(
+        ...signedIn("admin"),
+        groupsHandler(),
+        http.get("/api/v1/hosts", () => HttpResponse.json({ items: [HOST], next_cursor: null })),
+        http.put("/api/v1/hosts/:id/group", () =>
+          HttpResponse.json({ error: "group_not_found" }, { status: 404 }),
+        ),
+      );
+      renderApp("/hosts");
+      await userEvent.click(
+        await screen.findByLabelText("Actions for lab-vm-1", { selector: "summary" }),
+      );
+      await userEvent.click(screen.getByText("Move to group…"));
+      const dialog = await screen.findByRole("dialog");
+      await userEvent.selectOptions(await within(dialog).findByLabelText("Group"), GROUP_EMPTY.id);
+      await userEvent.click(within(dialog).getByRole("button", { name: "Move host" }));
+      expect(await within(dialog).findByRole("alert")).toHaveTextContent(
+        "the group does not exist any more",
+      );
+    });
+
+    it("shows the group in the drawer, with the move action only for admins", async () => {
+      const handlers = [
+        groupsHandler(),
+        http.get("/api/v1/hosts", () => HttpResponse.json({ items: [grouped], next_cursor: null })),
+        http.get("/api/v1/hosts/:id", () => HttpResponse.json(grouped)),
+        http.put("/api/v1/hosts/:id/group", () => HttpResponse.json(HOST)),
+      ];
+      server.use(...signedIn("analyst"), ...handlers);
+      const { unmount } = renderApp("/hosts?host=" + HOST.id);
+      const drawer = await screen.findByRole("dialog", { name: "lab-vm-1" });
+      await within(drawer).findByText("web-servers");
+      expect(
+        within(drawer).queryByRole("button", { name: "Move to group…" }),
+      ).not.toBeInTheDocument();
+      unmount();
+
+      server.use(...signedIn("admin"), ...handlers);
+      renderApp("/hosts?host=" + HOST.id);
+      const admin = await screen.findByRole("dialog", { name: "lab-vm-1" });
+      await userEvent.click(await within(admin).findByRole("button", { name: "Move to group…" }));
+      const move = await screen.findByRole("dialog", { name: "Move lab-vm-1 to a group" });
+      await userEvent.selectOptions(await within(move).findByLabelText("Group"), "");
+      await userEvent.click(within(move).getByRole("button", { name: "Move host" }));
+      expect(await within(admin).findByText("Took lab-vm-1 out of its group.")).toBeInTheDocument();
+    });
   });
 });

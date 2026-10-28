@@ -158,6 +158,15 @@ const ERROR_TEXT: Record<string, string> = {
   other_calibration: "it was made for another model calibration",
   hash_mismatch: "its stored values no longer match their checksum",
   invalid_policy: "its values are no longer valid",
+  name_taken: "that name is already used",
+  too_many_groups: "the limit of 200 groups is reached",
+  group_not_empty: "the group still has hosts; move them out first",
+  group_not_found: "the group does not exist any more",
+  no_override: "the group has no override of its own",
+  too_many_rules: "the limit of 200 rules is reached",
+  unknown_host: "that host does not exist",
+  unknown_group: "that group does not exist",
+  invalid_request: "the server refused the values",
 };
 
 export function describeError(error: unknown): string {

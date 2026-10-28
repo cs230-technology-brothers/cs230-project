@@ -494,3 +494,26 @@ export const OVERVIEW: S["Overview"] = {
 
 export const overviewHandler = (overview: S["Overview"] = OVERVIEW) =>
   http.get("/api/v1/overview", () => HttpResponse.json(overview));
+
+// Host groups and suppression rules (Settings).
+export const GROUP: S["HostGroup"] = {
+  created_at: T0,
+  created_by: "admin@lab.example",
+  description: "Public web tier",
+  id: "g0000000-0000-4000-8000-000000000001",
+  n_hosts: 2,
+  name: "web-servers",
+  override: null,
+};
+
+export const GROUP_EMPTY: S["HostGroup"] = {
+  ...GROUP,
+  description: "",
+  id: "g0000000-0000-4000-8000-000000000002",
+  n_hosts: 0,
+  name: "scratch",
+  override: { kind: "preset", name: "Conservative", version: 2 },
+};
+
+export const groupsHandler = (items: S["HostGroup"][] = [GROUP, GROUP_EMPTY]) =>
+  http.get("/api/v1/host-groups", () => HttpResponse.json({ items }));

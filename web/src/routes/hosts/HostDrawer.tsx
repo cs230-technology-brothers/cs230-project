@@ -1,8 +1,10 @@
-import type { ReactNode } from "react";
+import { useState, type ReactNode } from "react";
 import { useHost, type S } from "../../api/queries";
+import { useSession } from "../../auth/session";
 import { ErrorNotice, Fact, Facts, TestBadge } from "../../components/bits";
 import { Drawer } from "../../components/Drawer";
 import { age, utc } from "../../lib/format";
+import { MoveGroupDialog } from "./MoveGroup";
 import { CAPTURE_LABEL, STATE_LABEL, TOKEN_LABEL } from "./state";
 
 function Group({ title, children }: { title: string; children: ReactNode }) {
@@ -50,6 +52,47 @@ function History({ h }: { h: S["Host"] }) {
   );
 }
 
+function GroupFact({ h }: { h: S["Host"] }) {
+  const { session } = useSession();
+  const [moving, setMoving] = useState(false);
+  const [said, setSaid] = useState("");
+  return (
+    <>
+      <span>{h.group?.name ?? "No group"}</span>
+      {session?.user.role === "admin" && (
+        <>
+          {" "}
+          <button
+            type="button"
+            className="btn btn--sm"
+            onClick={() => {
+              setSaid("");
+              setMoving(true);
+            }}
+          >
+            Move to group…
+          </button>
+        </>
+      )}
+      <span role="status" className="cell-sub">
+        {said}
+      </span>
+      {moving && (
+        <MoveGroupDialog
+          host={h}
+          onCancel={() => {
+            setMoving(false);
+          }}
+          onDone={(text) => {
+            setSaid(text);
+            setMoving(false);
+          }}
+        />
+      )}
+    </>
+  );
+}
+
 function Body({ h }: { h: S["Host"] }) {
   const extra = Object.entries(h.capture_stats).filter(([k]) => !(k in CAPTURE_LABEL));
   return (
@@ -58,6 +101,9 @@ function Body({ h }: { h: S["Host"] }) {
         <Facts>
           <Fact k="Health">{STATE_LABEL[h.state]}</Fact>
           <Fact k="Cause">{h.cause}</Fact>
+          <Fact k="Group">
+            <GroupFact h={h} />
+          </Fact>
           <Fact k="Last seen">
             {h.last_seen_at ? `${age(h.last_seen_at)} (${utc(h.last_seen_at)})` : "never"}
           </Fact>
