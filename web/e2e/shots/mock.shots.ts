@@ -319,6 +319,115 @@ const PACKAGES: S["SensorPackages"] = {
   server_url: "https://rogue.lab.example:8443",
 };
 
+const VALUES: S["PolicyValues"] = {
+  bands: [0.25, 0.5, 1],
+  cusum: true,
+  h: 20.203121,
+  k: 10,
+  kappa: 0.828125,
+  n_min: 5,
+  rolling: true,
+  scrub_evasion: true,
+  T_R: -0.892191,
+};
+const metrics = (delay: number, handoff: number): S["PresetMetrics"] => ({
+  alert_delay_commands: delay,
+  detection_with_half_human_looking_commands: 0.98,
+  dev_ai_sessions_alerting_share: 0.99,
+  dev_exercise_humans_alerting: { alerted: 0, n: 26 },
+  false_alarm_estimate: { developer_like: 0.21 },
+  handoff_delay_commands: handoff,
+});
+const PRESETS: S["PresetInfo"][] = [
+  {
+    basis: "estimated",
+    label: "Sensitive",
+    metrics: metrics(3, 2),
+    name: "sensitive",
+    one_liner:
+      "Flags possible AI activity after about 3 commands. Catches more, but expect more alerts to review.",
+    values: { ...VALUES, h: 10, n_min: 3, T_R: -2 },
+  },
+  {
+    basis: "calibrated",
+    label: "Balanced",
+    metrics: metrics(5, 3),
+    name: "balanced",
+    one_liner: "The setting the model was tuned with: alerts after about 5 commands.",
+    values: VALUES,
+  },
+  {
+    basis: "estimated",
+    label: "Conservative",
+    metrics: metrics(10, 5),
+    name: "conservative",
+    one_liner: "Waits for about 10 commands and stronger evidence before alerting.",
+    values: { ...VALUES, h: 40, k: 20, n_min: 10, T_R: 0 },
+  },
+];
+const POLICY: S["ActivePolicy"] = {
+  activated_at: at(-86400),
+  activated_by: "ana@lab.example",
+  active: true,
+  base_calibration_hash: CAL.calibration_hash,
+  basis: "calibrated",
+  created_at: at(-86400),
+  created_by: "ana@lab.example",
+  id: 1,
+  kind: "preset",
+  name: "Balanced",
+  note: "Initial setting",
+  policy_hash: "ab12cd34ef56ab12cd34ef56",
+  preset: "balanced",
+  state: "stored",
+  values: VALUES,
+  version: 1,
+};
+const OVERVIEW: S["PolicyOverview"] = {
+  active: POLICY,
+  advanced_one_liner:
+    "Set each number yourself. Use the preview to see how past sessions would have been handled.",
+  calibration_hash: CAL.calibration_hash,
+  footnote:
+    "All settings are early estimates based on limited test data. Check the preview before saving.",
+  notes: [],
+  presets: PRESETS,
+  presets_hash: "f00d",
+  preview_default_days: 30,
+  preview_max_days: 90,
+  release_tag: RELEASE.tag,
+};
+const PREVIEW: S["PreviewResult"] = {
+  acknowledgements_required: [],
+  candidate: PRESETS[0]!.values,
+  candidate_kind: "preset",
+  errors: [],
+  impact: {
+    added: { count: 4, example_session_ids: [11, 12] },
+    candidate: { by_severity: { high: 1, info: 0, low: 2, medium: 4 }, total: 7 },
+    changed_verdicts: {
+      added: { agent: 1, human: 1, mixed: 0, unmarked: 2 },
+      removed: { agent: 0, human: 0, mixed: 0, unmarked: 1 },
+    },
+    compared: 40,
+    days: 30,
+    elapsed_ms: 120,
+    excluded: { closed: 1, held: 2, scoring: 0 },
+    median_delay_commands: { candidate: 4, now: 5 },
+    now: { by_severity: { high: 1, info: 0, low: 1, medium: 1 }, total: 3 },
+    removed: { count: 1, example_session_ids: [13] },
+    session_cap: 5000,
+    sessions_evaluated: 40,
+    sessions_in_window: 40,
+    since: at(-86400 * 30),
+    truncated: false,
+    truncated_reason: null,
+  },
+  impact_warnings: [],
+  valid: true,
+  warnings: [],
+};
+
 async function mock(page: Page, packages: S["SensorPackages"] = PACKAGES) {
   const json = (r: Route, body: unknown) => r.fulfill({ json: body });
   await page.route("**/api/v1/**", async (r) => {
@@ -342,6 +451,10 @@ async function mock(page: Page, packages: S["SensorPackages"] = PACKAGES) {
         expires_at: at(86400),
         idle_expires_at: at(7200),
       });
+    if (p === "/api/v1/detection/policy") return json(r, OVERVIEW);
+    if (p === "/api/v1/detection/policy/history")
+      return json(r, { items: [{ ...POLICY, version: 1 }] });
+    if (p === "/api/v1/detection/policy/preview") return json(r, PREVIEW);
     if (p === "/api/v1/model") return json(r, MODEL);
     if (p === "/api/v1/model/releases")
       return json(r, {
@@ -486,6 +599,7 @@ test("mocked screens", async ({ page }) => {
     ["40-session-detail", `/sessions/${HOT.id}`],
     ["50-hosts", "/hosts"],
     ["60-model", "/settings/model"],
+    ["61-detection", "/settings/detection"],
   ] as const) {
     await shoot(page, name, path);
   }
@@ -567,4 +681,26 @@ test("add host flow", async ({ page }) => {
   await mock(page, { ...PACKAGES, packages: [] });
   await page.setViewportSize({ width: 1440, height: 900 });
   await addHost(page, "72-add-host-no-package", "dark");
+});
+
+// Settings → Detection as an admin: Advanced open and a preview result shown.
+test("detection settings", async ({ page }) => {
+  test.setTimeout(120_000);
+  await mock(page);
+  for (const [w, h, sfx] of [
+    [1440, 900, ""],
+    [390, 844, "-narrow"],
+  ] as const) {
+    await page.setViewportSize({ width: w, height: h });
+    for (const theme of ["dark", "light"]) {
+      await themed(page, theme, "/settings/detection");
+      await page.locator("summary", { hasText: "Advanced" }).click();
+      await page.getByRole("radio", { name: /Sensitive/ }).check({ force: true });
+      await page.getByRole("button", { name: "Preview impact" }).click();
+      await page.getByRole("heading", { name: "Preview impact" }).waitFor();
+      await page.getByRole("table", { name: "Alerts by severity" }).waitFor();
+      await page.waitForTimeout(300);
+      await capture(page, `${OUT}/62-detection-advanced-preview${sfx}-${theme}`);
+    }
+  }
 });
