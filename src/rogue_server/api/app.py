@@ -14,7 +14,7 @@ from sqlalchemy import Engine, text
 from starlette.types import ASGIApp, Message, Receive, Scope, Send
 
 from rogue_server import scrub
-from rogue_server.api import alerts, auth, detection, hosts, ingest, model, sensor, sessions
+from rogue_server.api import alerts, auth, detection, hosts, ingest, model, overview, sensor, sessions
 from rogue_server.api.auth import guard
 from rogue_server.api.bodylimit import BodyLimit
 from rogue_server.api.deps import handle_validation_error
@@ -165,6 +165,7 @@ def create_app(settings: Settings, engine: Engine | None = None, pool: ScrubPool
     app.include_router(alerts.router)
     app.include_router(model.router)
     app.include_router(detection.router)
+    app.include_router(overview.router)
     app.include_router(sensor.router)
     app.include_router(sensor.downloads)
     _error_schema(app)

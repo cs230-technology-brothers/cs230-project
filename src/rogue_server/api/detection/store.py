@@ -26,6 +26,7 @@ from rogue_server.api.detection.schema import (
     PresetMetrics,
 )
 from rogue_server.api.ingest.auth import audit
+from rogue_server.api.shared import PolicyRef
 from rogue_server.calibration import presets as presets_file
 
 log = logging.getLogger("rogue.policy")
@@ -199,6 +200,18 @@ def _active(conn: Connection, ctx: Context) -> ActivePolicy:
         activated_at=row.activated_at,
         activated_by=row.activated_by_email,
     )
+
+
+def active_ref(conn: Connection) -> PolicyRef | None:
+    """The policy the worker applies (the implicit Balanced when the stored one is refused); null without a
+    calibration."""
+    try:
+        active = _active(conn, context(conn))
+    except NoCalibrationError:
+        return None
+    if active.state == "refused":
+        return PolicyRef(name="Balanced", version=None, kind="preset")
+    return PolicyRef(name=active.name, version=active.version, kind=active.kind)
 
 
 def in_force(conn: Connection, ctx: Context) -> dict[str, Any]:
