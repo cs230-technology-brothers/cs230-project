@@ -559,3 +559,110 @@ export const RULE_EXPIRED: S["rogue_server__api__suppressions__schema__Rule"] = 
 
 export const rulesHandler = (items = [RULE, RULE_EXPIRED]) =>
   http.get("/api/v1/suppressions", () => HttpResponse.json({ items }));
+
+export const MAIL_OFF: S["Status"] = {
+  configured: false,
+  counts: { failed: 0, queued: 0, sent: 0, skipped: 0 },
+  from_address: null,
+  host: null,
+  last_error: null,
+  last_failed_at: null,
+  last_sent_at: null,
+  max_per_rule_hour: 10,
+  port: null,
+  security: null,
+  window_hours: 24,
+};
+
+export const MAIL_ON: S["Status"] = {
+  ...MAIL_OFF,
+  configured: true,
+  counts: { failed: 2, queued: 0, sent: 11, skipped: 1 },
+  from_address: "rogue@lab.example",
+  host: "smtp.lab.example",
+  last_error: "connect_failed",
+  last_failed_at: new Date(Date.now() - 2 * 3_600_000).toISOString(),
+  last_sent_at: new Date(Date.now() - 600_000).toISOString(),
+  port: 587,
+  security: "starttls",
+};
+
+export const MAIL_RULE: S["rogue_server__api__notifications__schema__Rule"] = {
+  created_at: T0,
+  created_by: "admin@lab.example",
+  digest_hour: 8,
+  enabled: true,
+  events: ["opened", "severity_raised", "reopened"],
+  group: null,
+  id: "n0000000-0000-4000-8000-000000000001",
+  include_commands: false,
+  min_severity: "medium",
+  mode: "immediate",
+  name: "SOC on call",
+  recipients: ["a@lab.example", "b@lab.example", "c@lab.example", "d@lab.example"],
+  updated_at: T0,
+};
+
+export const MAIL_RULE_DIGEST: S["rogue_server__api__notifications__schema__Rule"] = {
+  ...MAIL_RULE,
+  digest_hour: 7,
+  enabled: false,
+  events: ["opened"],
+  group: { id: GROUP.id, name: GROUP.name },
+  id: "n0000000-0000-4000-8000-000000000002",
+  min_severity: "high",
+  mode: "daily_digest",
+  name: "Web digest",
+  recipients: ["lead@lab.example"],
+};
+
+export const DELIVERY: S["Delivery"] = {
+  alert_id: ALERT_REF.id,
+  attempts: 1,
+  created_at: T0,
+  event: "opened",
+  host: "lab-vm-1",
+  id: "d0000000-0000-4000-8000-000000000001",
+  kind: "alert",
+  last_error: null,
+  mode: "immediate",
+  recipient: null,
+  rule: { id: MAIL_RULE.id, name: MAIL_RULE.name },
+  sent_at: T0,
+  severity: "high",
+  status: "sent",
+};
+
+export const DELIVERY_FAILED: S["Delivery"] = {
+  ...DELIVERY,
+  attempts: 3,
+  host: "lab-vm-2",
+  id: "d0000000-0000-4000-8000-000000000002",
+  last_error: "connect_failed",
+  sent_at: null,
+  severity: "medium",
+  status: "failed",
+};
+
+export const DELIVERY_TEST: S["Delivery"] = {
+  ...DELIVERY,
+  alert_id: null,
+  event: null,
+  host: null,
+  id: "d0000000-0000-4000-8000-000000000003",
+  kind: "test",
+  recipient: "ana@lab.example",
+  severity: null,
+};
+
+export const mailHandlers = (
+  status: S["Status"] = MAIL_ON,
+  rules = [MAIL_RULE, MAIL_RULE_DIGEST],
+  deliveries = [DELIVERY, DELIVERY_FAILED, DELIVERY_TEST],
+) => [
+  http.get("/api/v1/notifications/status", () => HttpResponse.json(status)),
+  http.get("/api/v1/notifications/rules", () => HttpResponse.json({ items: rules })),
+  http.get("/api/v1/notifications/deliveries", () =>
+    HttpResponse.json({ items: deliveries, next_cursor: null }),
+  ),
+];

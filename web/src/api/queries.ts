@@ -526,3 +526,83 @@ export function useSuppressionPreview() {
       must(api.POST("/api/v1/suppressions/preview", { body: v })),
   });
 }
+
+// Email notifications (Settings → Notifications).
+export type NotifyRule = S["rogue_server__api__notifications__schema__Rule"];
+export type NotifyCreate = S["rogue_server__api__notifications__schema__CreateRule"];
+export type NotifyUpdate = S["rogue_server__api__notifications__schema__UpdateRule"];
+export type NotifyDelivery = S["Delivery"];
+const notifyKey = ["notifications"] as const;
+const DELIVERY_PAGE = 20;
+
+export function useNotifyStatus() {
+  return useQuery({
+    queryKey: [...notifyKey, "status"],
+    queryFn: () => must(api.GET("/api/v1/notifications/status")),
+    refetchInterval: ALERT_POLL_MS,
+  });
+}
+
+export function useNotifyRules() {
+  return useQuery({
+    queryKey: [...notifyKey, "rules"],
+    queryFn: () => must(api.GET("/api/v1/notifications/rules")),
+  });
+}
+
+export function useDeliveries() {
+  return useInfiniteQuery({
+    queryKey: [...notifyKey, "deliveries"],
+    queryFn: ({ pageParam }) =>
+      must(
+        api.GET("/api/v1/notifications/deliveries", {
+          params: { query: { limit: DELIVERY_PAGE, cursor: pageParam } },
+        }),
+      ),
+    initialPageParam: null as string | null,
+    getNextPageParam: (last) => last.next_cursor,
+    refetchInterval: ALERT_POLL_MS,
+  });
+}
+
+function useNotifyChange<V, R>(call: (v: V) => Promise<R>) {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: call,
+    onSuccess: () => {
+      void qc.invalidateQueries({ queryKey: notifyKey });
+    },
+  });
+}
+
+export function useCreateNotifyRule() {
+  return useNotifyChange((body: NotifyCreate) =>
+    must(api.POST("/api/v1/notifications/rules", { body })),
+  );
+}
+
+export function useUpdateNotifyRule() {
+  return useNotifyChange((v: { id: string; body: NotifyUpdate }) =>
+    must(
+      api.PATCH("/api/v1/notifications/rules/{rule_id}", {
+        params: { path: { rule_id: v.id } },
+        body: v.body,
+      }),
+    ),
+  );
+}
+
+export function useDeleteNotifyRule() {
+  return useNotifyChange(async (id: string) => {
+    const { error, response } = await api.DELETE("/api/v1/notifications/rules/{rule_id}", {
+      params: { path: { rule_id: id } },
+    });
+    if (!response.ok) throw new ApiError(response.status, errorCode(error));
+  });
+}
+
+export function useSendTestEmail() {
+  return useNotifyChange((recipient: string) =>
+    must(api.POST("/api/v1/notifications/test", { body: { recipient } })),
+  );
+}

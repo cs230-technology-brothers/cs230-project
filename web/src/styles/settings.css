@@ -465,3 +465,82 @@
 .supp-preview p {
   margin: 0;
 }
+
+/* Notifications */
+.mail-status {
+  display: grid;
+  gap: var(--sp-1h);
+  margin: 0 0 var(--sp-3);
+}
+.mail-status p {
+  margin: 0;
+}
+.mail-status summary {
+  cursor: pointer;
+  color: var(--text-2);
+}
+.env-list {
+  display: grid;
+  gap: var(--sp-1h);
+  margin: var(--sp-1h) 0 0;
+}
+.env-list dd {
+  margin: 0;
+  color: var(--text-2);
+  font-size: var(--fs-sm);
+}
+.mail-section {
+  margin-top: var(--sp-5);
+}
+.mail-section h2 {
+  margin: 0 0 var(--sp-2);
+}
+.mail-cmd {
+  display: grid;
+  gap: 0.25rem;
+}
+.chip-input {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--sp-1h);
+  padding: 0.25rem 0.5rem;
+  background: var(--bg);
+  border: 1px solid var(--control);
+  border-radius: 4px;
+}
+.field .chip-input input {
+  flex: 1 1 10rem;
+  min-width: 8rem;
+  border: 0;
+  outline-offset: 2px;
+}
+.addr-chips {
+  display: contents;
+  list-style: none;
+}
+.addr-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--sp-1);
+  padding: 0 0 0 var(--sp-2);
+  border: 1px solid var(--divider);
+  border-radius: var(--r-sm);
+  font-size: var(--fs-sm);
+  overflow-wrap: anywhere;
+}
+.addr-chip__x {
+  min-width: 1.5rem;
+  min-height: 1.5rem;
+  padding: 0;
+  background: none;
+  border: 0;
+  color: var(--text-2);
+  cursor: pointer;
+}
+.delivery--failed {
+  color: var(--danger);
+}
+.delivery--sent {
+  color: var(--ok);
+}
