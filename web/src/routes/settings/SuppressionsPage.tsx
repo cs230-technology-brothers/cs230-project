@@ -40,7 +40,6 @@ function Row({
     >
       <th scope="row">
         {rule.name}
-        {expired && <span className="tag">Expired</span>}
         <span className="cell-sub">{rule.reason}</span>
       </th>
       <td data-label="Applies to">
@@ -59,7 +58,9 @@ function Row({
         </span>
       </td>
       <td data-label="Enabled">
-        {admin ? (
+        {expired ? (
+          <span className="tag">Expired</span>
+        ) : admin ? (
           <>
             <label className="check">
               <input
@@ -159,9 +160,8 @@ export function SuppressionsPage() {
         )}
       </div>
       <p className="meta groups-intro">
-        A rule keeps known, expected activity from raising alerts, such as an automation tool on one
-        host. It only applies when every command in a session fits, and sessions with blocked
-        commands are never suppressed. The session is still scored and stored. Every rule expires.
+        A rule stops expected activity, such as an automation tool on one host, from raising alerts;
+        matching sessions are still scored and stored, and every rule expires.
       </p>
       {q.isError && (
         <ErrorNotice what="suppression rules" error={q.error} retry={() => void q.refetch()} />

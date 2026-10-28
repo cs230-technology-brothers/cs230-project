@@ -25,12 +25,12 @@ export function expiryText(iso: string, now: number = Date.now()): string {
 
 type Scope = Pick<SuppressionRule, "host" | "group" | "uid" | "pattern" | "pattern_kind">;
 
-/** "On host web-01 · user 1000 · every command contains `ansible`"; the pattern is untrusted text. */
+/** "On host web-01 · uid 1000 · every command contains `ansible`"; the pattern is untrusted text. */
 export function ConditionsText({ rule }: { rule: Scope }) {
   const parts: ReactNode[] = [];
   if (rule.host) parts.push(`On host ${rule.host.name}`);
   if (rule.group) parts.push(`${rule.host ? "in" : "In"} group ${rule.group.name}`);
-  if (rule.uid !== null) parts.push(`${parts.length ? "user" : "User"} ${String(rule.uid)}`);
+  if (rule.uid !== null) parts.push(`uid ${String(rule.uid)}`);
   if (rule.pattern !== null) {
     const how = rule.pattern_kind === "prefix" ? "starts with" : "contains";
     parts.push(

@@ -29,7 +29,7 @@ describe("suppression rules: list", () => {
 
     const live = rowOf("Ansible runs");
     expect(live).toHaveTextContent("Nightly config management");
-    expect(live).toHaveTextContent("On host web-01 · user 1000 · every command contains ansible");
+    expect(live).toHaveTextContent("On host web-01 · uid 1000 · every command contains ansible");
     expect(within(live).getByText("ansible").tagName).toBe("CODE");
     expect(within(live).getByText("Don't alert")).toBeInTheDocument();
     expect(within(live).getByText(/^in 1[12] d$/)).toBeInTheDocument();
@@ -125,12 +125,18 @@ describe("suppression rules: create", () => {
     expect(d.getByText(/Use at least 3 characters/)).toBeInTheDocument();
     expect(create).toBeDisabled();
     await userEvent.type(d.getByLabelText("Text"), "s");
-    expect(create).toBeEnabled();
+    expect(
+      d.getByText(/Also pick a host, group or user ID: command text alone could match/),
+    ).toBeInTheDocument();
+    expect(d.getByLabelText("Text")).toHaveAttribute("aria-invalid", "true");
+    expect(create).toBeDisabled();
 
     await userEvent.type(d.getByLabelText("User ID"), "12x");
     expect(d.getByText("Enter a whole number, 0 or more.")).toBeInTheDocument();
     expect(create).toBeDisabled();
     await userEvent.clear(d.getByLabelText("User ID"));
+    await userEvent.type(d.getByLabelText("User ID"), "1000");
+    expect(d.queryByText(/Also pick a host/)).not.toBeInTheDocument();
     expect(create).toBeEnabled();
 
     await userEvent.selectOptions(d.getByLabelText("Expires"), "date");
@@ -226,6 +232,24 @@ describe("suppression rules: create", () => {
       "the limit of 200 rules is reached (HTTP 409)",
     );
   });
+
+  it.each([
+    [429, "preview_busy", "another preview is running; try again in a few seconds (HTTP 429)"],
+    [503, "preview_timeout", "the check took too long; narrow the conditions"],
+    [422, "pattern_needs_scope", "command text alone could match on any host"],
+  ])("says a %i preview answer in plain words", async (status, error, text) => {
+    server.use(
+      ...signedIn("admin"),
+      rulesHandler([]),
+      groupsHandler(),
+      http.post(`${RULES}/preview`, () => HttpResponse.json({ error }, { status })),
+    );
+    renderApp("/settings/suppressions");
+    const d = await open();
+    await userEvent.type(d.getByLabelText("User ID"), "1000");
+    await userEvent.click(d.getByRole("button", { name: "Preview" }));
+    expect(await d.findByRole("alert")).toHaveTextContent(text);
+  });
 });
 
 describe("suppression rules: edit and delete", () => {
@@ -242,7 +266,7 @@ describe("suppression rules: edit and delete", () => {
     renderApp("/settings/suppressions");
     await userEvent.click(await screen.findByRole("button", { name: "Edit Ansible runs" }));
     const d = within(await screen.findByRole("dialog", { name: "Edit Ansible runs" }));
-    expect(d.getByText(/On host web-01 · user 1000/)).toBeInTheDocument();
+    expect(d.getByText(/On host web-01 · uid 1000/)).toBeInTheDocument();
     expect(d.getByText(/conditions can't be changed/)).toBeInTheDocument();
     const save = d.getByRole("button", { name: "Save" });
     expect(save).toBeDisabled();

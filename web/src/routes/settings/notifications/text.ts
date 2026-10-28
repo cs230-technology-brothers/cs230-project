@@ -1,5 +1,5 @@
 import { ApiError } from "../../../api/client";
-import type { NotifyDelivery, NotifyRule } from "../../../api/queries";
+import type { NotifyRule } from "../../../api/queries";
 import { describeError } from "../../../components/bits";
 import { SEV_LABEL } from "../../../lib/format";
 
@@ -17,13 +17,6 @@ export const EVENT_TEXT: Record<NotifyEvent, string> = {
 };
 export const EVENTS = Object.keys(EVENT_TEXT) as NotifyEvent[];
 export const SEVERITIES = ["info", "low", "medium", "high"] as const;
-
-export const STATUS_TEXT: Record<NotifyDelivery["status"], string> = {
-  queued: "Waiting",
-  sent: "Sent",
-  failed: "Failed",
-  skipped: "Skipped",
-};
 
 export const ENV_VARS = [
   ["ROGUE_SMTP_HOST", "the mail server; leave empty to switch email off"],
@@ -72,7 +65,7 @@ export function ruleError(e: unknown): string {
 export function testError(e: unknown): string {
   if (e instanceof ApiError) {
     if (e.status === 409)
-      return "Email isn't set up yet, so nothing can be sent. Ask your administrator to configure the mail server.";
+      return "Email is off, so nothing can be sent. Set the SMTP variables and restart the server.";
     if (e.status === 422)
       return "That address isn't on any rule and isn't yours. Pick one from the list.";
     if (e.status === 429)

@@ -1383,9 +1383,15 @@ code.id {
   border: 0;
   cursor: pointer;
 }
-.row-actions-cell {
+.row-actions-cell,
+.alerts td.row-actions-cell {
   width: 1%;
   text-align: right;
+  white-space: nowrap;
+}
+.row-actions-cell .row-buttons {
+  flex-wrap: nowrap;
+  justify-content: flex-end;
 }
 .row-menu {
   display: inline-block;

@@ -12,16 +12,10 @@ import {
 import { useSession } from "../../auth/session";
 import { describeError, ErrorNotice, RelTime, Severity } from "../../components/bits";
 import { Icon } from "../../components/Icon";
-import { age, count, shortId, utc } from "../../lib/format";
+import { age, count, utc } from "../../lib/format";
 import { usePageTitle } from "../../lib/title";
 import { DeleteRuleDialog, RuleDialog, TestEmailDialog } from "./notifications/RuleDialogs";
-import {
-  ENV_VARS,
-  eventsText,
-  scheduleText,
-  severityText,
-  STATUS_TEXT,
-} from "./notifications/text";
+import { ENV_VARS, eventsText, scheduleText, severityText } from "./notifications/text";
 
 type Dialog =
   | { kind: "create" }
@@ -32,29 +26,32 @@ type Dialog =
 
 const SHOWN_RECIPIENTS = 2;
 
-function StatusBanner({ s }: { s: S["Status"] }) {
+function StatusBanner({ s, admin }: { s: S["Status"]; admin: boolean }) {
   if (!s.configured) {
     return (
-      <div className="notice mail-status" role="status">
-        <p>
-          Email isn&apos;t set up yet. Ask your administrator to configure the mail server (SMTP
-          settings in the server environment). Rules can be prepared now and will start sending once
-          it is.
+      <div className="notice notice--warn mail-status" role="status">
+        <p className="notice__head">
+          <Icon name="alert-triangle" />
+          {admin
+            ? "Email is off. Set the SMTP variables below and restart the server. Rules you add now start sending once it's on."
+            : "Email is off. Ask an admin to set up the mail server; rules start sending once it's on."}
         </p>
-        <details>
-          <summary>Technical details</summary>
-          <p className="meta">Set these in the server environment, then restart the stack:</p>
-          <dl className="env-list">
-            {ENV_VARS.map(([name, what]) => (
-              <div key={name}>
-                <dt>
-                  <code>{name}</code>
-                </dt>
-                <dd>{what}</dd>
-              </div>
-            ))}
-          </dl>
-        </details>
+        {admin && (
+          <details>
+            <summary>Technical details</summary>
+            <p className="meta">Set these in the server environment, then restart the stack:</p>
+            <dl className="env-list">
+              {ENV_VARS.map(([name, what]) => (
+                <div key={name}>
+                  <dt>
+                    <code>{name}</code>
+                  </dt>
+                  <dd>{what}</dd>
+                </div>
+              ))}
+            </dl>
+          </details>
+        )}
       </div>
     );
   }
@@ -79,12 +76,7 @@ function StatusBanner({ s }: { s: S["Status"] }) {
           ) : (
             ""
           )}
-          {s.last_error && (
-            <>
-              : <code>{s.last_error}</code>
-            </>
-          )}
-          .
+          {(s.last_error_text ?? s.last_error) && <>: {s.last_error_text ?? s.last_error}</>}.
         </p>
       )}
     </div>
@@ -206,7 +198,7 @@ function DeliveryRow({ d }: { d: NotifyDelivery }) {
       </th>
       <td data-label="Alert">
         {d.alert_id ? (
-          <Link to={`/alerts/${d.alert_id}`}>Alert {shortId(d.alert_id)}</Link>
+          <Link to={`/alerts/${d.alert_id}`}>{d.title}</Link>
         ) : (
           <>Test email{d.recipient && <span className="cell-sub">{d.recipient}</span>}</>
         )}
@@ -215,15 +207,13 @@ function DeliveryRow({ d }: { d: NotifyDelivery }) {
       <td data-label="Host">{d.host ?? "–"}</td>
       <td data-label="Severity">{d.severity ? <Severity value={d.severity} /> : "–"}</td>
       <td data-label="Status">
-        <span className={`delivery delivery--${d.status}`}>{STATUS_TEXT[d.status]}</span>
+        <span className={`delivery delivery--${d.status}`}>{d.status_text}</span>
         {d.mode === "digest" && <span className="cell-sub">In a digest</span>}
       </td>
       <td className="num" data-label="Attempts">
         {d.attempts}
       </td>
-      <td data-label="Error">
-        {d.last_error ? <code title={d.last_error}>{d.last_error}</code> : "–"}
-      </td>
+      <td data-label="Error">{d.error_text ?? d.last_error ?? "–"}</td>
     </tr>
   );
 }
@@ -299,6 +289,7 @@ export function NotificationsPage() {
   const [dialog, setDialog] = useState<Dialog>(null);
   const [said, setSaid] = useState("");
   const items = rules.data?.items ?? [];
+  const mailOff = status.data?.configured === false;
   const cols = admin ? 8 : 7;
   const done = (text: string) => {
     setSaid(text);
@@ -319,12 +310,20 @@ export function NotificationsPage() {
             <button
               type="button"
               className="btn"
+              disabled={mailOff}
+              aria-describedby={mailOff ? "test-off" : undefined}
+              title={mailOff ? "Email is off" : undefined}
               onClick={() => {
                 open({ kind: "test" });
               }}
             >
               Send test email
             </button>
+            {mailOff && (
+              <span id="test-off" className="sr-only">
+                Email is off, so a test can&apos;t be sent.
+              </span>
+            )}
             <button
               type="button"
               className="btn btn--primary"
@@ -351,7 +350,7 @@ export function NotificationsPage() {
           retry={() => void status.refetch()}
         />
       )}
-      {status.data && <StatusBanner s={status.data} />}
+      {status.data && <StatusBanner s={status.data} admin={admin} />}
       {rules.isError && (
         <ErrorNotice what="email rules" error={rules.error} retry={() => void rules.refetch()} />
       )}

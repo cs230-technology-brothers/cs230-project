@@ -155,6 +155,8 @@ const ERROR_TEXT: Record<string, string> = {
   invalid_transition: "the alert changed meanwhile; reload it",
   invalid_assignee: "that person is disabled or no longer exists",
   preview_busy: "another preview is running; try again in a few seconds",
+  preview_timeout: "the check took too long; narrow the conditions or try again in 30 seconds",
+  pattern_needs_scope: "command text alone could match on any host; add a host, group or user ID",
   no_calibration: "the model has no calibration to preview against",
   other_calibration: "it was made for another model calibration",
   hash_mismatch: "its stored values no longer match their checksum",

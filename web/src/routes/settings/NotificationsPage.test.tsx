@@ -24,24 +24,34 @@ const rowOf = (name: string) =>
   screen.getByRole("rowheader", { name: new RegExp(name) }).closest("tr")!;
 
 describe("notifications: status", () => {
-  it("says in plain words when email isn't set up, with the settings in a disclosure", async () => {
+  it("tells an analyst to ask an admin when email is off, without the settings", async () => {
     server.use(...signedIn("analyst"), ...mailHandlers(MAIL_OFF));
     const { container } = renderApp("/settings/notifications");
     expect(
       await screen.findByText(
-        "Email isn't set up yet. Ask your administrator to configure the mail server (SMTP settings in the server environment). Rules can be prepared now and will start sending once it is.",
+        "Email is off. Ask an admin to set up the mail server; rules start sending once it's on.",
       ),
     ).toBeInTheDocument();
-    const details = screen.getByText("Technical details").closest("details")!;
-    expect(details).not.toHaveAttribute("open");
-    expect(within(details).getByText("ROGUE_SMTP_HOST")).toBeInTheDocument();
-    expect(within(details).getByText("ROGUE_SMTP_FROM")).toBeInTheDocument();
+    expect(screen.queryByText("Technical details")).not.toBeInTheDocument();
     expect(
       within(screen.getByRole("navigation", { name: "Settings sections" })).getByRole("link", {
         name: "Notifications",
       }),
     ).toHaveAttribute("aria-current", "page");
     expect(await axe(container)).toHaveNoViolations();
+  });
+
+  it("tells an admin what to set when email is off, and can't send a test", async () => {
+    server.use(...signedIn("admin"), ...mailHandlers(MAIL_OFF));
+    renderApp("/settings/notifications");
+    expect(await screen.findByText(/^Email is off\. Set the SMTP variables/)).toBeInTheDocument();
+    const details = screen.getByText("Technical details").closest("details")!;
+    expect(details).not.toHaveAttribute("open");
+    expect(within(details).getByText("ROGUE_SMTP_HOST")).toBeInTheDocument();
+    expect(within(details).getByText("ROGUE_SMTP_FROM")).toBeInTheDocument();
+    const test = screen.getByRole("button", { name: "Send test email" });
+    expect(test).toBeDisabled();
+    expect(test).toHaveAccessibleDescription("Email is off, so a test can't be sent.");
   });
 
   it("shows the sender, the server and the counts when it is set up", async () => {
@@ -51,7 +61,7 @@ describe("notifications: status", () => {
     expect(banner).toHaveTextContent("Sending from rogue@lab.example via smtp.lab.example:587.");
     expect(banner).toHaveTextContent("Last sent 10 min ago");
     expect(banner).toHaveTextContent("11 emails sent, 2 failed");
-    expect(banner).toHaveTextContent("connect_failed");
+    expect(banner).toHaveTextContent("Couldn't connect to the mail server");
     expect(screen.queryByText("Technical details")).not.toBeInTheDocument();
   });
 });
@@ -92,12 +102,12 @@ describe("notifications: rules and deliveries", () => {
   it("shows recent deliveries with the alert link, status, attempts and error", async () => {
     server.use(...signedIn("analyst"), ...mailHandlers());
     renderApp("/settings/notifications");
-    await screen.findAllByRole("link", { name: /^Alert / });
+    await screen.findAllByRole("link", { name: /^Possible AI agent on / });
     const table = within(screen.getByRole("region", { name: "Recent deliveries" }));
     const rows = table.getAllByRole("row").slice(1);
     expect(rows).toHaveLength(3);
     const sent = within(rows[0]!);
-    expect(sent.getByRole("link", { name: /^Alert / })).toHaveAttribute(
+    expect(sent.getByRole("link", { name: "Possible AI agent on lab-vm-1" })).toHaveAttribute(
       "href",
       `/alerts/${DELIVERY.alert_id!}`,
     );
@@ -107,7 +117,7 @@ describe("notifications: rules and deliveries", () => {
     const failed = within(rows[1]!);
     expect(failed.getByText("Failed")).toBeInTheDocument();
     expect(failed.getByText("3")).toBeInTheDocument();
-    expect(failed.getByText("connect_failed")).toBeInTheDocument();
+    expect(failed.getByText("Couldn't connect to the mail server")).toBeInTheDocument();
     expect(within(rows[2]!).getByText("Test email")).toBeInTheDocument();
     expect(within(rows[2]!).getByText("ana@lab.example")).toBeInTheDocument();
   });
@@ -390,7 +400,7 @@ describe("notifications: test email", () => {
   });
 
   it.each([
-    [409, "not_configured", /Email isn't set up yet, so nothing can be sent/],
+    [409, "not_configured", /Email is off, so nothing can be sent/],
     [422, "recipient_not_allowed", /That address isn't on any rule and isn't yours/],
     [429, "rate_limited", /Up to 5 can be sent per hour/],
   ])("explains a %i answer in plain words", async (status, error, text) => {

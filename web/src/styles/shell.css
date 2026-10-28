@@ -448,6 +448,19 @@ main:focus {
   font-size: var(--fs-sm);
   overflow-wrap: anywhere;
 }
+.notice--warn {
+  border-color: var(--sev-medium);
+}
+.notice__head {
+  display: flex;
+  align-items: flex-start;
+  gap: var(--sp-1h);
+}
+.notice--warn .notice__head .icon {
+  flex: none;
+  margin-top: 0.125rem;
+  color: var(--sev-medium);
+}
 
 @media (prefers-reduced-motion: no-preference) {
   .btn,

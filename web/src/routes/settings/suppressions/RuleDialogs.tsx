@@ -13,6 +13,7 @@ import {
 } from "../../../api/queries";
 import { describeError } from "../../../components/bits";
 import { ConfirmDialog } from "../../../components/ConfirmDialog";
+import { Icon } from "../../../components/Icon";
 import { count, utc } from "../../../lib/format";
 import { NoteField, noteOk } from "../detection/NoteField";
 import {
@@ -198,7 +199,8 @@ export function CreateRuleDialog({
     ...(pattern !== "" ? { pattern, pattern_kind: kind } : {}),
   };
   const hasCondition = Object.keys(conditions).length > 0;
-  const conditionsOk = hasCondition && !uidBad && pProblem === null;
+  const needsScope = pattern !== "" && !hostId && !groupId && typeof uid !== "number";
+  const conditionsOk = hasCondition && !uidBad && pProblem === null && !needsScope;
   const expiresAt = resolveExpiry(expiry);
   const nameTrim = name.trim();
   const valid =
@@ -324,8 +326,8 @@ export function CreateRuleDialog({
               maxLength={200}
               autoComplete="off"
               spellCheck={false}
-              aria-invalid={pProblem !== null}
-              aria-describedby={`${id}-pattern-d`}
+              aria-invalid={pProblem !== null || needsScope}
+              aria-describedby={`${id}-pattern-d${needsScope ? ` ${id}-pattern-e` : ""}`}
               value={pattern}
               onChange={(e) => {
                 setPattern(e.target.value);
@@ -337,6 +339,14 @@ export function CreateRuleDialog({
           {pProblem ?? "3 to 200 characters, matched literally and case-sensitively. "}
           {PATTERN_HELP}
         </span>
+        {needsScope && (
+          <ul className="field__errors" id={`${id}-pattern-e`}>
+            <li>
+              <Icon name="alert-circle" />
+              Also pick a host, group or user ID: command text alone could match on any host.
+            </li>
+          </ul>
+        )}
       </fieldset>
       <fieldset className="supp-effect">
         <legend>Effect</legend>
