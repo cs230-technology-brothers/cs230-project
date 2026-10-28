@@ -1,6 +1,185 @@
 {
   "components": {
     "schemas": {
+      "ActivePolicy": {
+        "description": "`implicit`: no stored policy, so the worker applies Balanced from the calibration. `refused`: the stored\nversion was not accepted (another calibration, a hash mismatch or invalid values) and the worker applies the\nimplicit Balanced instead; the fields describe the stored version.",
+        "properties": {
+          "activated_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Activated At"
+          },
+          "activated_by": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Activated By"
+          },
+          "active": {
+            "title": "Active",
+            "type": "boolean"
+          },
+          "base_calibration_hash": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Base Calibration Hash"
+          },
+          "basis": {
+            "enum": [
+              "calibrated",
+              "estimated",
+              "custom"
+            ],
+            "title": "Basis",
+            "type": "string"
+          },
+          "created_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Created At"
+          },
+          "created_by": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Created By"
+          },
+          "id": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Id"
+          },
+          "kind": {
+            "enum": [
+              "preset",
+              "advanced"
+            ],
+            "title": "Kind",
+            "type": "string"
+          },
+          "name": {
+            "title": "Name",
+            "type": "string"
+          },
+          "note": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Note"
+          },
+          "policy_hash": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Policy Hash"
+          },
+          "preset": {
+            "anyOf": [
+              {
+                "enum": [
+                  "sensitive",
+                  "balanced",
+                  "conservative"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Preset"
+          },
+          "state": {
+            "enum": [
+              "stored",
+              "implicit",
+              "refused"
+            ],
+            "title": "State",
+            "type": "string"
+          },
+          "values": {
+            "$ref": "#/components/schemas/PolicyValues"
+          },
+          "version": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Version"
+          }
+        },
+        "required": [
+          "id",
+          "version",
+          "kind",
+          "preset",
+          "name",
+          "basis",
+          "values",
+          "note",
+          "created_by",
+          "created_at",
+          "policy_hash",
+          "base_calibration_hash",
+          "active",
+          "state",
+          "activated_at",
+          "activated_by"
+        ],
+        "title": "ActivePolicy",
+        "type": "object"
+      },
       "Activity": {
         "description": "Where the session's statistic first alerted and what drove it, from `aggregate.driving` (never re-derived).\n\n`onset_seq` is where AI-like activity was first flagged; `trigger_seq` is where the alert rule fired (the first\ncommand that may alert, `n_min`). `driving_seqs` are the commands of the rolling window ending at the trigger, or\nof the CUSUM run that crossed its level.",
         "properties": {
@@ -35,6 +214,23 @@
           "driving_seqs"
         ],
         "title": "Activity",
+        "type": "object"
+      },
+      "AlertCounts": {
+        "properties": {
+          "by_severity": {
+            "$ref": "#/components/schemas/SeverityMix"
+          },
+          "total": {
+            "title": "Total",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "total",
+          "by_severity"
+        ],
+        "title": "AlertCounts",
         "type": "object"
       },
       "AlertDetail": {
@@ -96,6 +292,16 @@
             "title": "Opened At",
             "type": "string"
           },
+          "policy": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/PolicyRef"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
           "session": {
             "$ref": "#/components/schemas/SessionSummary"
           },
@@ -152,6 +358,7 @@
           "updated_at",
           "closed_at",
           "session",
+          "policy",
           "snapshot",
           "history"
         ],
@@ -579,6 +786,50 @@
             ],
             "title": "N Kept"
           },
+          "policy_hash": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Policy Hash"
+          },
+          "policy_name": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Policy Name"
+          },
+          "policy_preset": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Policy Preset"
+          },
+          "policy_version": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Policy Version"
+          },
           "provisional": {
             "anyOf": [
               {
@@ -658,6 +909,24 @@
           }
         },
         "title": "AlertSnapshot",
+        "type": "object"
+      },
+      "AlertedOf": {
+        "properties": {
+          "alerted": {
+            "title": "Alerted",
+            "type": "integer"
+          },
+          "n": {
+            "title": "N",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "alerted",
+          "n"
+        ],
+        "title": "AlertedOf",
         "type": "object"
       },
       "CalibrationSummary": {
@@ -817,6 +1086,27 @@
         "title": "CalibrationSummary",
         "type": "object"
       },
+      "Changed": {
+        "properties": {
+          "count": {
+            "title": "Count",
+            "type": "integer"
+          },
+          "example_session_ids": {
+            "items": {
+              "type": "integer"
+            },
+            "title": "Example Session Ids",
+            "type": "array"
+          }
+        },
+        "required": [
+          "count",
+          "example_session_ids"
+        ],
+        "title": "Changed",
+        "type": "object"
+      },
       "CreateHost": {
         "additionalProperties": false,
         "properties": {
@@ -832,6 +1122,39 @@
           "name"
         ],
         "title": "CreateHost",
+        "type": "object"
+      },
+      "Delay": {
+        "description": "Median number of commands before the alert fires (the commands up to and including the trigger).",
+        "properties": {
+          "candidate": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Candidate"
+          },
+          "now": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Now"
+          }
+        },
+        "required": [
+          "now",
+          "candidate"
+        ],
+        "title": "Delay",
         "type": "object"
       },
       "EnrollmentIssued": {
@@ -1124,6 +1447,30 @@
           "command_thresholds"
         ],
         "title": "EventPage",
+        "type": "object"
+      },
+      "Excluded": {
+        "description": "Sessions a replay cannot judge the way production would; they are left out of the alert counts.\n\n`closed`: an analyst closed the session's alert (it reopens only above the closing level). `held`: the open\nalert's severity differs from what the active policy calls for now (opened earlier or under another policy).\n`scoring`: commands of the session are not scored yet.",
+        "properties": {
+          "closed": {
+            "title": "Closed",
+            "type": "integer"
+          },
+          "held": {
+            "title": "Held",
+            "type": "integer"
+          },
+          "scoring": {
+            "title": "Scoring",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "closed",
+          "held",
+          "scoring"
+        ],
+        "title": "Excluded",
         "type": "object"
       },
       "HealthCondition": {
@@ -1462,6 +1809,132 @@
         "title": "HostRef",
         "type": "object"
       },
+      "Impact": {
+        "properties": {
+          "added": {
+            "$ref": "#/components/schemas/Changed"
+          },
+          "candidate": {
+            "$ref": "#/components/schemas/AlertCounts"
+          },
+          "changed_verdicts": {
+            "additionalProperties": {
+              "$ref": "#/components/schemas/VerdictCounts"
+            },
+            "propertyNames": {
+              "enum": [
+                "added",
+                "removed"
+              ]
+            },
+            "title": "Changed Verdicts",
+            "type": "object"
+          },
+          "compared": {
+            "title": "Compared",
+            "type": "integer"
+          },
+          "days": {
+            "title": "Days",
+            "type": "integer"
+          },
+          "elapsed_ms": {
+            "title": "Elapsed Ms",
+            "type": "integer"
+          },
+          "excluded": {
+            "$ref": "#/components/schemas/Excluded"
+          },
+          "median_delay_commands": {
+            "$ref": "#/components/schemas/Delay"
+          },
+          "now": {
+            "$ref": "#/components/schemas/AlertCounts"
+          },
+          "removed": {
+            "$ref": "#/components/schemas/Changed"
+          },
+          "session_cap": {
+            "title": "Session Cap",
+            "type": "integer"
+          },
+          "sessions_evaluated": {
+            "title": "Sessions Evaluated",
+            "type": "integer"
+          },
+          "sessions_in_window": {
+            "title": "Sessions In Window",
+            "type": "integer"
+          },
+          "since": {
+            "format": "date-time",
+            "title": "Since",
+            "type": "string"
+          },
+          "truncated": {
+            "title": "Truncated",
+            "type": "boolean"
+          },
+          "truncated_reason": {
+            "anyOf": [
+              {
+                "enum": [
+                  "session_cap",
+                  "time_budget"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Truncated Reason"
+          }
+        },
+        "required": [
+          "days",
+          "since",
+          "sessions_in_window",
+          "sessions_evaluated",
+          "compared",
+          "excluded",
+          "now",
+          "candidate",
+          "added",
+          "removed",
+          "changed_verdicts",
+          "median_delay_commands",
+          "truncated",
+          "truncated_reason",
+          "session_cap",
+          "elapsed_ms"
+        ],
+        "title": "Impact",
+        "type": "object"
+      },
+      "Issue": {
+        "properties": {
+          "code": {
+            "title": "Code",
+            "type": "string"
+          },
+          "field": {
+            "title": "Field",
+            "type": "string"
+          },
+          "message": {
+            "title": "Message",
+            "type": "string"
+          }
+        },
+        "required": [
+          "field",
+          "code",
+          "message"
+        ],
+        "title": "Issue",
+        "type": "object"
+      },
       "LoginRequest": {
         "additionalProperties": false,
         "properties": {
@@ -1657,6 +2130,643 @@
           "unwrap_version"
         ],
         "title": "PieceScore",
+        "type": "object"
+      },
+      "PolicyChange": {
+        "additionalProperties": false,
+        "properties": {
+          "acknowledged_warnings": {
+            "default": [],
+            "items": {
+              "maxLength": 64,
+              "minLength": 1,
+              "pattern": "^[a-z0-9_]+$",
+              "type": "string"
+            },
+            "maxItems": 32,
+            "title": "Acknowledged Warnings",
+            "type": "array"
+          },
+          "confirmation": {
+            "anyOf": [
+              {
+                "maxLength": 64,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Confirmation"
+          },
+          "note": {
+            "maxLength": 500,
+            "minLength": 1,
+            "title": "Note",
+            "type": "string"
+          },
+          "preset": {
+            "anyOf": [
+              {
+                "enum": [
+                  "sensitive",
+                  "balanced",
+                  "conservative"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Preset"
+          },
+          "values": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/PolicyValues"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "required": [
+          "note"
+        ],
+        "title": "PolicyChange",
+        "type": "object"
+      },
+      "PolicyHistory": {
+        "properties": {
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/PolicyVersion"
+            },
+            "title": "Items",
+            "type": "array"
+          }
+        },
+        "required": [
+          "items"
+        ],
+        "title": "PolicyHistory",
+        "type": "object"
+      },
+      "PolicyOverview": {
+        "properties": {
+          "active": {
+            "$ref": "#/components/schemas/ActivePolicy"
+          },
+          "advanced_one_liner": {
+            "title": "Advanced One Liner",
+            "type": "string"
+          },
+          "calibration_hash": {
+            "title": "Calibration Hash",
+            "type": "string"
+          },
+          "footnote": {
+            "title": "Footnote",
+            "type": "string"
+          },
+          "notes": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Notes",
+            "type": "array"
+          },
+          "presets": {
+            "items": {
+              "$ref": "#/components/schemas/PresetInfo"
+            },
+            "title": "Presets",
+            "type": "array"
+          },
+          "presets_hash": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Presets Hash"
+          },
+          "preview_default_days": {
+            "title": "Preview Default Days",
+            "type": "integer"
+          },
+          "preview_max_days": {
+            "title": "Preview Max Days",
+            "type": "integer"
+          },
+          "release_tag": {
+            "title": "Release Tag",
+            "type": "string"
+          }
+        },
+        "required": [
+          "active",
+          "presets",
+          "advanced_one_liner",
+          "footnote",
+          "notes",
+          "release_tag",
+          "calibration_hash",
+          "presets_hash",
+          "preview_max_days",
+          "preview_default_days"
+        ],
+        "title": "PolicyOverview",
+        "type": "object"
+      },
+      "PolicyRef": {
+        "description": "Which detection policy produced a score or an alert. `version` is null for the implicit Balanced (the worker\nhad no stored policy), and the whole reference is null when the score or alert did not record one.",
+        "properties": {
+          "kind": {
+            "enum": [
+              "preset",
+              "advanced"
+            ],
+            "title": "Kind",
+            "type": "string"
+          },
+          "name": {
+            "title": "Name",
+            "type": "string"
+          },
+          "version": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Version"
+          }
+        },
+        "required": [
+          "name",
+          "version",
+          "kind"
+        ],
+        "title": "PolicyRef",
+        "type": "object"
+      },
+      "PolicyRejected": {
+        "description": "A 422 about the policy itself (`error`: `invalid_policy` or `acknowledgement_required`), or the plain\n`invalid_request` of a malformed body (both lists empty).",
+        "properties": {
+          "error": {
+            "title": "Error",
+            "type": "string"
+          },
+          "errors": {
+            "default": [],
+            "items": {
+              "$ref": "#/components/schemas/Issue"
+            },
+            "title": "Errors",
+            "type": "array"
+          },
+          "missing_acknowledgements": {
+            "default": [],
+            "items": {
+              "type": "string"
+            },
+            "title": "Missing Acknowledgements",
+            "type": "array"
+          }
+        },
+        "required": [
+          "error"
+        ],
+        "title": "PolicyRejected",
+        "type": "object"
+      },
+      "PolicyValues": {
+        "additionalProperties": false,
+        "description": "The editable settings (`policy.VALUE_FIELDS`). `clip` and the reference level come from the calibration.",
+        "properties": {
+          "T_R": {
+            "title": "T R",
+            "type": "number"
+          },
+          "bands": {
+            "items": {
+              "type": "number"
+            },
+            "maxItems": 3,
+            "minItems": 3,
+            "title": "Bands",
+            "type": "array"
+          },
+          "cusum": {
+            "title": "Cusum",
+            "type": "boolean"
+          },
+          "h": {
+            "title": "H",
+            "type": "number"
+          },
+          "k": {
+            "title": "K",
+            "type": "integer"
+          },
+          "kappa": {
+            "title": "Kappa",
+            "type": "number"
+          },
+          "n_min": {
+            "title": "N Min",
+            "type": "integer"
+          },
+          "rolling": {
+            "title": "Rolling",
+            "type": "boolean"
+          },
+          "scrub_evasion": {
+            "title": "Scrub Evasion",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "k",
+          "n_min",
+          "T_R",
+          "h",
+          "kappa",
+          "bands",
+          "rolling",
+          "cusum",
+          "scrub_evasion"
+        ],
+        "title": "PolicyValues",
+        "type": "object"
+      },
+      "PolicyVersion": {
+        "properties": {
+          "active": {
+            "title": "Active",
+            "type": "boolean"
+          },
+          "base_calibration_hash": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Base Calibration Hash"
+          },
+          "basis": {
+            "enum": [
+              "calibrated",
+              "estimated",
+              "custom"
+            ],
+            "title": "Basis",
+            "type": "string"
+          },
+          "created_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Created At"
+          },
+          "created_by": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Created By"
+          },
+          "id": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Id"
+          },
+          "kind": {
+            "enum": [
+              "preset",
+              "advanced"
+            ],
+            "title": "Kind",
+            "type": "string"
+          },
+          "name": {
+            "title": "Name",
+            "type": "string"
+          },
+          "note": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Note"
+          },
+          "policy_hash": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Policy Hash"
+          },
+          "preset": {
+            "anyOf": [
+              {
+                "enum": [
+                  "sensitive",
+                  "balanced",
+                  "conservative"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Preset"
+          },
+          "values": {
+            "$ref": "#/components/schemas/PolicyValues"
+          },
+          "version": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Version"
+          }
+        },
+        "required": [
+          "id",
+          "version",
+          "kind",
+          "preset",
+          "name",
+          "basis",
+          "values",
+          "note",
+          "created_by",
+          "created_at",
+          "policy_hash",
+          "base_calibration_hash",
+          "active"
+        ],
+        "title": "PolicyVersion",
+        "type": "object"
+      },
+      "PresetInfo": {
+        "properties": {
+          "basis": {
+            "enum": [
+              "calibrated",
+              "estimated",
+              "custom"
+            ],
+            "title": "Basis",
+            "type": "string"
+          },
+          "label": {
+            "title": "Label",
+            "type": "string"
+          },
+          "metrics": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/PresetMetrics"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "name": {
+            "enum": [
+              "sensitive",
+              "balanced",
+              "conservative"
+            ],
+            "title": "Name",
+            "type": "string"
+          },
+          "one_liner": {
+            "title": "One Liner",
+            "type": "string"
+          },
+          "values": {
+            "$ref": "#/components/schemas/PolicyValues"
+          }
+        },
+        "required": [
+          "name",
+          "label",
+          "one_liner",
+          "basis",
+          "values",
+          "metrics"
+        ],
+        "title": "PresetInfo",
+        "type": "object"
+      },
+      "PresetMetrics": {
+        "description": "Stress-model results of the presets file (dev split only; `estimated` unless the preset is calibrated).",
+        "properties": {
+          "alert_delay_commands": {
+            "title": "Alert Delay Commands",
+            "type": "integer"
+          },
+          "detection_with_half_human_looking_commands": {
+            "title": "Detection With Half Human Looking Commands",
+            "type": "number"
+          },
+          "dev_ai_sessions_alerting_share": {
+            "title": "Dev Ai Sessions Alerting Share",
+            "type": "number"
+          },
+          "dev_exercise_humans_alerting": {
+            "$ref": "#/components/schemas/AlertedOf"
+          },
+          "false_alarm_estimate": {
+            "additionalProperties": {
+              "type": "number"
+            },
+            "title": "False Alarm Estimate",
+            "type": "object"
+          },
+          "handoff_delay_commands": {
+            "title": "Handoff Delay Commands",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "dev_exercise_humans_alerting",
+          "alert_delay_commands",
+          "handoff_delay_commands",
+          "dev_ai_sessions_alerting_share",
+          "false_alarm_estimate",
+          "detection_with_half_human_looking_commands"
+        ],
+        "title": "PresetMetrics",
+        "type": "object"
+      },
+      "PreviewRequest": {
+        "additionalProperties": false,
+        "properties": {
+          "days": {
+            "default": 30,
+            "maximum": 90.0,
+            "minimum": 1.0,
+            "title": "Days",
+            "type": "integer"
+          },
+          "preset": {
+            "anyOf": [
+              {
+                "enum": [
+                  "sensitive",
+                  "balanced",
+                  "conservative"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Preset"
+          },
+          "values": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/PolicyValues"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "title": "PreviewRequest",
+        "type": "object"
+      },
+      "PreviewResult": {
+        "properties": {
+          "acknowledgements_required": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Acknowledgements Required",
+            "type": "array"
+          },
+          "candidate": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/PolicyValues"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "candidate_kind": {
+            "anyOf": [
+              {
+                "enum": [
+                  "preset",
+                  "advanced"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Candidate Kind"
+          },
+          "errors": {
+            "items": {
+              "$ref": "#/components/schemas/Issue"
+            },
+            "title": "Errors",
+            "type": "array"
+          },
+          "impact": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/Impact"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "impact_warnings": {
+            "items": {
+              "$ref": "#/components/schemas/Issue"
+            },
+            "title": "Impact Warnings",
+            "type": "array"
+          },
+          "valid": {
+            "title": "Valid",
+            "type": "boolean"
+          },
+          "warnings": {
+            "items": {
+              "$ref": "#/components/schemas/Issue"
+            },
+            "title": "Warnings",
+            "type": "array"
+          }
+        },
+        "required": [
+          "valid",
+          "errors",
+          "warnings",
+          "impact_warnings",
+          "acknowledgements_required",
+          "candidate",
+          "candidate_kind",
+          "impact"
+        ],
+        "title": "PreviewResult",
         "type": "object"
       },
       "QueueStatus": {
@@ -1893,6 +3003,22 @@
         "title": "ReleaseThresholds",
         "type": "object"
       },
+      "RestoreRequest": {
+        "additionalProperties": false,
+        "properties": {
+          "note": {
+            "maxLength": 500,
+            "minLength": 1,
+            "title": "Note",
+            "type": "string"
+          }
+        },
+        "required": [
+          "note"
+        ],
+        "title": "RestoreRequest",
+        "type": "object"
+      },
       "Revoked": {
         "properties": {
           "enrollment_tokens": {
@@ -2079,6 +3205,16 @@
             ],
             "title": "Parent Session Id"
           },
+          "policy": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/PolicyRef"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
           "purged": {
             "title": "Purged",
             "type": "boolean"
@@ -2170,7 +3306,8 @@
           "root_session_id",
           "counts",
           "release",
-          "activity"
+          "activity",
+          "policy"
         ],
         "title": "SessionDetail",
         "type": "object"
@@ -2586,6 +3723,34 @@
         "title": "SessionUser",
         "type": "object"
       },
+      "SeverityMix": {
+        "properties": {
+          "high": {
+            "title": "High",
+            "type": "integer"
+          },
+          "info": {
+            "title": "Info",
+            "type": "integer"
+          },
+          "low": {
+            "title": "Low",
+            "type": "integer"
+          },
+          "medium": {
+            "title": "Medium",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "info",
+          "low",
+          "medium",
+          "high"
+        ],
+        "title": "SeverityMix",
+        "type": "object"
+      },
       "StatusUpdate": {
         "additionalProperties": false,
         "properties": {
@@ -2785,6 +3950,35 @@
           "role"
         ],
         "title": "UserOut",
+        "type": "object"
+      },
+      "VerdictCounts": {
+        "description": "What analysts marked the changed sessions as (`unmarked`: no verdict).",
+        "properties": {
+          "agent": {
+            "title": "Agent",
+            "type": "integer"
+          },
+          "human": {
+            "title": "Human",
+            "type": "integer"
+          },
+          "mixed": {
+            "title": "Mixed",
+            "type": "integer"
+          },
+          "unmarked": {
+            "title": "Unmarked",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "agent",
+          "human",
+          "mixed",
+          "unmarked"
+        ],
+        "title": "VerdictCounts",
         "type": "object"
       },
       "VerdictSet": {
@@ -3493,6 +4687,387 @@
         "summary": "Current Session",
         "tags": [
           "auth"
+        ]
+      }
+    },
+    "/api/v1/detection/policy": {
+      "get": {
+        "description": "The policy in force and the presets to choose from.",
+        "operationId": "get_policy_api_v1_detection_policy_get",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PolicyOverview"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Unauthorized"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Forbidden"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Conflict"
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Too Many Requests"
+          }
+        },
+        "summary": "Get Policy",
+        "tags": [
+          "detection"
+        ]
+      },
+      "post": {
+        "description": "Create a new version from a preset or advanced values and make it the active policy. Advanced values need\nevery warning acknowledged (`acknowledged_warnings`).",
+        "operationId": "create_policy_api_v1_detection_policy_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/PolicyChange"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ActivePolicy"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Unauthorized"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Forbidden"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Conflict"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PolicyRejected"
+                }
+              }
+            },
+            "description": "Unprocessable Content"
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Too Many Requests"
+          }
+        },
+        "summary": "Create Policy",
+        "tags": [
+          "detection"
+        ]
+      }
+    },
+    "/api/v1/detection/policy/history": {
+      "get": {
+        "description": "Every version, newest first.",
+        "operationId": "get_history_api_v1_detection_policy_history_get",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PolicyHistory"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Unauthorized"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Forbidden"
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Too Many Requests"
+          }
+        },
+        "summary": "Get History",
+        "tags": [
+          "detection"
+        ]
+      }
+    },
+    "/api/v1/detection/policy/preview": {
+      "post": {
+        "description": "What a candidate would have done over the last `days`, next to the policy in force. Bounded; never any command\ntext. Invalid values are a 200 with `valid: false` and the error codes.",
+        "operationId": "preview_policy_api_v1_detection_policy_preview_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/PreviewRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PreviewResult"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Unauthorized"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Forbidden"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Conflict"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Invalid request"
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Too Many Requests"
+          }
+        },
+        "summary": "Preview Policy",
+        "tags": [
+          "detection"
+        ]
+      }
+    },
+    "/api/v1/detection/policy/{policy_id}/restore": {
+      "post": {
+        "description": "A new version copying `policy_id`, which becomes the active policy.",
+        "operationId": "restore_policy_api_v1_detection_policy__policy_id__restore_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "policy_id",
+            "required": true,
+            "schema": {
+              "maximum": 9223372036854775807,
+              "minimum": 1,
+              "title": "Policy Id",
+              "type": "integer"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/RestoreRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ActivePolicy"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Unauthorized"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Forbidden"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Conflict"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Invalid request"
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Too Many Requests"
+          }
+        },
+        "summary": "Restore Policy",
+        "tags": [
+          "detection"
         ]
       }
     },

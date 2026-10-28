@@ -109,6 +109,7 @@ export const ALERT: S["AlertItem"] = {
 
 export const ALERT_DETAIL: S["AlertDetail"] = {
   ...ALERT,
+  policy: null,
   history: [
     {
       actor_email: null,
@@ -147,6 +148,7 @@ export const COUNTS: S["EventCounts"] = {
 
 export const DETAIL: S["SessionDetail"] = {
   ...SUMMARY,
+  policy: null,
   activity: { driving_seqs: [2], onset_seq: 2, trigger: "rolling", trigger_seq: 7 },
   counts: COUNTS,
   parent_session_id: null,

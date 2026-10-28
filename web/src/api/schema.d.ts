@@ -144,6 +144,92 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/detection/policy": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Get Policy
+         * @description The policy in force and the presets to choose from.
+         */
+        get: operations["get_policy_api_v1_detection_policy_get"];
+        put?: never;
+        /**
+         * Create Policy
+         * @description Create a new version from a preset or advanced values and make it the active policy. Advanced values need
+         *     every warning acknowledged (`acknowledged_warnings`).
+         */
+        post: operations["create_policy_api_v1_detection_policy_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/detection/policy/history": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Get History
+         * @description Every version, newest first.
+         */
+        get: operations["get_history_api_v1_detection_policy_history_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/detection/policy/preview": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Preview Policy
+         * @description What a candidate would have done over the last `days`, next to the policy in force. Bounded; never any command
+         *     text. Invalid values are a 200 with `valid: false` and the error codes.
+         */
+        post: operations["preview_policy_api_v1_detection_policy_preview_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/detection/policy/{policy_id}/restore": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Restore Policy
+         * @description A new version copying `policy_id`, which becomes the active policy.
+         */
+        post: operations["restore_policy_api_v1_detection_policy__policy_id__restore_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/hosts": {
         parameters: {
             query?: never;
@@ -415,6 +501,54 @@ export type webhooks = Record<string, never>;
 export interface components {
     schemas: {
         /**
+         * ActivePolicy
+         * @description `implicit`: no stored policy, so the worker applies Balanced from the calibration. `refused`: the stored
+         *     version was not accepted (another calibration, a hash mismatch or invalid values) and the worker applies the
+         *     implicit Balanced instead; the fields describe the stored version.
+         */
+        ActivePolicy: {
+            /** Activated At */
+            activated_at: string | null;
+            /** Activated By */
+            activated_by: string | null;
+            /** Active */
+            active: boolean;
+            /** Base Calibration Hash */
+            base_calibration_hash: string | null;
+            /**
+             * Basis
+             * @enum {string}
+             */
+            basis: "calibrated" | "estimated" | "custom";
+            /** Created At */
+            created_at: string | null;
+            /** Created By */
+            created_by: string | null;
+            /** Id */
+            id: number | null;
+            /**
+             * Kind
+             * @enum {string}
+             */
+            kind: "preset" | "advanced";
+            /** Name */
+            name: string;
+            /** Note */
+            note: string | null;
+            /** Policy Hash */
+            policy_hash: string | null;
+            /** Preset */
+            preset: ("sensitive" | "balanced" | "conservative") | null;
+            /**
+             * State
+             * @enum {string}
+             */
+            state: "stored" | "implicit" | "refused";
+            values: components["schemas"]["PolicyValues"];
+            /** Version */
+            version: number | null;
+        };
+        /**
          * Activity
          * @description Where the session's statistic first alerted and what drove it, from `aggregate.driving` (never re-derived).
          *
@@ -434,6 +568,12 @@ export interface components {
             trigger: "rolling" | "cusum";
             /** Trigger Seq */
             trigger_seq: number;
+        };
+        /** AlertCounts */
+        AlertCounts: {
+            by_severity: components["schemas"]["SeverityMix"];
+            /** Total */
+            total: number;
         };
         /** AlertDetail */
         AlertDetail: {
@@ -455,6 +595,7 @@ export interface components {
              * Format: date-time
              */
             opened_at: string;
+            policy: components["schemas"]["PolicyRef"] | null;
             session: components["schemas"]["SessionSummary"];
             /**
              * Severity
@@ -619,6 +760,14 @@ export interface components {
             margin?: number | null;
             /** N Kept */
             n_kept?: number | null;
+            /** Policy Hash */
+            policy_hash?: string | null;
+            /** Policy Name */
+            policy_name?: string | null;
+            /** Policy Preset */
+            policy_preset?: string | null;
+            /** Policy Version */
+            policy_version?: number | null;
             /** Provisional */
             provisional?: boolean | null;
             /** Release Tag */
@@ -633,6 +782,13 @@ export interface components {
             runtime?: string | null;
             /** Scrub Quarantined */
             scrub_quarantined?: number | null;
+        };
+        /** AlertedOf */
+        AlertedOf: {
+            /** Alerted */
+            alerted: number;
+            /** N */
+            n: number;
         };
         /**
          * CalibrationSummary
@@ -671,10 +827,27 @@ export interface components {
             /** Rolling Threshold */
             rolling_threshold: number | null;
         };
+        /** Changed */
+        Changed: {
+            /** Count */
+            count: number;
+            /** Example Session Ids */
+            example_session_ids: number[];
+        };
         /** CreateHost */
         CreateHost: {
             /** Name */
             name: string;
+        };
+        /**
+         * Delay
+         * @description Median number of commands before the alert fires (the commands up to and including the trigger).
+         */
+        Delay: {
+            /** Candidate */
+            candidate: number | null;
+            /** Now */
+            now: number | null;
         };
         /**
          * EnrollmentIssued
@@ -779,6 +952,22 @@ export interface components {
             /** Next After Seq */
             next_after_seq: number | null;
             release: components["schemas"]["ReleaseRef"] | null;
+        };
+        /**
+         * Excluded
+         * @description Sessions a replay cannot judge the way production would; they are left out of the alert counts.
+         *
+         *     `closed`: an analyst closed the session's alert (it reopens only above the closing level). `held`: the open
+         *     alert's severity differs from what the active policy calls for now (opened earlier or under another policy).
+         *     `scoring`: commands of the session are not scored yet.
+         */
+        Excluded: {
+            /** Closed */
+            closed: number;
+            /** Held */
+            held: number;
+            /** Scoring */
+            scoring: number;
         };
         /** HealthCondition */
         HealthCondition: {
@@ -901,6 +1090,49 @@ export interface components {
             /** Name */
             name: string;
         };
+        /** Impact */
+        Impact: {
+            added: components["schemas"]["Changed"];
+            candidate: components["schemas"]["AlertCounts"];
+            /** Changed Verdicts */
+            changed_verdicts: {
+                [key: string]: components["schemas"]["VerdictCounts"];
+            };
+            /** Compared */
+            compared: number;
+            /** Days */
+            days: number;
+            /** Elapsed Ms */
+            elapsed_ms: number;
+            excluded: components["schemas"]["Excluded"];
+            median_delay_commands: components["schemas"]["Delay"];
+            now: components["schemas"]["AlertCounts"];
+            removed: components["schemas"]["Changed"];
+            /** Session Cap */
+            session_cap: number;
+            /** Sessions Evaluated */
+            sessions_evaluated: number;
+            /** Sessions In Window */
+            sessions_in_window: number;
+            /**
+             * Since
+             * Format: date-time
+             */
+            since: string;
+            /** Truncated */
+            truncated: boolean;
+            /** Truncated Reason */
+            truncated_reason: ("session_cap" | "time_budget") | null;
+        };
+        /** Issue */
+        Issue: {
+            /** Code */
+            code: string;
+            /** Field */
+            field: string;
+            /** Message */
+            message: string;
+        };
         /** LoginRequest */
         LoginRequest: {
             /** Email */
@@ -952,6 +1184,207 @@ export interface components {
             unwrap_version: string | null;
             /** Verdict */
             verdict: ("ai" | "lean_ai" | "human") | null;
+        };
+        /** PolicyChange */
+        PolicyChange: {
+            /**
+             * Acknowledged Warnings
+             * @default []
+             */
+            acknowledged_warnings: string[];
+            /** Confirmation */
+            confirmation?: string | null;
+            /** Note */
+            note: string;
+            /** Preset */
+            preset?: ("sensitive" | "balanced" | "conservative") | null;
+            values?: components["schemas"]["PolicyValues"] | null;
+        };
+        /** PolicyHistory */
+        PolicyHistory: {
+            /** Items */
+            items: components["schemas"]["PolicyVersion"][];
+        };
+        /** PolicyOverview */
+        PolicyOverview: {
+            active: components["schemas"]["ActivePolicy"];
+            /** Advanced One Liner */
+            advanced_one_liner: string;
+            /** Calibration Hash */
+            calibration_hash: string;
+            /** Footnote */
+            footnote: string;
+            /** Notes */
+            notes: string[];
+            /** Presets */
+            presets: components["schemas"]["PresetInfo"][];
+            /** Presets Hash */
+            presets_hash: string | null;
+            /** Preview Default Days */
+            preview_default_days: number;
+            /** Preview Max Days */
+            preview_max_days: number;
+            /** Release Tag */
+            release_tag: string;
+        };
+        /**
+         * PolicyRef
+         * @description Which detection policy produced a score or an alert. `version` is null for the implicit Balanced (the worker
+         *     had no stored policy), and the whole reference is null when the score or alert did not record one.
+         */
+        PolicyRef: {
+            /**
+             * Kind
+             * @enum {string}
+             */
+            kind: "preset" | "advanced";
+            /** Name */
+            name: string;
+            /** Version */
+            version: number | null;
+        };
+        /**
+         * PolicyRejected
+         * @description A 422 about the policy itself (`error`: `invalid_policy` or `acknowledgement_required`), or the plain
+         *     `invalid_request` of a malformed body (both lists empty).
+         */
+        PolicyRejected: {
+            /** Error */
+            error: string;
+            /**
+             * Errors
+             * @default []
+             */
+            errors: components["schemas"]["Issue"][];
+            /**
+             * Missing Acknowledgements
+             * @default []
+             */
+            missing_acknowledgements: string[];
+        };
+        /**
+         * PolicyValues
+         * @description The editable settings (`policy.VALUE_FIELDS`). `clip` and the reference level come from the calibration.
+         */
+        PolicyValues: {
+            /** T R */
+            T_R: number;
+            /** Bands */
+            bands: number[];
+            /** Cusum */
+            cusum: boolean;
+            /** H */
+            h: number;
+            /** K */
+            k: number;
+            /** Kappa */
+            kappa: number;
+            /** N Min */
+            n_min: number;
+            /** Rolling */
+            rolling: boolean;
+            /** Scrub Evasion */
+            scrub_evasion: boolean;
+        };
+        /** PolicyVersion */
+        PolicyVersion: {
+            /** Active */
+            active: boolean;
+            /** Base Calibration Hash */
+            base_calibration_hash: string | null;
+            /**
+             * Basis
+             * @enum {string}
+             */
+            basis: "calibrated" | "estimated" | "custom";
+            /** Created At */
+            created_at: string | null;
+            /** Created By */
+            created_by: string | null;
+            /** Id */
+            id: number | null;
+            /**
+             * Kind
+             * @enum {string}
+             */
+            kind: "preset" | "advanced";
+            /** Name */
+            name: string;
+            /** Note */
+            note: string | null;
+            /** Policy Hash */
+            policy_hash: string | null;
+            /** Preset */
+            preset: ("sensitive" | "balanced" | "conservative") | null;
+            values: components["schemas"]["PolicyValues"];
+            /** Version */
+            version: number | null;
+        };
+        /** PresetInfo */
+        PresetInfo: {
+            /**
+             * Basis
+             * @enum {string}
+             */
+            basis: "calibrated" | "estimated" | "custom";
+            /** Label */
+            label: string;
+            metrics: components["schemas"]["PresetMetrics"] | null;
+            /**
+             * Name
+             * @enum {string}
+             */
+            name: "sensitive" | "balanced" | "conservative";
+            /** One Liner */
+            one_liner: string;
+            values: components["schemas"]["PolicyValues"];
+        };
+        /**
+         * PresetMetrics
+         * @description Stress-model results of the presets file (dev split only; `estimated` unless the preset is calibrated).
+         */
+        PresetMetrics: {
+            /** Alert Delay Commands */
+            alert_delay_commands: number;
+            /** Detection With Half Human Looking Commands */
+            detection_with_half_human_looking_commands: number;
+            /** Dev Ai Sessions Alerting Share */
+            dev_ai_sessions_alerting_share: number;
+            dev_exercise_humans_alerting: components["schemas"]["AlertedOf"];
+            /** False Alarm Estimate */
+            false_alarm_estimate: {
+                [key: string]: number;
+            };
+            /** Handoff Delay Commands */
+            handoff_delay_commands: number;
+        };
+        /** PreviewRequest */
+        PreviewRequest: {
+            /**
+             * Days
+             * @default 30
+             */
+            days: number;
+            /** Preset */
+            preset?: ("sensitive" | "balanced" | "conservative") | null;
+            values?: components["schemas"]["PolicyValues"] | null;
+        };
+        /** PreviewResult */
+        PreviewResult: {
+            /** Acknowledgements Required */
+            acknowledgements_required: string[];
+            candidate: components["schemas"]["PolicyValues"] | null;
+            /** Candidate Kind */
+            candidate_kind: ("preset" | "advanced") | null;
+            /** Errors */
+            errors: components["schemas"]["Issue"][];
+            impact: components["schemas"]["Impact"] | null;
+            /** Impact Warnings */
+            impact_warnings: components["schemas"]["Issue"][];
+            /** Valid */
+            valid: boolean;
+            /** Warnings */
+            warnings: components["schemas"]["Issue"][];
         };
         /** QueueStatus */
         QueueStatus: {
@@ -1016,6 +1449,11 @@ export interface components {
             commands?: components["schemas"]["Thresholds"] | null;
             windows?: components["schemas"]["Thresholds"] | null;
         };
+        /** RestoreRequest */
+        RestoreRequest: {
+            /** Note */
+            note: string;
+        };
         /** Revoked */
         Revoked: {
             /** Enrollment Tokens */
@@ -1077,6 +1515,7 @@ export interface components {
             n_events: number;
             /** Parent Session Id */
             parent_session_id: string | null;
+            policy: components["schemas"]["PolicyRef"] | null;
             /** Purged */
             purged: boolean;
             /** Recent Logodds */
@@ -1211,6 +1650,17 @@ export interface components {
             /** Uid */
             uid: number | null;
         };
+        /** SeverityMix */
+        SeverityMix: {
+            /** High */
+            high: number;
+            /** Info */
+            info: number;
+            /** Low */
+            low: number;
+            /** Medium */
+            medium: number;
+        };
         /** StatusUpdate */
         StatusUpdate: {
             /**
@@ -1291,6 +1741,20 @@ export interface components {
              * @enum {string}
              */
             role: "analyst" | "admin";
+        };
+        /**
+         * VerdictCounts
+         * @description What analysts marked the changed sessions as (`unmarked`: no verdict).
+         */
+        VerdictCounts: {
+            /** Agent */
+            agent: number;
+            /** Human */
+            human: number;
+            /** Mixed */
+            mixed: number;
+            /** Unmarked */
+            unmarked: number;
         };
         /** VerdictSet */
         VerdictSet: {
@@ -1781,6 +2245,327 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["SessionOut"];
+                };
+            };
+        };
+    };
+    get_policy_api_v1_detection_policy_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PolicyOverview"];
+                };
+            };
+            /** @description Unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Conflict */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Too Many Requests */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
+    create_policy_api_v1_detection_policy_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["PolicyChange"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ActivePolicy"];
+                };
+            };
+            /** @description Unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Conflict */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Unprocessable Content */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PolicyRejected"];
+                };
+            };
+            /** @description Too Many Requests */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
+    get_history_api_v1_detection_policy_history_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PolicyHistory"];
+                };
+            };
+            /** @description Unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Too Many Requests */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
+    preview_policy_api_v1_detection_policy_preview_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["PreviewRequest"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PreviewResult"];
+                };
+            };
+            /** @description Unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Conflict */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Invalid request */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Too Many Requests */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
+    restore_policy_api_v1_detection_policy__policy_id__restore_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                policy_id: number;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["RestoreRequest"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ActivePolicy"];
+                };
+            };
+            /** @description Unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Conflict */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Invalid request */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Too Many Requests */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
                 };
             };
         };
