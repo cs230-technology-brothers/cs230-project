@@ -431,6 +431,57 @@ const PREVIEW: S["PreviewResult"] = {
   warnings: [],
 };
 
+const SUMMARY_OVERVIEW: S["Overview"] = {
+  alerts: {
+    severity: { high: 1, info: 0, low: 2, medium: 1 },
+    status: { new: 2, triaged: 2 },
+    total: 4,
+  },
+  attention: [
+    {
+      at: at(184),
+      id: ALERT_ID,
+      severity: "high",
+      title: "AI agent activity on lab-vm-1",
+      type: "alert",
+    },
+    {
+      at: at(-7200),
+      id: HOSTS[2]!.id,
+      severity: null,
+      title: "lab-vm-3 stopped reporting",
+      type: "host",
+    },
+  ],
+  detection: {
+    alerts_enabled: true,
+    failed_jobs: 0,
+    heartbeat_age_s: 2,
+    model: { fake: false, provisional: true, runtime: "onnx-cpu", tag: RELEASE.tag },
+    oldest_queued_age_s: null,
+    policy: { kind: "preset", name: "Balanced", version: 1 },
+    queue_backlog: 3,
+    reason: null,
+    worker: "running",
+  },
+  generated_at: at(400),
+  hosts: { disabled: 0, pending: 0, reporting: 2, silent: 1, test: 1, total: 4 },
+  include_test: false,
+  likelihood: { ai_like_margin: 0.25, very_likely_margin: 0.5 },
+  sessions: {
+    last_30d: { ai_like: 9, human_like: 61, too_short: 8, unclear: 5 },
+    last_7d: { ai_like: 4, human_like: 22, too_short: 3, unclear: 2 },
+  },
+  trend: Array.from({ length: 14 }, (_, i) => ({
+    ai_like: i % 4 === 3 ? 2 : i % 3,
+    alerts_opened: i === 10 || i === 13 ? 1 : 0,
+    date: new Date(T0 - (13 - i) * 86_400_000).toISOString().slice(0, 10),
+    human_like: 2 + (i % 5),
+    too_short: i % 2,
+    unclear: i % 3 === 0 ? 1 : 0,
+  })),
+};
+
 async function mock(page: Page, packages: S["SensorPackages"] = PACKAGES) {
   const json = (r: Route, body: unknown) => r.fulfill({ json: body });
   await page.route("**/api/v1/**", async (r) => {
@@ -454,6 +505,9 @@ async function mock(page: Page, packages: S["SensorPackages"] = PACKAGES) {
         expires_at: at(86400),
         idle_expires_at: at(7200),
       });
+    if (p === "/api/v1/overview") return json(r, SUMMARY_OVERVIEW);
+    const hostId = /^\/api\/v1\/hosts\/([^/]+)$/.exec(p)?.[1];
+    if (hostId) return json(r, HOSTS.find((h) => h.id === hostId) ?? HOSTS[0]);
     if (p === "/api/v1/detection/policy") return json(r, OVERVIEW);
     if (p === "/api/v1/detection/policy/history")
       return json(r, { items: [{ ...POLICY, version: 1 }] });
@@ -668,6 +722,9 @@ async function addHost(page: Page, name: string, theme: string) {
   await page.waitForLoadState("networkidle");
   await page.waitForTimeout(300);
   await capture(page, `${OUT}/${name}-${theme}`, 3);
+  await page.getByRole("button", { name: /^Next: wait for the sensor/ }).click();
+  await page.getByRole("heading", { name: "Wait for the sensor" }).waitFor();
+  await page.screenshot({ path: `${OUT}/${name}-wait-${theme}.png` });
 }
 
 test("add host flow", async ({ page }) => {
@@ -684,6 +741,34 @@ test("add host flow", async ({ page }) => {
   await mock(page, { ...PACKAGES, packages: [] });
   await page.setViewportSize({ width: 1440, height: 900 });
   await addHost(page, "72-add-host-no-package", "dark");
+});
+
+// Overview, the Hosts list with a host drawer open, and the Activity band filter.
+test("overview and hosts", async ({ page }) => {
+  test.setTimeout(120_000);
+  await mock(page);
+  const out = `${OUT}/p5`;
+  for (const [w, h, sfx] of [
+    [1440, 900, ""],
+    [390, 844, "-narrow"],
+  ] as const) {
+    await page.setViewportSize({ width: w, height: h });
+    for (const theme of ["dark", "light"]) {
+      await themed(page, theme, "/overview");
+      await page.getByRole("region", { name: "AI-like sessions, 7 days" }).waitFor();
+      await capture(page, `${out}/80-overview${sfx}-${theme}`);
+      await themed(page, theme, "/hosts");
+      await page.getByRole("region", { name: "Host list" }).waitFor();
+      await capture(page, `${out}/81-hosts${sfx}-${theme}`);
+      await page.getByRole("button", { name: "lab-vm-2" }).click();
+      await page.getByRole("dialog").waitFor();
+      await page.waitForTimeout(300);
+      await page.screenshot({ path: `${out}/82-host-drawer${sfx}-${theme}.png` });
+      await themed(page, theme, "/sessions?band=ai_like");
+      await page.getByLabel("AI likelihood").waitFor();
+      await capture(page, `${out}/83-activity-band${sfx}-${theme}`);
+    }
+  }
 });
 
 // Settings → Detection as an admin: Advanced open and a preview result shown.

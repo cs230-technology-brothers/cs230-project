@@ -116,7 +116,7 @@ def main() -> None:
     summaries, cursor = [], None
     while True:
         page = store.list_sessions(
-            engine, host=str(host), verdict=None, has_alert=None, min_severity=None, after=cursor, limit=200
+            engine, host=str(host), verdict=None, has_alert=None, min_severity=None, band=None, after=cursor, limit=200
         )
         summaries += page.items
         cursor = page.next_cursor
