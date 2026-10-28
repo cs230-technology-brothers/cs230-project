@@ -761,18 +761,6 @@ table.timeline tbody tr:focus {
 .health--disabled {
   color: var(--text-2);
 }
-.conditions {
-  display: inline;
-  margin-left: 0.375rem;
-  font-size: var(--fs-sm);
-  color: var(--text-2);
-}
-.conditions li {
-  display: inline;
-}
-.conditions li + li::before {
-  content: " · ";
-}
 .row-actions {
   display: inline-flex;
   flex-wrap: wrap;
@@ -1287,36 +1275,69 @@ code.id {
   }
 }
 
-/* Hosts: cause line and per-host disclosure */
+/* Hosts: cause line, tiles, row menu, drawer */
 .cause {
   display: block;
   max-width: 34rem;
   white-space: normal;
 }
-table.hosts .conditions {
-  display: block;
-  margin: var(--sp-1) 0 0;
-  max-width: 34rem;
-  white-space: normal;
-}
-table.hosts .conditions li {
-  display: block;
-}
-table.hosts .conditions li + li::before {
-  content: none;
-}
-.host-details {
-  margin-top: var(--sp-1);
-  font-weight: 400;
+.cause code {
+  font-family: var(--font-mono);
   font-size: var(--fs-sm);
 }
-.host-details summary {
+.host-tiles {
+  margin: 0 0 var(--sp-3);
+  padding: 0;
+  list-style: none;
+}
+.host-tiles .tile__v.is-warn {
+  color: var(--sev-high);
+}
+.link-btn {
+  padding: 0;
+  font: inherit;
+  font-weight: 600;
+  color: inherit;
+  text-align: left;
+  text-decoration: underline;
+  text-decoration-color: color-mix(in srgb, currentColor 50%, transparent);
+  text-underline-offset: 0.2em;
+  background: none;
+  border: 0;
   cursor: pointer;
+}
+.row-actions-cell {
+  width: 1%;
+  text-align: right;
+}
+.row-menu {
+  display: inline-block;
+}
+.table-scroll:has(.row-menu[open]) {
+  min-height: 14rem;
+}
+.drawer-history {
+  display: grid;
+  gap: var(--sp-1);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.drawer-history li {
+  display: grid;
+  gap: 0.125rem;
+}
+.drawer-history time {
+  font-size: var(--fs-sm);
   color: var(--text-2);
 }
-.host-details .facts {
-  margin: var(--sp-1) 0 0;
-  white-space: normal;
+.drawer-disclosure summary {
+  cursor: pointer;
+  font-size: var(--fs-sm);
+  color: var(--text-2);
+}
+.drawer-disclosure[open] summary {
+  margin-bottom: var(--sp-1);
 }
 
 /* Detail header actions and the footer */

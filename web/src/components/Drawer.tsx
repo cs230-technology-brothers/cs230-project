@@ -9,10 +9,12 @@ import { useDialogFocus } from "./useDialogFocus";
 export function Drawer({
   title,
   onClose,
+  closeLabel = "Close technical details",
   children,
 }: {
   title: string;
   onClose: () => void;
+  closeLabel?: string;
   children: ReactNode;
 }) {
   const titleId = useId();
@@ -25,7 +27,7 @@ export function Drawer({
         type="button"
         className="drawer-backdrop"
         tabIndex={-1}
-        aria-label="Close technical details"
+        aria-label={closeLabel}
         onClick={onClose}
       />
       <div

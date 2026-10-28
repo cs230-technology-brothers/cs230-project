@@ -2,28 +2,16 @@ import { useEffect, useRef, useState, type FormEvent, type RefObject } from "rea
 import { useSearchParams } from "react-router";
 import { useCreateHost, useHosts, useIssueEnrollment, useRevokeHost, type S } from "../api/queries";
 import { useSession } from "../auth/session";
-import { ErrorNotice, Fact, Facts, RelTime, TestBadge, describeError } from "../components/bits";
+import { ErrorNotice, RelTime, TestBadge, describeError } from "../components/bits";
+import { ConfirmDialog } from "../components/ConfirmDialog";
 import { Icon } from "../components/Icon";
 import { count, duration, utc } from "../lib/format";
 import { usePageTitle } from "../lib/title";
-import {
-  STATE_CAUSE,
-  STATE_LABEL,
-  conditionCause,
-  hostState,
-  needsAttention,
-} from "./hosts/health";
+import { HostDrawer } from "./hosts/HostDrawer";
 import { InstallSteps } from "./hosts/InstallSteps";
+import { STATE_FIX, STATE_GLYPH, STATE_LABEL, needsAttention, summarize } from "./hosts/state";
 
 type Issued = S["EnrollmentIssued"] & { name: string };
-
-const TOKEN_LABEL: Record<S["TokenStatus"]["status"], string> = {
-  none: "none",
-  active: "active",
-  grace: "rotating",
-  unused: "not used yet",
-  expired: "expired",
-};
 
 /** The one-time secret. It lives only in this component's state; leaving the page drops it. */
 function TokenReveal({ issued, onDone }: { issued: Issued; onDone: () => void }) {
@@ -186,109 +174,114 @@ function AddHost({
   );
 }
 
-function HostActions({ h, onIssued }: { h: S["Host"]; onIssued: (i: Issued) => void }) {
+/** The `⋯` menu of a row: re-enroll with a new token, or disconnect after a confirmation. */
+function RowMenu({
+  h,
+  onIssued,
+  onSaid,
+}: {
+  h: S["Host"];
+  onIssued: (i: Issued) => void;
+  onSaid: (text: string) => void;
+}) {
   const issue = useIssueEnrollment();
   const revoke = useRevokeHost();
   const [confirm, setConfirm] = useState(false);
-  const [said, setSaid] = useState("");
+  const [error, setError] = useState("");
+  const menu = useRef<HTMLDetailsElement>(null);
+  const summary = useRef<HTMLElement>(null);
+  const close = () => {
+    if (menu.current) menu.current.open = false;
+    summary.current?.focus();
+  };
   return (
-    <span className="row-actions">
-      <button
-        type="button"
-        className="btn btn--sm"
-        disabled={issue.isPending}
-        onClick={() => {
-          issue.mutate(h.id, {
-            onSuccess: (data) => {
-              onIssued({ ...data, name: h.name });
-              issue.reset();
-            },
-            onError: (e) => {
-              setSaid(`Couldn't issue a token: ${describeError(e)}.`);
-            },
-          });
+    <>
+      {/* eslint-disable-next-line jsx-a11y/no-noninteractive-element-interactions -- Escape closes the native disclosure */}
+      <details
+        className="menu-btn row-menu"
+        ref={menu}
+        onKeyDown={(e) => {
+          if (e.key === "Escape" && menu.current?.open) {
+            e.stopPropagation();
+            close();
+          }
         }}
       >
-        New token<span className="sr-only"> for {h.name}</span>
-      </button>
-      {confirm ? (
-        <>
+        <summary className="btn btn--sm" ref={summary} aria-label={`Actions for ${h.name}`}>
+          <Icon name="more" />
+        </summary>
+        <div className="menu-btn__panel" role="group" aria-label={`Actions for ${h.name}`}>
           <button
             type="button"
-            className="btn btn--sm btn--danger"
-            disabled={revoke.isPending}
+            className="menu-item"
+            disabled={issue.isPending}
             onClick={() => {
-              revoke.mutate(h.id, {
-                onSuccess: (r) => {
-                  setSaid(
-                    `Revoked ${count(r.host_tokens, "host token")} and ${count(r.enrollment_tokens, "enrollment token")}.`,
-                  );
-                  setConfirm(false);
+              close();
+              issue.mutate(h.id, {
+                onSuccess: (data) => {
+                  onIssued({ ...data, name: h.name });
+                  issue.reset();
                 },
                 onError: (e) => {
-                  setSaid(`Couldn't revoke: ${describeError(e)}.`);
+                  onSaid(`Couldn't issue a token for ${h.name}: ${describeError(e)}.`);
                 },
               });
             }}
           >
-            <Icon name="unplug" />
-            Confirm revoke<span className="sr-only"> of {h.name}</span>
+            <Icon name="key" />
+            <span>Re-enroll</span>
+            <span className="menu-item__hint">Issue a new one-time token</span>
           </button>
           <button
             type="button"
-            className="btn btn--sm btn--ghost"
+            className="menu-item"
             onClick={() => {
-              setConfirm(false);
+              close();
+              setError("");
+              setConfirm(true);
             }}
           >
-            Cancel
+            <Icon name="unplug" />
+            <span>Disconnect…</span>
+            <span className="menu-item__hint">Stop accepting its reports</span>
           </button>
-        </>
-      ) : (
-        <button
-          type="button"
-          className="btn btn--sm btn--danger"
-          onClick={() => {
-            setConfirm(true);
+        </div>
+      </details>
+      {confirm && (
+        <ConfirmDialog
+          title={`Disconnect ${h.name}?`}
+          confirmLabel="Disconnect"
+          danger
+          busy={revoke.isPending}
+          onCancel={() => {
+            setConfirm(false);
+          }}
+          onConfirm={() => {
+            revoke.mutate(h.id, {
+              onSuccess: (r) => {
+                onSaid(
+                  `Disconnected ${h.name}: revoked ${count(r.host_tokens, "host token")} and ${count(r.enrollment_tokens, "enrollment token")}.`,
+                );
+                setConfirm(false);
+              },
+              onError: (e) => {
+                setError(`Couldn't disconnect: ${describeError(e)}.`);
+              },
+            });
           }}
         >
-          <Icon name="unplug" />
-          Revoke<span className="sr-only"> {h.name}</span>
-        </button>
+          <p>
+            The sensor&rsquo;s token stops working immediately, and {h.name} stops reporting until
+            you re-enroll it. Sessions already recorded stay.
+          </p>
+          {error && (
+            <p className="notice" role="alert">
+              {error}
+            </p>
+          )}
+        </ConfirmDialog>
       )}
-      <span className="cell-sub" role="status">
-        {said}
-      </span>
-    </span>
-  );
-}
-
-function HostDetails({ h }: { h: S["Host"] }) {
-  const stats = Object.entries(h.capture_stats);
-  return (
-    <details className="host-details">
-      <summary>
-        Technical details<span className="sr-only"> for {h.name}</span>
-      </summary>
-      <Facts>
-        <Fact k="Sensor">{h.sensor_version ?? "—"}</Fact>
-        <Fact k="Scrubber">{h.scrubber_version ?? "—"}</Fact>
-        <Fact k="Host token">{TOKEN_LABEL[h.host_token.status]}</Fact>
-        <Fact k="Enrollment token">{TOKEN_LABEL[h.enrollment_token.status]}</Fact>
-        <Fact k="Added">{utc(h.created_at)}</Fact>
-        {h.last_seen_at && <Fact k="Last report">{utc(h.last_seen_at)}</Fact>}
-        {h.health.conditions.map((c) => (
-          <Fact key={c.code} k="Server note">
-            {c.message}
-          </Fact>
-        ))}
-        {stats.length > 0 && (
-          <Fact k="Capture stats">
-            {stats.map(([k, v]) => `${k} ${JSON.stringify(v)}`).join(" · ")}
-          </Fact>
-        )}
-      </Facts>
-    </details>
+    </>
   );
 }
 
@@ -296,31 +289,44 @@ function HostRow({
   h,
   admin,
   onIssued,
+  onSaid,
+  onOpen,
 }: {
   h: S["Host"];
   admin: boolean;
   onIssued: (i: Issued) => void;
+  onSaid: (text: string) => void;
+  onOpen: (id: string) => void;
 }) {
-  const state = hostState(h);
-  const causes = h.health.conditions.map((c) => ({ code: c.code, text: conditionCause(c, h) }));
-  const fixed = STATE_CAUSE[state];
+  const fix = STATE_FIX[h.state];
   return (
-    <tr className={h.status === "disabled" ? "is-closed" : undefined}>
+    <tr className={h.state === "disabled" ? "is-closed" : undefined}>
       <th scope="row">
-        {h.name}
+        <button
+          type="button"
+          className="link-btn"
+          onClick={() => {
+            onOpen(h.id);
+          }}
+        >
+          {h.name}
+        </button>
         {h.kind === "replay" && <TestBadge />}
       </th>
       <td data-label="Health">
-        <span className={`health health--${h.health.status}`}>{STATE_LABEL[state]}</span>
-        {fixed && <span className="cell-sub cause">{fixed}</span>}
-        {causes.length > 0 && (
-          <ul className="conditions">
-            {causes.map((c) => (
-              <li key={c.code}>{c.text}</li>
-            ))}
-          </ul>
+        <span className={`health health--${STATE_GLYPH[h.state]}`}>{STATE_LABEL[h.state]}</span>
+        {h.state !== "healthy" && <span className="cell-sub cause">{h.cause}</span>}
+        {fix && (
+          <span className="cell-sub cause">
+            {fix.text}
+            {fix.command && (
+              <>
+                {" "}
+                <code>{fix.command}</code>
+              </>
+            )}
+          </span>
         )}
-        <HostDetails h={h} />
       </td>
       <td data-label="Last seen">{h.last_seen_at ? <RelTime iso={h.last_seen_at} /> : "never"}</td>
       <td className="num" data-label="Sessions">
@@ -330,11 +336,31 @@ function HostRow({
         {h.open_alerts.toLocaleString("en-US")}
       </td>
       {admin && (
-        <td data-label="Actions">
-          <HostActions h={h} onIssued={onIssued} />
+        <td className="row-actions-cell" data-label="Actions">
+          <RowMenu h={h} onIssued={onIssued} onSaid={onSaid} />
         </td>
       )}
     </tr>
+  );
+}
+
+function Tiles({ hosts }: { hosts: S["Host"][] }) {
+  const s = summarize(hosts);
+  const tiles: [string, number, boolean][] = [
+    ["Reporting", s.reporting, false],
+    ["Silent", s.silent, s.silent > 0],
+    ["Pending", s.pending, false],
+    ["Test", s.test, false],
+  ];
+  return (
+    <ul className="tiles host-tiles" aria-label="Hosts by state">
+      {tiles.map(([label, n, warn]) => (
+        <li key={label} className="tile">
+          <span className="tile__k">{label}</span>
+          <span className={`tile__v${warn ? " is-warn" : ""}`}>{n}</span>
+        </li>
+      ))}
+    </ul>
   );
 }
 
@@ -344,6 +370,9 @@ export function HostsPage() {
   const { session } = useSession();
   const admin = session?.user.role === "admin";
   const [issued, setIssued] = useState<Issued | null>(null);
+  const [said, setSaid] = useState("");
+  const [params, setParams] = useSearchParams();
+  const opened = params.get("host");
   const opener = useRef<HTMLButtonElement>(null);
   const items = q.data?.items ?? [];
   const cols = admin ? 6 : 5;
@@ -371,6 +400,10 @@ export function HostsPage() {
         />
       )}
       {q.isError && <ErrorNotice what="hosts" error={q.error} retry={() => void q.refetch()} />}
+      <p className="verdict-status" role="status">
+        {said}
+      </p>
+      {q.data && items.length > 0 && <Tiles hosts={items} />}
       <div className="table-scroll panel" role="region" aria-label="Host list" tabIndex={0}>
         <table className="alerts hosts">
           <caption className="sr-only">
@@ -387,7 +420,11 @@ export function HostsPage() {
               <th scope="col" className="num">
                 Open alerts
               </th>
-              {admin && <th scope="col">Actions</th>}
+              {admin && (
+                <th scope="col">
+                  <span className="sr-only">Actions</span>
+                </th>
+              )}
             </tr>
           </thead>
           <tbody>
@@ -398,7 +435,20 @@ export function HostsPage() {
                 </tr>
               ))}
             {items.map((h) => (
-              <HostRow key={h.id} h={h} admin={admin} onIssued={setIssued} />
+              <HostRow
+                key={h.id}
+                h={h}
+                admin={admin}
+                onIssued={setIssued}
+                onSaid={setSaid}
+                onOpen={(id) => {
+                  setParams((p) => {
+                    const next = new URLSearchParams(p);
+                    next.set("host", id);
+                    return next;
+                  });
+                }}
+              />
             ))}
             {q.data && items.length === 0 && (
               <tr>
@@ -413,6 +463,18 @@ export function HostsPage() {
           </tbody>
         </table>
       </div>
+      {opened && (
+        <HostDrawer
+          id={opened}
+          onClose={() => {
+            setParams((p) => {
+              const next = new URLSearchParams(p);
+              next.delete("host");
+              return next;
+            });
+          }}
+        />
+      )}
     </section>
   );
 }

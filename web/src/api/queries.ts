@@ -176,6 +176,17 @@ export function useHosts(enabled = true) {
   });
 }
 
+/** One host, polled while `pollMs` is set; the wizard watches it for the sensor's first contact. */
+export function useHost(id: string | null, pollMs: number | false = 30_000) {
+  return useQuery({
+    queryKey: ["host", id],
+    queryFn: () =>
+      must(api.GET("/api/v1/hosts/{host_id}", { params: { path: { host_id: id ?? "" } } })),
+    enabled: id !== null,
+    refetchInterval: pollMs,
+  });
+}
+
 export function useSensorPackages() {
   return useQuery({
     queryKey: ["sensor-packages"],
