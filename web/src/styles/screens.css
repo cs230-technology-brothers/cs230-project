@@ -551,6 +551,8 @@ table.timeline thead th {
   padding: 0.375rem 0.5rem;
   border-bottom: 1px solid var(--divider);
   white-space: nowrap;
+  line-height: 1.35;
+  vertical-align: bottom;
 }
 table.timeline td,
 table.timeline tbody th {
@@ -586,12 +588,20 @@ thead .col-score .th-note {
   display: block;
   line-height: 1.35;
 }
-.col-score .cell-sub {
+.col-score .cell-sub,
+.col-score > .none {
   display: block;
   line-height: 1.35;
 }
+.col-score > .none {
+  padding-top: 0.1rem;
+}
 table.timeline td.cmd {
   width: 100%;
+}
+table.timeline tbody tr.is-driving td,
+table.timeline tbody tr.is-driving th {
+  background: color-mix(in srgb, var(--brand) 7%, transparent);
 }
 table.timeline tbody tr:hover td,
 table.timeline tbody tr:hover th {
@@ -615,8 +625,8 @@ table.timeline tbody tr:focus {
 .cmd-flag {
   display: block;
   font-size: var(--fs-sm);
-  font-weight: 600;
-  color: var(--brand);
+  font-weight: 500;
+  color: var(--text-2);
 }
 .cmd--context code {
   color: var(--text-2);
@@ -1167,11 +1177,11 @@ code.id {
 }
 .menu-btn__panel {
   position: absolute;
-  left: 0;
+  right: 0;
   top: calc(100% + var(--sp-1));
   z-index: 10;
   display: grid;
-  width: 15rem;
+  width: min(15rem, calc(100vw - 2rem));
   padding: var(--sp-1) var(--sp-2);
   background: var(--elevated);
   border: 1px solid var(--divider);
@@ -1354,7 +1364,7 @@ table.hosts .conditions li + li::before {
   align-items: flex-end;
   flex: 1 1 0;
   min-width: 0.375rem;
-  max-width: 1.25rem;
+  max-width: 6rem;
   padding: 0;
   background: transparent;
   border: 0;
@@ -1390,9 +1400,9 @@ table.hosts .conditions li + li::before {
   position: absolute;
   left: 0;
   right: 0;
-  bottom: -4px;
-  height: 2px;
-  background: var(--text);
+  bottom: -5px;
+  height: 3px;
+  background: var(--brand);
 }
 .strip__cell.is-onset,
 .strip__cell.is-alert {
@@ -1439,8 +1449,8 @@ table.hosts .conditions li + li::before {
   border-left: 2px solid var(--brand);
 }
 .strip__sw--driving {
-  height: 2px;
-  background: var(--text);
+  height: 3px;
+  background: var(--brand);
 }
 
 /* Technical details drawer */
@@ -1488,6 +1498,9 @@ table.hosts .conditions li + li::before {
 }
 .drawer-group + .drawer-group {
   border-top: 1px solid var(--divider);
+}
+.drawer .facts {
+  grid-template-columns: 8.5rem minmax(0, 1fr);
 }
 .drawer-group h3 {
   font-size: var(--fs-sm);

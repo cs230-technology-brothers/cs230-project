@@ -155,6 +155,14 @@ export function Timeline({
     }
   }, [jump, events, hasNextPage, isFetchingNextPage, fetchNextPage, q.isPending]);
   const visible = events.filter(shown);
+  const runStart = new Set(
+    visible
+      .filter((e, i) => {
+        const prev = visible[i - 1];
+        return driving.has(e.seq) && !(prev && driving.has(prev.seq));
+      })
+      .map((e) => e.seq),
+  );
   const FILTERS: { key: Filter; label: string }[] = [
     { key: "all", label: "All" },
     { key: "ai", label: "AI-like only" },
@@ -253,7 +261,11 @@ export function Timeline({
                   </td>
                   <td className="col-cap">{CAPTURE[e.kind]}</td>
                   <td className={`cmd${e.kind === "exec" ? " cmd--context" : ""}`}>
-                    {driving.has(e.seq) && <span className="cmd-flag">Triggered the alert</span>}
+                    {driving.has(e.seq) && (
+                      <span className={runStart.has(e.seq) ? "cmd-flag" : "sr-only"}>
+                        Triggered the alert
+                      </span>
+                    )}
                     <CommandText text={e.text} />
                     <CommandNotes e={e} />
                   </td>

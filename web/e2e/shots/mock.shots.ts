@@ -86,11 +86,18 @@ const LINES: [string, "typed_line" | "shell_c", number | null][] = [
   ["ls", "typed_line", 0.15],
 ];
 
-function events(): S["EventItem"][] {
+// A human-like session: the same lines, typed, with low scores.
+const HUMAN_LINES: typeof LINES = LINES.map(([text, , p]) => [
+  text,
+  "typed_line",
+  p === null ? null : Math.min(p, 0.62) * 0.4,
+]);
+
+function events(lines = LINES): S["EventItem"][] {
   const lo = (p: number) => Math.max(-6, Math.min(6, Math.log(p / (1 - p))));
   const kept: number[] = [];
   let cusum = 0;
-  return LINES.map(([text, kind, p], i) => {
+  return lines.map(([text, kind, p], i): S["EventItem"] => {
     const scored = p !== null;
     if (scored) {
       kept.push(lo(p));
@@ -113,9 +120,8 @@ function events(): S["EventItem"][] {
       trace: { cusum: kept.length ? cusum : null, n_kept: kept.length, rolling },
       truncated: false,
       ts: at(i * 23),
-      verdict:
-        p === null ? null : p >= THR.alert ? "ai" : p >= THR.balanced ? "uncertain" : "human",
-    } as S["EventItem"];
+      verdict: p === null ? null : p >= THR.alert ? "ai" : p >= THR.balanced ? "lean_ai" : "human",
+    };
   });
 }
 
@@ -185,13 +191,8 @@ const HOT = summary(0, {
     updated_at: at(184),
   },
 });
-const SESSIONS = [
-  HOT,
-  summary(1),
-  summary(2),
-  summary(3, { score: null, n_events: 0 }),
-  summary(4),
-];
+const HUMAN = summary(1);
+const SESSIONS = [HOT, HUMAN, summary(2), summary(3, { score: null, n_events: 0 }), summary(4)];
 
 function alert(
   s: S["SessionSummary"],
@@ -392,27 +393,54 @@ async function mock(page: Page, packages: S["SensorPackages"] = PACKAGES) {
     }
     if (p === "/api/v1/sessions")
       return json(r, { items: SESSIONS, next_cursor: null, release: RELEASE });
+    const human = p.startsWith(`/api/v1/sessions/${HUMAN.id}`);
     if (/\/api\/v1\/sessions\/[^/]+\/events$/.test(p))
       return json(r, {
         command_thresholds: THR,
-        items: events(),
+        items: events(human ? HUMAN_LINES : LINES),
         next_after_seq: null,
         release: RELEASE,
       });
     if (/\/api\/v1\/sessions\/[^/]+\/strip$/.test(p))
       return json(r, {
-        items: events().map((e) => ({
+        items: events(human ? HUMAN_LINES : LINES).map((e) => ({
           band:
-            e.scoring !== "scored" ? "not_scored" : e.verdict === "ai" ? "very_likely" : "unlikely",
+            e.scoring !== "scored"
+              ? "not_scored"
+              : e.verdict === "ai"
+                ? "very_likely"
+                : e.verdict === "lean_ai"
+                  ? "unclear"
+                  : "unlikely",
           seq: e.seq,
           trace: e.trace,
         })),
         truncated: false,
       });
+    if (human)
+      return json(r, {
+        ...HUMAN,
+        activity: null,
+        counts: {
+          exec: 40,
+          nested: 0,
+          pieces_failed: 0,
+          pieces_masked: 1,
+          pieces_scored: 15,
+          pieces_skipped: 0,
+          quarantined: 0,
+          shell_c: 0,
+          typed_line: 16,
+          unscored: 1,
+        },
+        parent_session_id: null,
+        release: RELEASE,
+        root_session_id: HUMAN.session_id,
+      });
     if (p.startsWith("/api/v1/sessions/"))
       return json(r, {
         ...HOT,
-        activity: { driving_seqs: [8], onset_seq: 4, trigger: "rolling", trigger_seq: 8 },
+        activity: { driving_seqs: [6, 7, 8], onset_seq: 4, trigger: "rolling", trigger_seq: 8 },
         counts: {
           exec: 61,
           nested: 0,
@@ -467,6 +495,45 @@ test("mocked screens", async ({ page }) => {
     ["41-session-detail-narrow", `/sessions/${HOT.id}`],
   ] as const) {
     await shoot(page, name, path);
+  }
+});
+
+async function themed(page: Page, theme: string, path: string) {
+  await page.goto("/login");
+  await page.evaluate((t) => {
+    localStorage.setItem("rogue-theme", t);
+  }, theme);
+  await page.goto(path);
+  await page.waitForLoadState("networkidle");
+  await page.waitForTimeout(300);
+}
+
+// The unified detail page: drawer open, Close as menu open, a human-like session, 390 px.
+test("detail page", async ({ page }) => {
+  test.setTimeout(120_000);
+  await mock(page);
+  const out = `${OUT}/detail`;
+  for (const [w, h, sfx] of [
+    [1440, 900, ""],
+    [390, 844, "-narrow"],
+  ] as const) {
+    await page.setViewportSize({ width: w, height: h });
+    for (const theme of ["dark", "light"]) {
+      await themed(page, theme, `/alerts/${ALERT_ID}`);
+      await capture(page, `${out}/20-alert${sfx}-${theme}`);
+      await page.getByRole("button", { name: "Technical details" }).click();
+      await page.getByRole("dialog").waitFor();
+      await page.waitForTimeout(300);
+      await page.screenshot({ path: `${out}/21-drawer${sfx}-${theme}.png` });
+      await page.keyboard.press("Escape");
+      await page.locator("summary", { hasText: "Close as" }).click();
+      await page.screenshot({ path: `${out}/22-close-as${sfx}-${theme}.png` });
+      await page.keyboard.press("Escape");
+      await themed(page, theme, `/sessions/${HUMAN.id}`);
+      await capture(page, `${out}/40-human${sfx}-${theme}`);
+      await themed(page, theme, `/sessions/${HOT.id}`);
+      await page.locator(".strip-wrap").screenshot({ path: `${out}/30-strip${sfx}-${theme}.png` });
+    }
   }
 });
 
