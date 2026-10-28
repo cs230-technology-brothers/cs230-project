@@ -3,6 +3,7 @@ import userEvent from "@testing-library/user-event";
 import { axe } from "jest-axe";
 import { HttpResponse, http } from "msw";
 import { describe, expect, it } from "vitest";
+import type { S } from "../api/queries";
 import { HOST, signedIn } from "../test/fixtures";
 import { renderApp } from "../test/render";
 import { server } from "../test/server";
@@ -37,6 +38,8 @@ const SILENT = {
   ...HOST,
   id: "h2",
   name: "lab-vm-2",
+  state: "silent" as const,
+  cause: "No report for 2 h.",
   health: {
     status: "silent" as const,
     conditions: [{ code: "silent" as const, message: "No contact for 2 h" }],
@@ -54,16 +57,42 @@ describe("hosts", () => {
     const { container } = renderApp("/hosts");
     const row = (await screen.findByRole("rowheader", { name: "lab-vm-2" })).closest("tr")!;
     expect(within(row).getByText("Silent")).toBeInTheDocument();
-    expect(
-      within(row).getByText(/Check that the sensor is running and can reach the server/),
-    ).toBeInTheDocument();
+    expect(within(row).getByText("No report for 2 h.")).toBeInTheDocument();
+    expect(within(row).getByText(/Check that the sensor service is running/)).toBeInTheDocument();
+    expect(within(row).getByText("sudo rogue-sensor status").tagName).toBe("CODE");
     expect(screen.getByText(/1 needs attention/)).toBeInTheDocument();
     expect(screen.queryByRole("button", { name: "Add host" })).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: /Actions for/ })).not.toBeInTheDocument();
     expect(await axe(container)).toHaveNoViolations();
   });
 
+  it("counts reporting, silent, pending and test hosts from the server state", async () => {
+    const row = (id: string, state: S["Host"]["state"]) => ({ ...HOST, id, name: id, state });
+    server.use(
+      ...signedIn("analyst"),
+      http.get("/api/v1/hosts", () =>
+        HttpResponse.json({
+          items: [
+            row("a", "healthy"),
+            row("b", "warning"),
+            row("c", "silent"),
+            row("d", "not_enrolled"),
+            row("e", "revoked"),
+            row("f", "test"),
+          ],
+          next_cursor: null,
+        }),
+      ),
+    );
+    renderApp("/hosts");
+    const tiles = await screen.findByRole("list", { name: "Hosts by state" });
+    const counts = within(tiles)
+      .getAllByRole("listitem")
+      .map((li) => li.textContent);
+    expect(counts).toEqual(["Reporting2", "Silent1", "Pending2", "Test1"]);
+  });
+
   it("splits pending into not enrolled, token revoked and test, each with a cause line", async () => {
-    const pending = { status: "pending" as const, conditions: [] };
     server.use(
       ...signedIn("analyst"),
       http.get("/api/v1/hosts", () =>
@@ -73,18 +102,27 @@ describe("hosts", () => {
               ...HOST,
               id: "n1",
               name: "fresh-vm",
-              health: pending,
+              state: "not_enrolled",
+              cause: "The enrollment token has not been used yet.",
               last_seen_at: null,
               n_sessions: 0,
               host_token: { status: "none" },
             },
-            { ...HOST, id: "n2", name: "old-vm", health: pending, host_token: { status: "none" } },
+            {
+              ...HOST,
+              id: "n2",
+              name: "old-vm",
+              state: "revoked",
+              cause: "Disconnected by an admin.",
+              host_token: { status: "none" },
+            },
             {
               ...HOST,
               id: "n3",
               name: "replay",
               kind: "replay" as const,
-              health: pending,
+              state: "test",
+              cause: "Replayed sessions, no sensor.",
               host_token: { status: "none" },
             },
           ],
@@ -97,48 +135,103 @@ describe("hosts", () => {
       (await screen.findByRole("rowheader", { name: new RegExp(name) })).closest("tr")!;
     const fresh = await row("fresh-vm");
     expect(within(fresh).getByText("Not enrolled yet")).toBeInTheDocument();
-    expect(within(fresh).getByText(/Add a token and enroll the sensor/)).toBeInTheDocument();
+    expect(
+      within(fresh).getByText("The enrollment token has not been used yet."),
+    ).toBeInTheDocument();
+    expect(within(fresh).getByText(/Install the sensor with a new token/)).toBeInTheDocument();
     const old = await row("old-vm");
-    expect(within(old).getByText("Token revoked")).toBeInTheDocument();
-    expect(within(old).getByText(/Issue a new token to re-enroll/)).toBeInTheDocument();
+    expect(within(old).getByText("Disconnected")).toBeInTheDocument();
+    expect(within(old).getByText("Disconnected by an admin.")).toBeInTheDocument();
+    expect(within(old).getByText(/use Re-enroll/)).toBeInTheDocument();
     const test = await row("replay");
     expect(within(test).getByText("Test (replay)")).toBeInTheDocument();
     expect(within(test).getByText("Test")).toBeInTheDocument();
-    expect(screen.queryByText("Pending")).not.toBeInTheDocument();
   });
 
-  it("gives a cause and fix per condition, one coarse unit of time, and details on demand", async () => {
-    const recent = new Date(Date.now() - 566 * 60_000).toISOString();
+  it("opens a drawer with tokens, versions, capture stats, raw JSON on demand and history", async () => {
+    const host = {
+      ...SILENT,
+      first_seen_at: "2026-10-20T08:00:00Z",
+      clock_skew_s: 2,
+      capture_stats: { lost: 3, truncated: 1, custom_counter: { a: 1 } },
+      host_token: { status: "active" as const, expires_at: "2027-01-01T00:00:00Z" },
+    };
     server.use(
       ...signedIn("analyst"),
-      http.get("/api/v1/hosts", () =>
+      http.get("/api/v1/hosts", () => HttpResponse.json({ items: [host], next_cursor: null })),
+      http.get("/api/v1/hosts/h2", () => HttpResponse.json(host)),
+    );
+    const { container } = renderApp("/hosts");
+    await userEvent.click(await screen.findByRole("button", { name: "lab-vm-2" }));
+
+    const drawer = await screen.findByRole("dialog", { name: "lab-vm-2" });
+    expect(drawer).toHaveTextContent("Sensor version0.3.0");
+    expect(drawer).toHaveTextContent("Scrubber versionscrub-3");
+    expect(drawer).toHaveTextContent("Sensor tokenactive, until");
+    expect(drawer).toHaveTextContent("Events lost by the kernel3");
+    expect(drawer).toHaveTextContent("custom_counter");
+    expect(within(drawer).getByRole("heading", { name: "Enrollment history" })).toBeInTheDocument();
+    expect(within(drawer).getByText("Sensor first connected")).toBeInTheDocument();
+    const raw = within(drawer).getByText("Raw capture data").closest("details")!;
+    expect(raw).not.toHaveAttribute("open");
+    expect(raw).toHaveTextContent('"lost": 3');
+    expect(await axe(container)).toHaveNoViolations();
+
+    await userEvent.click(within(drawer).getByRole("button", { name: "Close" }));
+    expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
+  });
+
+  it("re-enrolls from the row menu and shows the new token once", async () => {
+    server.use(
+      ...signedIn("admin"),
+      http.get("/api/v1/hosts", () => HttpResponse.json({ items: [HOST], next_cursor: null })),
+      http.post("/api/v1/hosts/:id/enrollment-tokens", () =>
         HttpResponse.json({
-          items: [
-            {
-              ...SILENT,
-              last_seen_at: recent,
-              health: {
-                status: "silent" as const,
-                conditions: [{ code: "silent" as const, message: "Nothing received for 566 min" }],
-              },
-            },
-          ],
-          next_cursor: null,
+          enrollment_token: SECRET,
+          expires_at: "2099-01-01T00:00:00Z",
+          host_id: HOST.id,
         }),
       ),
+      packages(PACKAGES),
     );
     renderApp("/hosts");
-    const row = (await screen.findByRole("rowheader", { name: /lab-vm-2/ })).closest("tr")!;
+    await userEvent.click(
+      await screen.findByLabelText("Actions for lab-vm-1", { selector: "summary" }),
+    );
+    await userEvent.click(screen.getByText("Re-enroll"));
+    const reveal = await screen.findByRole("region", { name: "Enrollment token for lab-vm-1" });
+    expect(within(reveal).getByLabelText("Enrollment token")).toHaveValue(SECRET);
+  });
+
+  it("disconnects only after a confirmation that explains the consequence", async () => {
+    let revoked = 0;
+    server.use(
+      ...signedIn("admin"),
+      http.get("/api/v1/hosts", () => HttpResponse.json({ items: [HOST], next_cursor: null })),
+      http.post("/api/v1/hosts/:id/revoke", () => {
+        revoked++;
+        return HttpResponse.json({ host_tokens: 1, enrollment_tokens: 0 });
+      }),
+    );
+    renderApp("/hosts");
+    await userEvent.click(
+      await screen.findByLabelText("Actions for lab-vm-1", { selector: "summary" }),
+    );
+    await userEvent.click(screen.getByText("Disconnect…"));
+    const dialog = await screen.findByRole("dialog", { name: "Disconnect lab-vm-1?" });
+    expect(dialog).toHaveTextContent("stops working immediately");
+    expect(dialog).toHaveTextContent("Sessions already recorded stay");
+    await userEvent.click(within(dialog).getByRole("button", { name: "Cancel" }));
+    expect(revoked).toBe(0);
+
+    await userEvent.click(screen.getByText("Disconnect…"));
+    await userEvent.click(
+      within(await screen.findByRole("dialog")).getByRole("button", { name: "Disconnect" }),
+    );
     expect(
-      within(row).getByText(/No report for 9 h\. Check that the sensor is running/),
+      await screen.findByText(/Disconnected lab-vm-1: revoked 1 host token/),
     ).toBeInTheDocument();
-    expect(row.querySelector(".cause, .conditions")).not.toHaveTextContent("566 min");
-    expect(screen.getByText(/1 needs attention/)).toBeInTheDocument();
-    const details = row.querySelector("details.host-details")!;
-    expect(details).not.toHaveAttribute("open");
-    expect(details).toHaveTextContent("0.3.0");
-    expect(details).toHaveTextContent("scrub-3");
-    expect(details).toHaveTextContent("Nothing received for 566 min");
+    expect(revoked).toBe(1);
   });
 
   it("lets an admin add a host and shows the enrollment token once", async () => {
