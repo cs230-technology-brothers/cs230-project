@@ -94,6 +94,7 @@ def test_required_secrets_abort_compose_and_optional_ones_do_not() -> None:
         ("api", "ROGUE_NAME_HMAC_KEY"),
         ("migrate", "ROGUE_DB_OWNER_PASSWORD"),
         ("api", "ROGUE_PUBLIC_URL"),
+        ("proxy", "ROGUE_PUBLIC_URL"),
         ("proxy", "ROGUE_HOSTNAME"),
     ]:
         assert env_of(service)[name].endswith(":?}"), (service, name)
@@ -267,7 +268,7 @@ def test_caddyfile_is_http_only() -> None:
     config = re.sub(r"#.*", "", CADDYFILE)
     assert "auto_https off" in config
     assert re.search(r"^:8080 \{$", config, re.M)
-    for gone in ("tls ", "redir", "https_port", "8443", "skip_install_trust", "ROGUE_TLS", "HSTS"):
+    for gone in ("tls ", "https_port", "8443", "skip_install_trust", "ROGUE_TLS", "HSTS"):
         assert gone not in config, gone
     assert "ROGUE_TLS" not in (DEPLOY / "compose.yaml").read_text()
     assert "caddy-data" not in (DEPLOY / "compose.yaml").read_text()
@@ -288,6 +289,19 @@ def test_caddy_answers_only_for_the_expected_hosts_before_any_route() -> None:
     assert "handle @badhost {\n\t\trespond 421" in CADDYFILE
     assert CADDYFILE.index("handle @badhost") < CADDYFILE.index("handle /api/v1/ingest/*")
     assert env_of("proxy")["ROGUE_HTTP_PORT"] == "${ROGUE_HTTP_PORT:-8080}"
+
+
+def test_caddy_redirects_only_page_navigations_to_the_public_url_after_the_host_guard() -> None:
+    config = re.sub(r"#.*", "", CADDYFILE)
+    assert config.count("redir ") == 1
+    assert "redir {$ROGUE_PUBLIC_URL}{uri} 308" in config
+    assert "method GET HEAD\n\t\theader Sec-Fetch-Mode navigate" in config
+    assert (
+        CADDYFILE.index("handle @badhost")
+        < CADDYFILE.index("handle @altorigin")
+        < CADDYFILE.index("handle /api/v1/ingest/*")
+    )
+    assert env_of("proxy")["ROGUE_PUBLIC_URL"] == "${ROGUE_PUBLIC_URL:?}"
 
 
 def test_ingest_routes_are_matched_before_the_general_api_route() -> None:

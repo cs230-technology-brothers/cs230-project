@@ -13,6 +13,7 @@ import pytest
 DEPLOY = Path(__file__).resolve().parents[2] / "deploy"
 IMAGE = "rogue-web:host-guard-test"
 HOSTNAME = "rogue.test"
+PUBLIC_URL = "http://localhost:8080"
 
 ALLOWED = [
     "localhost:8080",
@@ -43,15 +44,24 @@ def docker(*args: str, check: bool = True) -> str:
     return done.stdout.strip()
 
 
-def status(port: int, host: str, path: str) -> int:
+def fetch(
+    port: int, host: str, path: str, method: str = "GET", headers: dict[str, str] | None = None
+) -> tuple[int, str | None]:
     conn = http.client.HTTPConnection("127.0.0.1", port, timeout=5)
     try:
-        conn.putrequest("GET", path, skip_host=True)
+        conn.putrequest(method, path, skip_host=True)
         conn.putheader("Host", host)
+        for name, value in (headers or {}).items():
+            conn.putheader(name, value)
         conn.endheaders()
-        return conn.getresponse().status
+        response = conn.getresponse()
+        return response.status, response.getheader("Location")
     finally:
         conn.close()
+
+
+def status(port: int, host: str, path: str) -> int:
+    return fetch(port, host, path)[0]
 
 
 @pytest.fixture(scope="module")
@@ -63,7 +73,8 @@ def proxy_port() -> Iterator[int]:
     docker(
         *("run", "-d", "--rm", "--name", name, "--read-only", "--cap-drop", "ALL"),
         *("--tmpfs", "/data:uid=65532,gid=65532,mode=0700", "--tmpfs", "/config:uid=65532,gid=65532,mode=0700"),
-        *("-e", f"ROGUE_HOSTNAME={HOSTNAME}", "-e", "ROGUE_HTTP_PORT=8080", "-p", "127.0.0.1::8080", IMAGE),
+        *("-e", f"ROGUE_HOSTNAME={HOSTNAME}", "-e", "ROGUE_HTTP_PORT=8080", "-e", f"ROGUE_PUBLIC_URL={PUBLIC_URL}"),
+        *("-p", "127.0.0.1::8080", IMAGE),
     )
     try:
         port = int(docker("port", name, "8080/tcp").splitlines()[0].rsplit(":", 1)[1])
@@ -90,3 +101,36 @@ def test_an_expected_host_is_served(proxy_port: int, host: str) -> None:
 @pytest.mark.parametrize("path", ["/", "/healthz", "/api/v1/ingest/events"])
 def test_any_other_host_gets_421_before_any_route(proxy_port: int, host: str, path: str) -> None:
     assert status(proxy_port, host, path) == 421
+
+
+NAVIGATE = {"Sec-Fetch-Mode": "navigate"}
+
+
+@pytest.mark.parametrize("host", ["127.0.0.1:8080", "127.0.0.1", f"{HOSTNAME}:8080", HOSTNAME, "localhost"])
+def test_a_page_navigation_on_another_allowed_host_goes_to_the_public_url(proxy_port: int, host: str) -> None:
+    assert fetch(proxy_port, host, "/login?next=%2Fhosts", headers=NAVIGATE) == (
+        308,
+        f"{PUBLIC_URL}/login?next=%2Fhosts",
+    )
+
+
+def test_a_page_navigation_on_the_public_host_is_served(proxy_port: int) -> None:
+    assert fetch(proxy_port, "localhost:8080", "/login", headers=NAVIGATE) == (200, None)
+
+
+@pytest.mark.parametrize("path", ["/", "/healthz", "/api/v1/auth/login", "/api/v1/ingest/events"])
+@pytest.mark.parametrize("headers", [{}, {"Sec-Fetch-Mode": "cors"}, {"Sec-Fetch-Mode": "same-origin"}])
+def test_other_requests_on_another_allowed_host_are_never_redirected(
+    proxy_port: int, path: str, headers: dict[str, str]
+) -> None:
+    for host in ("127.0.0.1:8080", "proxy:8080"):
+        assert fetch(proxy_port, host, path, headers=headers)[0] != 308
+
+
+@pytest.mark.parametrize("method", ["POST", "PUT", "DELETE"])
+def test_other_methods_are_not_redirected(proxy_port: int, method: str) -> None:
+    assert fetch(proxy_port, "127.0.0.1:8080", "/login", method, NAVIGATE)[0] != 308
+
+
+def test_the_host_guard_still_comes_first(proxy_port: int) -> None:
+    assert fetch(proxy_port, "evil.example", "/login", headers=NAVIGATE) == (421, None)

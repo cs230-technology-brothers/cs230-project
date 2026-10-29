@@ -8,7 +8,9 @@ export function loginMessage(error: unknown): string {
     case 401:
       return "The email or password is wrong.";
     case 403:
-      return "The server refused the request. Reload the page and try again.";
+      return error.code === "csrf"
+        ? "This page was opened at a different address than the server expects. Open the console at its usual address and sign in there."
+        : "The server refused the request. Reload the page and try again.";
     case 422:
       return "Enter an email and a password.";
     case 429:
