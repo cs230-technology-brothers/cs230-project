@@ -25,9 +25,9 @@
 		respond 421
 	}
 
-	# Page loads on another allowed Host (127.0.0.1, a VS Code forwarded port) go to the public URL: the api accepts
-	# login only from that origin, and the session cookie is per host. Only browser navigations; API, ingest and
-	# sensor traffic is never redirected. Without ROGUE_PUBLIC_URL (proxy tests) nothing matches.
+	# Page loads on another allowed Host (e.g. 127.0.0.1) go to the public URL: the api accepts login only from that
+	# origin, and the session cookie is per host. Only browser navigations; API, ingest and sensor traffic is never
+	# redirected. Without ROGUE_PUBLIC_URL (proxy tests) nothing matches.
 	@altorigin {
 		method GET HEAD
 		header Sec-Fetch-Mode navigate
