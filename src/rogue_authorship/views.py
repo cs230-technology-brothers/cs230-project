@@ -30,17 +30,17 @@ def check_eval_only(config: dict, allow_missing_use: bool = False) -> dict[str, 
     """Where the source modules on this branch and the config's EVAL_ONLY / BASELINE disagree: {source: (branch, run)}.
 
     Raises ValueError if a source the branch marks `eval_only` is not in EVAL_ONLY (it would be trained on), and if a
-    source declares no `use`. allow_missing_use: warn instead and check only the sources that declare one, so the
-    config's EVAL_ONLY is the only guard for the rest. Only compares sources that declare a `use`.
+    source declares no `use`. allow_missing_use: warn instead, but only while no source declares a `use` (the config's
+    EVAL_ONLY is then the only guard); once any source declares one, every source lacking it raises regardless.
     """
     from rogue_data.source import all_ids, declaration
 
     uses = {s: getattr(declaration(s), "use", None) for s in all_ids()}
     missing = sorted(s for s, use in uses.items() if use is None)
-    if missing and not allow_missing_use:
+    if missing and (not allow_missing_use or len(missing) < len(uses)):
         raise ValueError(f"no `use` declared for {missing}: cannot check EVAL_ONLY / BASELINE")
     if missing:
-        print(f"warning: {len(missing)} source(s) declare no `use`; only EVAL_ONLY / BASELINE hold them back")
+        print(f"warning: no source declares `use`; only EVAL_ONLY / BASELINE hold the {len(missing)} back")
     uses = {s: use for s, use in uses.items() if use is not None}
     held_back = {s: use for s, use in uses.items() if use in ("eval_only", "baseline")}
     run = {s: "eval_only" for s in config["EVAL_ONLY"]} | {s: "baseline" for s in config["BASELINE"]}

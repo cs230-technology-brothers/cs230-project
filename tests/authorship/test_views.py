@@ -184,20 +184,24 @@ def declare(monkeypatch):
 
 
 def test_check_eval_only_missing_use(declare, capsys):
-    declare({"hum": "train", "held": None})
-    with pytest.raises(ValueError, match=r"no `use` declared for \['held'\]"):
+    declare({"hum": None, "held": None})
+    with pytest.raises(ValueError, match=r"no `use` declared for \['held', 'hum'\]"):
         views.check_eval_only(CONFIG)
     assert views.check_eval_only(CONFIG, allow_missing_use=True) == {}
-    assert "1 source(s) declare no `use`" in capsys.readouterr().out
+    assert "no source declares `use`" in capsys.readouterr().out
+
+
+def test_check_eval_only_opt_out_expires(declare):
+    declare({"hum": "train", "held": None})
+    for allow in (False, True):
+        with pytest.raises(ValueError, match=r"no `use` declared for \['held'\]"):
+            views.check_eval_only(CONFIG, allow_missing_use=allow)
 
 
 def test_check_eval_only_trained_on(declare):
     declare({"hum": "train", "held": "eval_only", "bot": "eval_only"})
     with pytest.raises(ValueError, match=r"not in EVAL_ONLY: \['bot'\]"):
         views.check_eval_only(CONFIG)
-    declare({"hum": "train", "held": "eval_only", "bot": "eval_only", "x": None})
-    with pytest.raises(ValueError, match=r"not in EVAL_ONLY: \['bot'\]"):
-        views.check_eval_only(CONFIG, allow_missing_use=True)
 
 
 def test_check_eval_only_agrees(declare):
