@@ -4,6 +4,7 @@ A release `authorship-<run>` has the asset `authorship-<run>.tar.gz`, which unpa
 with only the files needed to use and evaluate the models (see bundle()). Downloads are cached in `runs/releases/`.
 """
 
+import fcntl
 import gzip
 import hashlib
 import json
@@ -222,7 +223,8 @@ def ensure_run(tag_or_path: str | Path | None = None) -> Path:
     """A run dir to load: an existing path as is (it must be complete()), or a release tag (default DEFAULT_RELEASE).
 
     For a tag, runs/authorship/<run>/ if it is already there and complete; otherwise the release is downloaded
-    (unless runs/releases/ has it), verified against its pinned SHA256 in RELEASES and unpacked.
+    (unless runs/releases/ has it), verified against its pinned SHA256 in RELEASES and unpacked. Concurrent pulls
+    of one tag wait on the lock file runs/releases/<tag>.lock, so only the first downloads and unpacks.
     """
     spec = tag_or_path or DEFAULT_RELEASE
     if Path(spec).exists():
@@ -236,13 +238,18 @@ def ensure_run(tag_or_path: str | Path | None = None) -> Path:
     run_dir = RUNS_DIR / run_name(tag)
     if complete(run_dir):
         return run_dir
-    if run_dir.exists():
-        raise FileExistsError(f"{run_dir} exists but is incomplete; move it away to unpack release {tag}")
-    tarball = CACHE_DIR / f"{tag}.tar.gz"
-    if not tarball.exists() or sha256(tarball) != RELEASES[tag]:
-        tarball = download(tag)
-    verify(tarball, RELEASES[tag])
-    return extract(tarball, RUNS_DIR)
+    CACHE_DIR.mkdir(parents=True, exist_ok=True)
+    with open(CACHE_DIR / f"{tag}.lock", "w") as lock:
+        fcntl.flock(lock, fcntl.LOCK_EX)  # released when the file closes, also if the process dies
+        if complete(run_dir):
+            return run_dir
+        if run_dir.exists():
+            raise FileExistsError(f"{run_dir} exists but is incomplete; move it away to unpack release {tag}")
+        tarball = CACHE_DIR / f"{tag}.tar.gz"
+        if not tarball.exists() or sha256(tarball) != RELEASES[tag]:
+            tarball = download(tag)
+        verify(tarball, RELEASES[tag])
+        return extract(tarball, RUNS_DIR)
 
 
 def publish(tag: str) -> None:

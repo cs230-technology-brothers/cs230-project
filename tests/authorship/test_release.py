@@ -1,8 +1,13 @@
 import io
 import json
 import os
+import shutil
 import subprocess
 import tarfile
+import threading
+import time
+from concurrent.futures import ThreadPoolExecutor
+from pathlib import Path
 
 import pandas as pd
 import pytest
@@ -224,7 +229,7 @@ def test_ensure_run_downloads(run_dir, tmp_path, monkeypatch):
 
     def download(tag):
         downloads.append(tag)
-        release.CACHE_DIR.mkdir(parents=True)
+        release.CACHE_DIR.mkdir(parents=True, exist_ok=True)
         return out.rename(release.CACHE_DIR / out.name)
 
     monkeypatch.setattr(release, "download", download)
@@ -232,6 +237,31 @@ def test_ensure_run_downloads(run_dir, tmp_path, monkeypatch):
     assert run == tmp_path / "runs" / "authorship" / RUN and release.complete(run)
     assert downloads == [TAG]
     assert release.ensure_run(TAG) == run and downloads == [TAG]
+
+
+def test_ensure_run_concurrent(run_dir, tmp_path, monkeypatch):
+    out = release.pack(run_dir, tmp_path / "published")
+    monkeypatch.setattr(release, "RUNS_DIR", tmp_path / "runs" / "authorship")
+    monkeypatch.setattr(release, "CACHE_DIR", tmp_path / "runs" / "releases")
+    monkeypatch.setitem(release.RELEASES, TAG, release.sha256(out))
+    downloads = []
+    start = threading.Barrier(4)
+
+    def download(tag):
+        downloads.append(tag)
+        time.sleep(0.2)  # widen the window in which an unlocked second pull would start its own
+        return Path(shutil.copy(out, release.CACHE_DIR / out.name))
+
+    def pull():
+        start.wait()
+        return release.ensure_run(TAG)
+
+    monkeypatch.setattr(release, "download", download)
+    with ThreadPoolExecutor(4) as pool:
+        runs = [f.result() for f in [pool.submit(pull) for _ in range(4)]]
+    assert runs == [tmp_path / "runs" / "authorship" / RUN] * 4 and release.complete(runs[0])
+    assert downloads == [TAG]
+    assert [p.name for p in release.RUNS_DIR.iterdir()] == [RUN]  # no temporary dir left
 
 
 def test_ensure_run_bad_download(run_dir, tmp_path, monkeypatch):
