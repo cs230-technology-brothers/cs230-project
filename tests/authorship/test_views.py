@@ -1,5 +1,6 @@
 import json
 import string
+from types import SimpleNamespace
 
 import pandas as pd
 import pyarrow as pa
@@ -137,6 +138,43 @@ def test_predictions_mismatch(run_dir, data_dir, tmp_path):
         views.write_views(run_dir, data_dir, tmp_path / "out")
     assert saved["source"].iloc[0] in str(error.value) and "just data" in str(error.value)
     assert not (tmp_path / "out").exists()
+
+
+@pytest.fixture
+def declare(monkeypatch):
+    """Replace the branch's sources with {source: use}; a None use declares none."""
+    import rogue_data.source
+
+    def declare(uses):
+        monkeypatch.setattr(rogue_data.source, "all_ids", lambda: sorted(uses))
+        decls = {s: SimpleNamespace() if u is None else SimpleNamespace(use=u) for s, u in uses.items()}
+        monkeypatch.setattr(rogue_data.source, "declaration", decls.__getitem__)
+
+    return declare
+
+
+def test_check_eval_only_missing_use(declare, capsys):
+    declare({"hum": "train", "held": None})
+    with pytest.raises(ValueError, match=r"no `use` declared for \['held'\]"):
+        views.check_eval_only(CONFIG)
+    assert views.check_eval_only(CONFIG, allow_missing_use=True) == {}
+    assert "1 source(s) declare no `use`" in capsys.readouterr().out
+
+
+def test_check_eval_only_trained_on(declare):
+    declare({"hum": "train", "held": "eval_only", "bot": "eval_only"})
+    with pytest.raises(ValueError, match=r"not in EVAL_ONLY: \['bot'\]"):
+        views.check_eval_only(CONFIG)
+    declare({"hum": "train", "held": "eval_only", "bot": "eval_only", "x": None})
+    with pytest.raises(ValueError, match=r"not in EVAL_ONLY: \['bot'\]"):
+        views.check_eval_only(CONFIG, allow_missing_use=True)
+
+
+def test_check_eval_only_agrees(declare):
+    declare({"hum": "train", "bot": "train", "held": "eval_only", "base": "baseline"})
+    assert views.check_eval_only(CONFIG) == {}
+    declare({"hum": "train", "bot": "train", "held": "eval_only", "base": "train"})
+    assert views.check_eval_only(CONFIG) == {"base": ("train", "baseline")}
 
 
 def test_missing_source(run_dir, data_dir):

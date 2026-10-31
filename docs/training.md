@@ -60,7 +60,7 @@ flowchart TD
     S10 --> S11["§11 Publishing<br/>(see releases.md)"]
 ```
 
-**§1 Load** (`views.check_eval_only`, `views.raw_files`, `views.load_rows`). Reads every built table in `data/processed/` and `data/local/` except `BASELINE`, keeping rows whose `author` is human or ai. It drops keystrokes with `extra.entered == false` and commands with `extra.canary == true`, and sets `label = 1` for AI. It fails if a source that this branch marks `eval_only` is missing from `EVAL_ONLY`, so an eval-only source can never be trained on by accident.
+**§1 Load** (`views.check_eval_only`, `views.raw_files`, `views.load_rows`). Reads every built table in `data/processed/` and `data/local/` except `BASELINE`, keeping rows whose `author` is human or ai. It drops keystrokes with `extra.entered == false` and commands with `extra.canary == true`, and sets `label = 1` for AI. It fails if a source that this branch marks `eval_only` is missing from `EVAL_ONLY`, so an eval-only source can never be trained on by accident. It also fails if a source declares no `use`; while this branch's sources lack the field, §1 passes `allow_missing_use=True` and `EVAL_ONLY` alone holds them back.
 
 **§2 Mask and normalize** (`views.clean_rows` → `text.clean`). Applies the masks (sandbox paths → `<SANDBOX>`; harness submit calls and tmux keys are dropped), then strips, maps digits to `0` and truncates. It prints how often each mask hits, by author and source. See [model.md § Cleaning](model.md#cleaning).
 
