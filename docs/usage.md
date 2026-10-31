@@ -1,6 +1,6 @@
 # Using the models
 
-Score shell commands with the released models from the command line, the notebooks or Python. All commands run from `project/` and need the ML dependencies (`just setup-ml`) and access to the release (`gh auth login`; see [releases.md](releases.md)). The first use downloads the default release, `authorship-20261024-131347`.
+Score shell commands with the released models from the command line, the notebooks or Python. All commands run from `project/` and need the project environment (`uv sync`) and access to the release (`gh auth login`; see [releases.md](releases.md)). The first use downloads the default release, `authorship-20261024-131347`.
 
 ## Command line
 
@@ -11,7 +11,7 @@ just predict --mode one               # score the whole input as ONE command
 just predict --run runs/authorship/<run>   # another run dir or pinned release tag
 ```
 
-`just predict` runs `uv run --group ml python -m rogue_authorship predict`. Options:
+`just predict` runs `uv run python -m rogue_authorship predict`. Options:
 
 | Option | Default | Meaning |
 |---|---|---|
@@ -25,7 +25,7 @@ A short human session, run from `project/`:
 
 ```bash
 printf 'ls\ncd Downloads/\nls -l\ntar xzvf node-v20.11.1-linux-x64.tar.gz\nsl\nman tar\ncd ..\nvim .bashrc\nsource ~/.bashrc\n' \
-  | uv run --group ml python -m rogue_authorship predict
+  | uv run python -m rogue_authorship predict
 ```
 
 Output (the device is `cuda` or `cpu`, depending on your machine):
@@ -125,7 +125,7 @@ just authorship-views   # rebuild commands/windows.parquet into the run dir
 
 ## Python
 
-Run with the ML group from `project/` (for example `uv run --group ml python`, or a notebook on the project kernel):
+Run from `project/` (for example `uv run python`, or a notebook on the project kernel):
 
 ```python
 from rogue_authorship import MODEL, read_thresholds, verdict
@@ -149,5 +149,5 @@ verdict(0.5, t)  # "AI" (alert), "lean AI" (balanced only) or "human"
 ```
 
 - `logodds()` expects text that has already been through `clean()` (and `windows_of()` for windows). Raw text gives scores the model was never trained on.
-- `split_commands`, `clean` and `windows_of` are plain Python and need no ML dependencies.
+- `split_commands`, `clean` and `windows_of` are plain Python and do not import torch.
 - `predict()` returns a DataFrame with the columns above (`seen` unclipped, `P(AI)` unrounded). It raises `ValueError` for a mode other than `auto` or `one`, and returns an empty table for empty input.

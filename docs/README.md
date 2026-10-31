@@ -9,7 +9,7 @@ All paths are relative to `project/`, and every command runs from there.
 You need [uv](https://docs.astral.sh/uv/), [just](https://just.systems/) and the [GitHub CLI](https://cli.github.com) (`gh`), and your GitHub account needs access to the private repo `cs230-technology-brothers/cs230-project`.
 
 ```bash
-just setup-ml          # install the ml dependency group (torch, transformers, ...)
+uv sync                # install all dependencies, incl. torch (CUDA 13 wheel on Linux)
 gh auth login          # once per machine
 just models-pull       # download, verify and unpack the default release into runs/authorship/
 just predict           # paste shell commands, then press Ctrl-D on an empty line

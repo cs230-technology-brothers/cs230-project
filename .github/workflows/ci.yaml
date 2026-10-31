@@ -13,19 +13,30 @@ jobs:
     - name: Checkout
       uses: actions/checkout@v7
 
+    # The lock pins the CUDA torch wheels (several GB with the nvidia-* deps); free runner disk for them
+    - name: Free disk space
+      run: |
+        sudo rm -rf /usr/share/dotnet /usr/local/lib/android /opt/ghc
+        df -h /
+
     - name: Install uv
       uses: astral-sh/setup-uv@1c37ad07a6a961277cf70c0d37d6f313000f5884 # v10.3.0
       with:
         enable-cache: true
+        cache-dependency-glob: uv.lock
 
+    # Installs everything, so ty resolves every import
     - name: Install project
-      run: uv sync --locked
+      run: |
+        uv sync --locked
+        df -h /
 
     - name: Lint and type check
       run: |
         uv run ruff format --check
         uv run ruff check
         uv run ty check
+        uv run nbstripout --keep-id --verify notebooks/*.ipynb
 
     - name: Test
       run: uv run pytest

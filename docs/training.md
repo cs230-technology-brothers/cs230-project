@@ -4,7 +4,7 @@
 
 ## Prerequisites
 
-1. **ML dependencies**: `just setup-ml` (`uv sync --group ml`). On Linux this installs torch from the CUDA 13 index. Open the notebook with the project's `.venv` as the kernel.
+1. **Dependencies**: `uv sync`. On Linux this installs torch from the CUDA 13 index. Open the notebook with `just lab` (JupyterLab) or with the project's `.venv` as the kernel.
 2. **Data**: `just data` fetches, builds and tabulates every source into `data/processed/` (committed via Git LFS, so `git lfs pull` may already have them) and `data/local/` (not redistributable, built on your machine). Some sources need access or a manual step; check their notes in [data/SOURCES.md](../data/SOURCES.md). §1 prints the sources that are not built here, and the run records the ones it used in `config["sources"]`.
 3. **Hardware**:
    - §0–§7 and §10 run on the CPU.

@@ -17,7 +17,7 @@ def predict(run: str | None, mode: str, file: str | None) -> None:
         if sys.stdin.isatty():
             print("Paste shell commands, then press Ctrl-D on an empty line:", file=sys.stderr)
         text = sys.stdin.read()
-    from rogue_authorship.predict import Predictor  # needs the ml group
+    from rogue_authorship.predict import Predictor  # imports torch, so only on demand
 
     predictor = Predictor(run_dir)
     table = predictor.predict(text, mode)
