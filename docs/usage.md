@@ -66,9 +66,9 @@ Session rows use the **command** thresholds, and window rows use the window thre
 
 Keep these in mind when reading scores:
 
-- **Raw probabilities lean heavily towards AI.** The training data has about 52 AI commands per human command, so `P(AI)` = 0.9 can still be a human. Use the `alert` and `balanced` columns, not 0.5. The windows thresholds are tiny (balanced ≥ 0.0007) for the same reason.
+- **Raw probabilities are not calibrated.** `P(AI)` = 0.9 can still be a human (the commands alert threshold is 0.996), and the windows thresholds are tiny (balanced ≥ 0.0007). Use the `alert` and `balanced` columns, not 0.5.
 - **Human data is narrow.** Every human window, and most human commands, come from cyber-security exercises and one-liner corpora. Ordinary admin or developer work may look "AI" to the model. See [model.md § Limitations](model.md#limitations).
-- **Short commands are hard.** `ls`, `cd ..` and `git status` are written by humans and agents alike, so single-command scores are weak evidence. Windows and the session row are stronger.
+- **Short commands are hard.** `ls`, `cd ..` and `git status` are written by humans and agents alike, so single-command scores are weak evidence. Window and session rows don't fix this: window scores mostly reflect topic and source, and the session row's error rates haven't been measured (see [model.md § Limitations](model.md#limitations)).
 
 ### How `auto` splits a paste
 
