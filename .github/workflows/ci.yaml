@@ -24,6 +24,7 @@ jobs:
       with:
         enable-cache: true
         cache-dependency-glob: uv.lock
+        prune-cache: false  # keep the torch wheels between runs
 
     # Installs everything, so ty resolves every import
     - name: Install project
