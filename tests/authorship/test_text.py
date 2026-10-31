@@ -76,6 +76,22 @@ def test_clean():
     assert clean("   ", CONFIG) is None
 
 
+def test_clean_sandbox_masks():
+    # 02 §2's path masks with the review #50 lookbehind (a copy: the notebook is not importable)
+    paths = r"(?<![\w.~-])(?:/testbed\b|/workspace\b|/app/[0-9a-f]{8,}\b|/tmp/tmp[a-z0-9_]{8}\b)"
+    masks = [
+        [r"/home/nonroot/testbed\b", "<SANDBOX>"],
+        [paths, "<SANDBOX>"],
+        [r"(?<![\w.~-])/app\b(?![.\-])", "<SANDBOX>"],
+        [r"(?<![\w.~-])/output(?:/command_capture\.txt)?\b", "<SANDBOX>"],
+    ]
+    config = {"masks": masks, "MAX_CMD_CHARS": 300}
+    for kept in ["vim src/app/main.py", "cd ~/workspace", "ls build/output"]:
+        assert clean(kept, config) == kept
+    assert clean("cd /app && ls /testbed /workspace", config) == "cd <SANDBOX> && ls <SANDBOX> <SANDBOX>"
+    assert clean("ls > /output/command_capture.txt", config) == "ls > <SANDBOX>"
+
+
 def test_windows_of():
     assert windows_of(["a", "b", "c", "d", "e"], CONFIG) == ["a\nb\nc", "d\ne"]
     assert windows_of(["a", "b", "c", "d"], CONFIG) == ["a\nb\nc"]  # a last window of 1 command is dropped
