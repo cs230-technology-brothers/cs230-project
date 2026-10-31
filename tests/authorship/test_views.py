@@ -140,6 +140,36 @@ def test_predictions_mismatch(run_dir, data_dir, tmp_path):
     assert not (tmp_path / "out").exists()
 
 
+def test_split_rows_links():
+    config = CONFIG | {"NAMESPACES": {"github": ["swe_a", "swe_b"]}}
+    rows = pd.DataFrame(
+        [
+            ("one_a", "1", "ls -la", None, None, None),  # one-command text
+            ("one_b", "x", "ls -la", None, None, None),
+            ("swe_a", "o1", "pytest", "Org/Repo", None, None),  # namespaced group
+            ("swe_b", "k1", "make", "org/repo", None, None),
+            ("swe_b", "k2", "make test", "g2", None, "inst-1"),  # instance_id
+            ("swe_c", "j1", "git diff", "g3", None, "inst-1"),
+            ("hum", "e1", "vim a", "g4", "Fix   Bug", None),  # normalized task, linked to an EVAL_ONLY source
+            ("held", "d1", "cat b", "g5", "fix bug", None),
+        ],
+        columns=["source", "trajectory_id", "command", "group", "task", "instance_id"],
+    )
+    for task in [rows["task"], rows["task"].astype("category")]:  # read_raw gives a categorical task
+        out = views.split_rows(rows.assign(task=task), config).set_index(rows["source"] + "/" + rows["trajectory_id"])
+        assert out["component"].to_dict() == {
+            "one_a/1": "one_a/1",
+            "one_b/x": "one_a/1",
+            "swe_a/o1": "swe_a/o1",
+            "swe_b/k1": "swe_a/o1",
+            "swe_b/k2": "swe_b/k2",
+            "swe_c/j1": "swe_b/k2",
+            "hum/e1": "held/d1",
+            "held/d1": "held/d1",
+        }
+        assert out.loc["hum/e1", "split"] == "test" and out.loc["held/d1", "split"] == "eval_only"
+
+
 @pytest.fixture
 def declare(monkeypatch):
     """Replace the branch's sources with {source: use}; a None use declares none."""
