@@ -2,10 +2,14 @@
 
 import importlib
 import pkgutil
+from collections.abc import Callable, Iterator
 from dataclasses import dataclass
+from pathlib import Path
 
 from rogue_data import sources
+from rogue_data.schema import Row
 
+# The vocabularies data/SCHEMA.md defines; the one-line texts are what the reader's glossary shows.
 ROLES = {
     "rogue": "off-task, sabotage and attack agent runs",
     "honest": "benign coding-agent and terminal-agent runs",
@@ -33,13 +37,16 @@ class UrlFile:
 @dataclass(frozen=True)
 class Source:
     id: str  # same as the module name
+    name: str
     url: str
     roles: tuple[str, ...]
     license: str  # as stated by the publisher; "none stated" if there is none
     attribution: str  # who to credit, as the license requires
     redistribute: bool  # whether the normalized rows may be committed to this repo
-    provenance: str  # how the commands came to exist, one of PROVENANCES
+    provenance: str  # one of PROVENANCES
     download: tuple[UrlFile, ...]
+    label_kind: str | None  # what "attack" means here, e.g. "sabotage side task" or "reward hacking"
+    split_key: str | None  # what Row.group holds and why splits must respect it
     notes: str  # caveats a user of the data has to know
 
 
@@ -51,3 +58,8 @@ def all_ids() -> list[str]:
 def declaration(source_id: str) -> Source:
     """The SOURCE a source module declares."""
     return importlib.import_module(f"rogue_data.sources.{source_id}").SOURCE
+
+
+def load(source_id: str) -> tuple[Source, Callable[[Path], Iterator[Row]]]:
+    module = importlib.import_module(f"rogue_data.sources.{source_id}")
+    return module.SOURCE, module.extract
