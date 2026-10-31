@@ -9,7 +9,8 @@
 3. **Hardware**:
    - §0–§7 and §10 run on the CPU.
    - §8 (DistilBERT) and §9 (SetFit) need a CUDA GPU. Training uses `bf16=True`, so pick a GPU with bf16 support (Ampere or newer).
-   - The full run loads every source into memory, about 1.5M raw rows.
+   - The full run loads every source into memory: about 3.8M raw rows. Building the views (§1–§4) peaked at 1.0 GB RSS on 6 sources (405k raw rows); before `read_raw` stored each task once, that was 2.6 GB, and over 14 GB for all sources.
+   - Don't run several builds or runs in parallel: each one holds all of its sources in memory.
 
 For a quick end-to-end check, set `SMOKE = True` (see below). Smoke metrics mean nothing.
 

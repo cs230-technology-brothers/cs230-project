@@ -76,23 +76,32 @@ def read_raw(files: list[Path], keys: pd.DataFrame | None = None) -> pd.DataFram
     """Rows of the raw tables with 02 §1's filters, ordered by source, trajectory_id and step.
 
     Filters: `author` human or ai, no keystrokes that never ran (`extra.entered == false`), no canary-writing commands
-    (`extra.canary == true`). `label` is 1 for ai. keys: only rows matching its columns (e.g. source, trajectory_id).
+    (`extra.canary == true`). `label` is 1 for ai; `task` is categorical. keys: only rows matching its columns (e.g.
+    source, trajectory_id).
     """
     db = duckdb.connect()
     join = ""
     if keys is not None:
         db.register("keys", keys)
         join = "join keys k on " + " and ".join(f"r.{c} = k.{c}" for c in keys.columns)
+    paths = [str(f) for f in files]
+    # task text repeats on every row of a trajectory: keep one copy of each and per-row codes
+    tasks = db.execute(
+        "select distinct task from read_parquet(?, union_by_name = true) where task is not null order by task", [paths]
+    ).df()["task"]
+    db.register("tasks", pd.DataFrame({"code": range(len(tasks)), "task": tasks}))
     query = f"""
-        select r.source, r.trajectory_id, r.step, r.command, r.author, r.task, r.model, r.harness, r."group",
+        select r.source, r.trajectory_id, r.step, r.command, r.author, t.code as task, r.model, r.harness, r."group",
                json_extract_string(r.extra, '$.instance_id') as instance_id, (r.author = 'ai')::int as label
-        from read_parquet(?, union_by_name = true) r {join}
+        from read_parquet(?, union_by_name = true) r left join tasks t on r.task = t.task {join}
         where r.author in ('human', 'ai')
           and coalesce(json_extract_string(r.extra, '$.entered'), '') != 'false'
           and coalesce(json_extract_string(r.extra, '$.canary'), '') != 'true'
         order by r.source, r.trajectory_id, r.step
     """
-    return db.execute(query, [[str(f) for f in files]]).df()
+    rows = db.execute(query, [paths]).df()
+    rows["task"] = pd.Categorical.from_codes(rows["task"].fillna(-1).astype(int), categories=tasks)
+    return rows
 
 
 def load_rows(config: dict, data_dir: Path) -> pd.DataFrame:
