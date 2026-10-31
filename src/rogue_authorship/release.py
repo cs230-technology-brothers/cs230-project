@@ -4,7 +4,6 @@ A release `authorship-<run>` has the asset `authorship-<run>.tar.gz`, which unpa
 with only the files needed to use and evaluate the models (see bundle()). Downloads are cached in `runs/releases/`.
 """
 
-import fcntl
 import gzip
 import hashlib
 import json
@@ -240,7 +239,12 @@ def ensure_run(tag_or_path: str | Path | None = None) -> Path:
         return run_dir
     CACHE_DIR.mkdir(parents=True, exist_ok=True)
     with open(CACHE_DIR / f"{tag}.lock", "w") as lock:
-        fcntl.flock(lock, fcntl.LOCK_EX)  # released when the file closes, also if the process dies
+        try:
+            import fcntl
+
+            fcntl.flock(lock, fcntl.LOCK_EX)  # released when the file closes, also if the process dies
+        except ImportError:
+            pass  # native Windows has no fcntl: no lock, so concurrent pulls of one tag may race
         if complete(run_dir):
             return run_dir
         if run_dir.exists():
