@@ -8,10 +8,16 @@ setup-ml:
 format:
     uv run ruff format
 
+# Fails if a notebook has outputs or execution counts (`just nb-strip` fixes it): outputs can hold data/local text
 lint:
     uv run ruff format --check
     uv run ruff check
     uv run ty check
+    uv run nbstripout --keep-id --verify notebooks/*.ipynb
+
+# Strip outputs, execution counts and all notebook metadata but kernelspec from notebooks/*.ipynb, in place
+nb-strip:
+    uv run nbstripout --keep-id --extra-keys metadata.language_info notebooks/*.ipynb
 
 test:
     uv run pytest
