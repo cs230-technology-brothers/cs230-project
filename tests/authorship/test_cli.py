@@ -30,6 +30,20 @@ def test_expected_errors(monkeypatch, capsys, error):
         cli.main()
 
 
+def test_broken_pipe_exits_quietly(monkeypatch, capsys, tmp_path):
+    def ensure_run(tag):
+        raise BrokenPipeError(32, "Broken pipe")
+
+    monkeypatch.setattr(release, "ensure_run", ensure_run)
+    monkeypatch.setattr(sys, "argv", ["rogue_authorship", "pull"])
+    with open(tmp_path / "stdout", "w") as stdout:
+        monkeypatch.setattr(sys, "stdout", stdout)
+        with pytest.raises(SystemExit) as exit:
+            cli.main()
+    assert exit.value.code == 141
+    assert capsys.readouterr().err == ""
+
+
 def test_unexpected_errors_keep_traceback(monkeypatch):
     def ensure_run(tag):
         raise KeyError("bug")

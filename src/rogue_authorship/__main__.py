@@ -60,6 +60,11 @@ def main() -> None:
     args = parser.parse_args()
     try:
         run(args)
+        sys.stdout.flush()  # a closed pipe raises here, not at interpreter exit
+    except BrokenPipeError:
+        # e.g. `| head`: silence the final flush at exit and exit like SIGPIPE, as the Python docs recommend
+        os.dup2(os.open(os.devnull, os.O_WRONLY), sys.stdout.fileno())
+        sys.exit(141)
     except (OSError, RuntimeError, ValueError) as e:
         if args.debug or os.environ.get("ROGUE_DEBUG") == "1":
             raise
