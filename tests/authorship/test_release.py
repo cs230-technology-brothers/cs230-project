@@ -40,7 +40,19 @@ def run_dir(tmp_path):
         (run / name).write_bytes(name.encode())
     (run / "config.json").write_text(json.dumps({"git": "abc1234", "SEED": 0}))
     rows = [
-        dict(unit=unit, model=model, subset=subset, n=10, auroc=0.9, ap=0.9, macro_f1=0.8, t_f1=0.5, t_fpr=0.9)
+        dict(
+            unit=unit,
+            model=model,
+            subset=subset,
+            n=10,
+            n_human=4,
+            n_ai=6,
+            auroc=0.9,
+            ap=0.9,
+            macro_f1=0.8,
+            t_f1=0.5,
+            t_fpr=0.9,
+        )
         | {"tpr@fpr": 0.7, "fpr@fpr": 0.01}
         for unit in ["commands", "windows"]
         for model in [MODEL, "tfidf", "length"]
@@ -82,7 +94,8 @@ def test_pack(run_dir, tmp_path):
     digest = release.sha256(out)
     assert (tmp_path / "a" / f"{TAG}.sha256").read_text() == f"{digest}  {TAG}.tar.gz\n"
     notes = (tmp_path / "a" / f"{TAG}.notes.md").read_text()
-    assert digest in notes and "abc1234" in notes and "| windows | tfidf | eval_only |" in notes
+    assert digest in notes and "abc1234" in notes and "| windows | tfidf | eval_only | 4 | 6 | 0.9000 |" in notes
+    assert "| unit | model | subset | n_human | n_ai | auroc |" in notes
     assert "length" not in notes and "training_args" not in notes
 
     for path in run_dir.rglob("*"):

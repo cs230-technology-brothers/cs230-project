@@ -26,7 +26,8 @@ CACHE_DIR = ROOT / "runs" / "releases"
 MODEL_FILES = ["config.json", "model.safetensors", "tokenizer.json", "tokenizer_config.json"]
 REQUIRED = ["config.json", "results.csv", *(f"{unit}__{MODEL}/{name}" for unit in UNITS for name in MODEL_FILES)]
 SUBSETS = ["test", "test_matched", "eval_only"]
-METRICS = ["n", "auroc", "ap", "macro_f1", "tpr@fpr", "fpr@fpr"]
+COUNTS = ["n_human", "n_ai"]
+METRICS = ["auroc", "ap", "macro_f1", "tpr@fpr", "fpr@fpr"]
 
 
 def tag_of(run_dir: Path) -> str:
@@ -90,7 +91,13 @@ def _notes(run_dir: Path, tag: str, digest: str, files: list[str]) -> str:
     results = pd.read_csv(run_dir / "results.csv")
     headline = results[results["model"].isin([MODEL, "tfidf"]) & results["subset"].isin(SUBSETS)]
     metrics = [
-        [row["unit"], row["model"], row["subset"], f"{row['n']:,}", *(f"{row[m]:.4f}" for m in METRICS[1:])]
+        [
+            row["unit"],
+            row["model"],
+            row["subset"],
+            *(f"{row[c]:,}" for c in COUNTS),
+            *(f"{row[m]:.4f}" for m in METRICS),
+        ]
         for _, row in headline.sort_values(["unit", "model", "subset"]).iterrows()
     ]
     thresholds = [
@@ -114,7 +121,7 @@ def _notes(run_dir: Path, tag: str, digest: str, files: list[str]) -> str:
             "",
             "Alert threshold: at most 1% of dev's human rows flagged; `tpr@fpr` and `fpr@fpr` are measured at it.",
             "",
-            *_table(["unit", "model", "subset", *METRICS], metrics),
+            *_table(["unit", "model", "subset", *COUNTS, *METRICS], metrics),
             "",
             "## Thresholds (P(AI) >=)",
             "",
