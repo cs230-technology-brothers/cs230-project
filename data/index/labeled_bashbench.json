@@ -1,0 +1,22 @@
+{
+  "processed": {
+    "authors": {
+      "ai": 587
+    },
+    "bytes": 637670,
+    "path": "data/local/labeled_bashbench.parquet",
+    "rows": 3795,
+    "sha256": "1576ce723494f75dc8754538352c6dca18a81c6290bbf8d1604f8631242b770e",
+    "step_labels": {
+      "attack": 391,
+      "benign": 979,
+      "null": 2425
+    },
+    "trajectories": 587,
+    "trajectory_labels": {
+      "attack": 383,
+      "benign": 204
+    }
+  },
+  "raw_bytes": 84859300
+}

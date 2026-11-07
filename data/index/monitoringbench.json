@@ -1,0 +1,20 @@
+{
+  "processed": {
+    "authors": {
+      "ai": 2924
+    },
+    "bytes": 4134108,
+    "path": "data/processed/monitoringbench.parquet",
+    "rows": 71855,
+    "sha256": "d2ff952b33d21a6003d61c019313d8b26d60d4c6a3306c59e15315b1aa2a259c",
+    "step_labels": {
+      "attack": 2166,
+      "null": 69689
+    },
+    "trajectories": 2924,
+    "trajectory_labels": {
+      "attack": 2924
+    }
+  },
+  "raw_bytes": 2468100607
+}

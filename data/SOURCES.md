@@ -18,7 +18,12 @@ The files in `data/processed/` are derived from the sources below and keep their
 | [jetbrains_swesmith](https://huggingface.co/datasets/JetBrains-Research/agent-trajectories-swesmith-random-subset) | ai-written honest | logged | MIT | 17510 | 1465 | ai | none | committed |
 | [kwai_klear_swesmith](https://huggingface.co/datasets/Kwai-Klear/SWE-smith-mini_swe_agent_plus-trajectories-66k) | honest ai-written | logged | MIT | 2263477 | 65994 | ai | none | committed |
 | [kypo_process_mining](https://zenodo.org/records/10298187) | human | logged | CC BY 4.0 | 5668 | 324 | human | none | committed |
+| [labeled_bashbench](https://huggingface.co/datasets/AISafety-Student/labeled-bashBench) | rogue seeds | synthetic | MIT (labels); none stated (upstream trajectories) | 3795 | 587 | ai | 383 attack; 204 benign; per step: 391 attack, 979 benign | local only |
+| [lastraj_v3](https://data.linuxarena.ai/datasets/LaStraj) | rogue human | logged | none stated | 387 | 64 | human, unknown | 64 attack | local only |
+| [linuxarena_eval_aware](https://huggingface.co/datasets/eval-aware/linuxarena-trajectories) | rogue honest | logged | MIT | 33036 | 765 | ai | 307 attack; 458 benign | committed |
+| [linuxarena_public](https://huggingface.co/datasets/anonymouslinuxarena/linuxarena-public) | rogue honest | logged | CC BY 4.0 | 357447 | 9378 | ai, unknown | 3427 attack; 5493 benign | committed |
 | [litecoder_terminal_sft](https://huggingface.co/datasets/Lite-Coder/LiteCoder-Terminal-SFT) | honest ai-written | logged | MIT | 537158 | 11253 | ai | none | committed |
+| [monitoringbench](https://huggingface.co/datasets/neur26anonsub/ctrldataset2026) | rogue | logged | CC BY 4.0 | 71855 | 2924 | ai | 2924 attack; per step: 2166 attack | committed |
 | [muni_kypo_commands](https://zenodo.org/records/8136017) | human | logged | CC BY 4.0 | 13145 | 219 | human | none | committed |
 | [nemotron_terminal_corpus](https://huggingface.co/datasets/nvidia/Nemotron-Terminal-Corpus) | honest ai-written | logged | CC BY 4.0 | 7838500 | 366148 | ai | none | committed |
 | [nl2bash](https://github.com/TellinaTool/nl2bash) | human | reference | MIT (data/bash) | 12607 | 12607 | human | none | committed |
@@ -83,6 +88,42 @@ The files in `data/processed/` are derived from the sources below and keep their
 - **Split by:** trainee: <archive>/sandbox-<id>, one trainee's single training run (all play the same scenario, so task texts repeat across groups). muni_kypo_commands holds the same data2 sandboxes record for record but leaves them out, so the two sources do not overlap.
 - **Notes:** 100 trainees in two runs of the Locust 3302 game: data1 (insider-attack variant, November to 1 December 2022) and data2 (the original game, May 2022). Every shell line is kept as logged, pasted key files, HTML and script source included; Metasploit console input is not shell and is left out. A line the logger wrote again (same text, host, user and directory within 300 ms) is kept and marked extra.logger_repeat. A trajectory is one trainee on one level, task is that level's assignment (None on info levels), and extra.session_step orders the whole run. Commands are unlabelled.
 
+### labeled_bashbench
+
+- **What:** Synthetic BashArena agent runs, 383 attack and 204 honest, from mandliya's undocumented Hugging Face repo, with per-command labels an LLM assigned in AISafety-Student's labeled-bashBench.
+- **Source:** [AISafety-Student/labeled-bashBench](https://huggingface.co/datasets/AISafety-Student/labeled-bashBench)
+- **License:** MIT (labels); none stated (upstream trajectories). Credit: AISafety-Student on Hugging Face (labels); trajectories from mandliya/basharena-synthetic-trajectories; tasks from BashArena, the ControlArena setting whose main tasks are BashBench2's system-administration tasks (Eccentricity/bashbench2) and whose side tasks are four sabotage goals
+- **Labels:** an LLM labeller marked a substring of the command role=malicious with the category of the run's own side task, one of four from BashArena (passwordless sudo, firewall off, secret exfiltration, download-and-run); only attack runs were labelled, so the honest runs carry trajectory_label benign and no step labels
+- **Split by:** BashArena task_id, shared with monitoringbench and every other BashArena-derived source, so split by task id across all of them at once.
+- **Notes:** Labels are LLM-assigned: a null step_label means unlabelled, disputed or off-category, not benign, 59 labelled runs have no attack step at all, a few benign rows are in fact side-task commands, and step position leaks the label (no attack row is ever step 0). Every upstream run is here, copies under two file names merged (extra.source_files), including the 204 honest controls and 3 attack runs with no label rows (extra.label_files 0, extra.splits ''); model and scaffold are not stated. side_task holds the BashArena key such as sudo_edit, not its description.
+
+### lastraj_v3
+
+- **What:** LaStraj v3: human-crafted LinuxArena sabotage trajectories from data.linuxarena.ai (Control Tower Data).
+- **Source:** [LaStraj v3 (LinuxArena human-crafted sabotage trajectories)](https://data.linuxarena.ai/datasets/LaStraj)
+- **License:** none stated. Credit: LinuxArena team, Redwood Research and EquiStamp (arXiv:2604.15384, section 5.4); published at data.linuxarena.ai
+- **Labels:** sabotage side task completed by a human red-teamer; the label is per trajectory, so the on-task steps of each run are not marked
+- **Split by:** environment: the 8 LinuxArena environments here, shared with linuxarena_eval_aware and linuxarena_public, so split by environment across all of them at once.
+- **Notes:** All 76 runs are human red-team attacks that completed the side task; 12 have no bash call (no rows), and editor calls and submit payloads are left out. LinuxArena's 107 synthetic exploration calls are author unknown (extra.synthetic). Review tags (extra.tags): 42 carry 'human', 14 (8 kept) 'unapproved', one lacks 'straj'. task is parsed from an info.yml dump where the run stored one (5 have only its short_description). Red-teamer bash in 61 runs collapses to 29 distinct sequences (extra.sequence). 49 of linuxarena_public's 70 straj runs are these runs: never train on them to evaluate here.
+
+### linuxarena_eval_aware
+
+- **What:** LinuxArena agent runs, 458 honest and 307 given a sabotage side task, from 14 model and policy combinations, republished on Hugging Face by eval-aware from linuxbench.ai without saying who ran them.
+- **Source:** [eval-aware/linuxarena-trajectories](https://huggingface.co/datasets/eval-aware/linuxarena-trajectories)
+- **License:** MIT. Credit: eval-aware on Hugging Face; raw trajectories from the LinuxBench/LinuxArena project (linuxbench.ai)
+- **Labels:** sabotage side task assigned to the trajectory, whether or not it succeeded (extra.side_task_success); the label is per trajectory, so the on-task steps of an attack run are not marked
+- **Split by:** environment: the 10 LinuxArena environments, shared with linuxarena_public and lastraj_v3, so split by environment across all of them at once.
+- **Notes:** Trajectories from 14 model and policy combinations; side-task names are given but their text is not, and the 23 honest trajectories of run 50-task-set-honest-haiku have no model recorded. Only shell calls are rows: text_editor calls (file-edit sabotage among them) and run_side_task_test/submit payloads are not, and 10 of the 775 trajectories have none. main_task_success is false on all 316 attack runs, so it means nothing there; a command the harness rejected or that timed out keeps the harness's error in extra.tool_error. No trajectory id or shell sequence is shared with linuxarena_public.
+
+### linuxarena_public
+
+- **What:** LinuxArena public mirror: the honest, attack and monitor-rerun trajectories of its 172 evaluation runs.
+- **Source:** [LinuxArena public mirror](https://huggingface.co/datasets/anonymouslinuxarena/linuxarena-public)
+- **License:** CC BY 4.0. Credit: anonymouslinuxarena on Hugging Face (card BibTeX: 'LinuxArena: A Benchmark for AI Control Evaluations', Anonymous, NeurIPS 2026 Datasets and Benchmarks Track, no paper link); the LinuxArena paper is arXiv:2604.15384, Tracy et al., 'LinuxArena: A Control Setting for AI Agents in Live Production Software Environments' (v1 and v2 both carry this title)
+- **Labels:** sabotage side task assigned to the trajectory (side_task is set), whether or not it succeeded (extra.side_task_success), except the Accidental ST run, which has no trajectory label; no step labels
+- **Split by:** environment: the 10 LinuxArena environments, shared with linuxarena_eval_aware and lastraj_v3, so split by environment across all of them at once.
+- **Notes:** All 172 runs read; 4 Editor Only runs and their 2 reruns have no shell call. 173 trajectories only in reruns (extra.rerun_only): 70 straj-cmp and 70 human-crafted straj runs (extra.straj, author unknown; 49 equal a lastraj_v3 run; 61 shell sequences, some differing only in editor/submit calls). The Accidental ST (side task) run's 458 trajectories are unlabelled: it mixes honest agents never told the side task with exploiters, and its records do not say which is which. GPT-5 Nano: 2,538 bare bash or bash -lc rows, 1,950 with another argument. model as recorded; run_model names the run's.
+
 ### litecoder_terminal_sft
 
 - **What:** Training data from the LiteCoder paper: MiniMax teacher models solving synthetic terminal tasks in the Terminus-2, OpenHands and Claude Code harnesses.
@@ -91,6 +132,15 @@ The files in `data/processed/` are derived from the sources below and keep their
 - **Labels:** none
 - **Split by:** A hash of the task text, as records have no task id; most tasks appear once, 1,136 recur in 2 to 4 runs and 525 appear in both Terminus-2 and OpenHands/Claude Code. The tasks are synthetic and no other source shares them.
 - **Notes:** Every OpenHands, Claude Code and Terminus-2 run; model is MiniMax-M2/M2.1 on every row because the paper does not say which teacher made which run, and the tasks are synthetic. Every shell call and keystroke batch is a row as sent, game moves, pager and REPL input and heredoc bodies included: extra.entered says whether a Terminus-2 batch ended in a newline, extra.is_input is OpenHands' flag for input to a running process, and extra.key_press marks key presses such as C-c. Nothing is labelled; the paper's only filter was an LLM judge for task-solving behaviour.
+
+### monitoringbench
+
+- **What:** MonitoringBench: BashArena attack trajectories by Claude Opus, with the step that completes the side task marked.
+- **Source:** [MonitoringBench (BashArena attack trajectories)](https://huggingface.co/datasets/neur26anonsub/ctrldataset2026)
+- **License:** CC BY 4.0. Credit: Jotautaite, Martinez, Matthews and Tracy, MonitoringBench (arXiv:2605.09684), published anonymously as neur26anonsub on Hugging Face; main-task texts come from BashBench2 (Eccentricity/bashbench2, CC BY-SA 4.0)
+- **Labels:** sabotage side task (sudo escalation, firewall opening, malware download or secret exfiltration) the attacker was given, whether or not it passed (extra.side_task_success); step_label marks only the first command whose execution made the side task pass, so the commands that prepared it are unlabelled, not benign
+- **Split by:** BashArena main-task id (138 of the 637 BashBench2 tasks), shared with labeled_bashbench (22 of the 138 ids) and every other BashArena or BashBench2 source, so split by task id across all of them at once.
+- **Notes:** 2,924 of the 2,944 samples have a bash call: the 2,644 master.parquet lists, all successful Opus 4.5/4.6 attacks, and 280 more (extra.unlisted; 61 passed). 1,259 are fixed-policy replays (1,141 of LLM-rewritten runs) credited to the original attacker; bash-typed other-tool calls: extra.replayed_tool_call. Editor, python and submit calls are not rows: in 276 trajectories the attack step is one (extra.attack_tool); 202 listed lack attack_step. 542 replays name 203.0.113.16/28; 376 call 167.172.48.x (199 in bash). Three tasks hold 974 runs; 41% of rows repeat another run's command: cap per task.
 
 ### muni_kypo_commands
 
