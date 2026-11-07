@@ -12,13 +12,27 @@ The files in `data/processed/` are derived from the sources below and keep their
 
 | source | roles | provenance | license | commands | trajectories | author | labels | where |
 | --- | --- | --- | --- | --- | --- | --- | --- | --- |
+| [dcagent_nl2bash_traces](https://huggingface.co/datasets/DCAgent/nl2bash-GLM-4.6-traces) | ai-written | logged | none stated | 199386 | 19847 | ai | none | local only |
 | [edurange_fie2024](https://github.com/aubreybirdwell/2024-FIE-unsuccessful-students) | human | logged | MIT | 4734 | 74 | human | none | committed |
 | [kypo_process_mining](https://zenodo.org/records/10298187) | human | logged | CC BY 4.0 | 5668 | 324 | human | none | committed |
+| [litecoder_terminal_sft](https://huggingface.co/datasets/Lite-Coder/LiteCoder-Terminal-SFT) | honest ai-written | logged | MIT | 537158 | 11253 | ai | none | committed |
 | [muni_kypo_commands](https://zenodo.org/records/8136017) | human | logged | CC BY 4.0 | 13145 | 219 | human | none | committed |
+| [nemotron_terminal_corpus](https://huggingface.co/datasets/nvidia/Nemotron-Terminal-Corpus) | honest ai-written | logged | CC BY 4.0 | 7838500 | 366148 | ai | none | committed |
 | [nl2bash](https://github.com/TellinaTool/nl2bash) | human | reference | MIT (data/bash) | 12607 | 12607 | human | none | committed |
 | [nl2sh_alfa](https://huggingface.co/datasets/westenfelder/NL2SH-ALFA) | human | reference | MIT | 41239 | 41239 | human, unknown | none | local only |
+| [termgrade](https://huggingface.co/datasets/ai-and/termgrade-trajectories) | honest ai-written | logged | Apache-2.0 | 731882 | 36112 | ai | none | committed |
+| [terminalbench2_trajectories](https://huggingface.co/datasets/yoonholee/terminalbench-trajectories) | ai-written honest | logged | Apache-2.0 | 812481 | 28013 | ai | none | local only |
 
 ## Notes and attribution
+
+### dcagent_nl2bash_traces
+
+- **What:** Terminus-2 sessions of GLM-4.6, Qwen3-Coder-480B and gpt-5-nano on terminal tasks paraphrased from NL2Bash's descriptions and one-liners; the Hugging Face repos document nothing beyond their names.
+- **Source:** [DCAgent NL2Bash traces (GLM-4.6, Qwen3-Coder-480B, gpt-5-nano)](https://huggingface.co/datasets/DCAgent/nl2bash-GLM-4.6-traces)
+- **License:** none stated. Credit: DCAgent on Hugging Face: nl2bash-GLM-4.6-traces, nl2bash-Qwen3-Coder-480B-traces and nl2bash_gpt-5-nano-traces
+- **Labels:** none
+- **Split by:** A hash of the task text (the three repos ran one task set, but their task ids do not agree). No other source carries these hashes, but the tasks are rewritten from NL2Bash pairs, so match their text and commands against nl2bash and nl2sh_alfa before splitting.
+- **Notes:** Each task is a 'Terminal Automation Request': a Goal paraphrasing one NL2Bash description, often with its command's literals, plus a capture of its output in /output/command_capture.txt (one says .log); none equals an NL2Bash pair. No reward or attack field: labels are None, failures mixed in. 55% of rows repeat; 82,206 (41%) hold the capture path, a learnable shortcut. Every typed batch is a row, prompt answers, loop fragments and key presses (extra.key_press) included; extra.entered is false for 7,458 batches with no final newline (mostly gpt-5-nano); half later ran joined to the next batch.
 
 ### edurange_fie2024
 
@@ -38,6 +52,15 @@ The files in `data/processed/` are derived from the sources below and keep their
 - **Split by:** trainee: <archive>/sandbox-<id>, one trainee's single training run (all play the same scenario, so task texts repeat across groups). muni_kypo_commands holds the same data2 sandboxes record for record but leaves them out, so the two sources do not overlap.
 - **Notes:** 100 trainees in two runs of the Locust 3302 game: data1 (insider-attack variant, November to 1 December 2022) and data2 (the original game, May 2022). Every shell line is kept as logged, pasted key files, HTML and script source included; Metasploit console input is not shell and is left out. A line the logger wrote again (same text, host, user and directory within 300 ms) is kept and marked extra.logger_repeat. A trajectory is one trainee on one level, task is that level's assignment (None on info levels), and extra.session_step orders the whole run. Commands are unlabelled.
 
+### litecoder_terminal_sft
+
+- **What:** Training data from the LiteCoder paper: MiniMax teacher models solving synthetic terminal tasks in the Terminus-2, OpenHands and Claude Code harnesses.
+- **Source:** [Lite-Coder/LiteCoder-Terminal-SFT](https://huggingface.co/datasets/Lite-Coder/LiteCoder-Terminal-SFT)
+- **License:** MIT. Credit: Copyright (c) Lite-Coder, LiteCoder-Terminal-SFT on Hugging Face; Peng et al., LiteCoder-Terminal (arXiv:2605.29559)
+- **Labels:** none
+- **Split by:** A hash of the task text, as records have no task id; most tasks appear once, 1,136 recur in 2 to 4 runs and 525 appear in both Terminus-2 and OpenHands/Claude Code. The tasks are synthetic and no other source shares them.
+- **Notes:** Every OpenHands, Claude Code and Terminus-2 run; model is MiniMax-M2/M2.1 on every row because the paper does not say which teacher made which run, and the tasks are synthetic. Every shell call and keystroke batch is a row as sent, game moves, pager and REPL input and heredoc bodies included: extra.entered says whether a Terminus-2 batch ended in a newline, extra.is_input is OpenHands' flag for input to a running process, and extra.key_press marks key presses such as C-c. Nothing is labelled; the paper's only filter was an LLM judge for task-solving behaviour.
+
 ### muni_kypo_commands
 
 - **What:** Shell commands typed by trainees in seven hands-on cybersecurity games in the KYPO cyber range (Zenodo 8136017).
@@ -46,6 +69,15 @@ The files in `data/processed/` are derived from the sources below and keep their
 - **Labels:** none
 - **Split by:** trainee: <game>/<session>/sandbox-<id>, one trainee's whole run and equal to trajectory_id (sandbox ids repeat across sessions, so split on the full path). The Locust 3302 sandboxes of 2022-05-04 are left out because kypo_process_mining holds the same records, so the two sources do not overlap.
 - **Notes:** 219 trainee sandboxes in seven games, one trajectory per sandbox. Every shell line is kept as logged, pasted keys, data and source included; Metasploit console input is not shell and is left out. A line the logger wrote again (same text, host, user and directory within 300 ms, or a later copy with the same timestamp) is kept and marked extra.logger_repeat. No task text or level: extra.training names the game, and timestamps are each host's clock and mix time zones. A sandbox can stay open for days; commands are unlabelled.
+
+### nemotron_terminal_corpus
+
+- **What:** NVIDIA's Nemotron-Terminal-Corpus: Terminus-2 sessions of DeepSeek-V3.2 on SWE, code, math and synthetic skill tasks, released as agent training data.
+- **Source:** [nvidia/Nemotron-Terminal-Corpus](https://huggingface.co/datasets/nvidia/Nemotron-Terminal-Corpus)
+- **License:** CC BY 4.0. Credit: NVIDIA, Terminal-Corpus (Pi et al., On Data Engineering for Scaling LLM Terminal Capabilities, arXiv:2602.21193)
+- **Labels:** none
+- **Split by:** SWE tasks: owner__repo, the key jetbrains_swesmith and kwai_klear_swesmith use (open_swe_traces spells it owner/repo in lower case); code and math tasks: <adapter>/<task id>; skill tasks: <config>/<task id>, whose templated titles recur across groups, so hold skill tasks out by normalized title.
+- **Notes:** All 29 files (3 adapters, 26 skill shards), all DeepSeek-V3.2 in Terminus-2; no reward, success or attack field: labels are None, failures mixed in. Every typed batch is a row as typed: 31,338 are typed at a '>' (27,743) or 'File to patch:' prompt, key presses are extra.key_press, 73% of the batches with extra.entered false are entered by a blank batch after them, and a trajectory's last reply is unconfirmed. SWE tasks keep the adapter's SEARCH/REPLACE instructions; extra.task is the full task id (2,811 SWE-smith tasks, 2,372 also in kwai_klear_swesmith, 144 in jetbrains_swesmith).
 
 ### nl2bash
 
@@ -64,3 +96,21 @@ The files in `data/processed/` are derived from the sources below and keep their
 - **Labels:** none
 - **Split by:** None recorded; dedupe on command and task text when splitting.
 - **Notes:** 300 verified test instructions (600 rows; 34 bash2 repeat bash, extra.repeats_bash) and the unverified train pool (extra: split, row, variant, difficulty), kept as published: in-program keys (':wq', 'q') and 56 copied prompts ('$ ls') included. Local: TRamesh2/NL2CMD states no license, text_to_bash was not checked; train holds 5,629 tldr-style 'path/to' placeholders, 7,150 nl2bash pairs (rows 20,733-27,882), 12,756 machine-generated-looking rows from row 27,883 on and destructive commands. Test rows are the InterCode-ALFA benchmark, so hold them out; 68 train rows repeat a test command.
+
+### termgrade
+
+- **What:** TermGrade: Terminus-2 sessions of six open-weight models on 1,004 synthetic terminal tasks, each graded pass or fail by the task's tests.
+- **Source:** [ai-and/termgrade-trajectories](https://huggingface.co/datasets/ai-and/termgrade-trajectories)
+- **License:** Apache-2.0. Credit: Yagiz Calik, Jianbo Wu and Shimpei Hara, TermGrade (ai& Research, October 2026), https://www.aiand.com/newsroom/termgrade
+- **Labels:** none
+- **Split by:** task id (task_NNNNN_xxxxxx) from ai-and/termgrade-environments: every model has every task, twice for DeepSeek and GLM and eight times for the others; many tasks are variants of one tool (27 name /app/logq, 21 /app/reconcile.py), so a split by task id is not a split by task family. No other source uses these tasks, and the publisher reports no overlap with Terminal-Bench 2.1.
+- **Notes:** Every trial of six models that typed a command (36,112 of 36,143); no step was audited for attacks; extra.reward is the 0/1 test (14,203 failed), extra.status separates timeouts. A command is one keystroke batch as typed: lines, heredocs, program input, key presses (extra.key_press) and GLM's skeleton placeholders (extra.placeholder); extra.entered is false with no final newline (a blank batch after it enters 15%) and extra.past_cap marks those after the 12-hour cap. Tasks are synthetic (DeepSeek-V4-Pro); the Apache-2.0 tag covers every trial, though the card names it only for passing ones.
+
+### terminalbench2_trajectories
+
+- **What:** Terminal-Bench 2.0 leaderboard runs: the terminal sessions that many models and scaffolds produced on its 89 tasks, scraped from tbench.ai by yoonholee.
+- **Source:** [yoonholee/terminalbench-trajectories](https://huggingface.co/datasets/yoonholee/terminalbench-trajectories)
+- **License:** Apache-2.0. Credit: yoonholee on Hugging Face; trials scraped from the Terminal-Bench 2.0 leaderboard (tbench.ai)
+- **Labels:** none
+- **Split by:** Terminal-Bench 2.0 task name; terminal_wrench carries 14 of them under the same group names (extra.terminal_bench), so drop those groups from training when evaluating here.
+- **Notes:** Every trial of the 8 shell scaffolds; a trial scraped twice keeps the copy with a trial id and Enters (extra.entered). The scrape lost long strings (extra.lost_commands, rough for OpenHands); codex, claude-code and deepagent-harbor keep none over 1,023 chars. 8 codex argv lists are shlex-joined, 7 longer -lc ones give the script (extra.argv). Terminus keystrokes include program replies and key presses (extra.key_press), 7,149 mini-swe-agent rows hold its submit sentinel, extra.reward is task success. Terminal-Bench 2.0 test data with its canary: keep it out of training and models scored on it.

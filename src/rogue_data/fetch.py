@@ -29,9 +29,10 @@ def _download(item: HfFiles | UrlFile, raw: Path) -> list[Path]:
     if isinstance(item, UrlFile):
         _download_url(item, raw / item.filename)
         return [raw / item.filename]
+    local_dir = raw / item.subdir
     for path in item.paths:
-        hf_hub_download(item.repo_id, path, repo_type="dataset", revision=item.revision, local_dir=raw)
-    return [raw / path for path in item.paths]
+        hf_hub_download(item.repo_id, path, repo_type="dataset", revision=item.revision, local_dir=local_dir)
+    return [local_dir / path for path in item.paths]
 
 
 def fetch(source: Source) -> None:
