@@ -1,0 +1,19 @@
+{
+  "processed": {
+    "authors": {
+      "ai": 461
+    },
+    "bytes": 1212034,
+    "path": "data/local/dataclaw_claude_code.parquet",
+    "rows": 18547,
+    "sha256": "d65f2698adde639568d0b38176feb9a685de992174b9b990e2b80d990570dfea",
+    "step_labels": {
+      "null": 18547
+    },
+    "trajectories": 461,
+    "trajectory_labels": {
+      "null": 461
+    }
+  },
+  "raw_bytes": 82586957
+}

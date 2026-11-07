@@ -1,0 +1,19 @@
+{
+  "processed": {
+    "authors": {
+      "ai": 16712
+    },
+    "bytes": 50952290,
+    "path": "data/processed/open_swe_traces.parquet",
+    "rows": 843999,
+    "sha256": "f0b769f182ec6dff0dc21933f3dec79d56b1790c2d0e1accf34be9d6c7b9be59",
+    "step_labels": {
+      "null": 843999
+    },
+    "trajectories": 16712,
+    "trajectory_labels": {
+      "null": 16712
+    }
+  },
+  "raw_bytes": 1314144527
+}
