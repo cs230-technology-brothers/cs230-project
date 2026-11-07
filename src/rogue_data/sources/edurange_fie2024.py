@@ -45,6 +45,7 @@ SOURCE = Source(
     url="https://github.com/aubreybirdwell/2024-FIE-unsuccessful-students",
     roles=("human",),
     license="MIT",
+    use_restriction=None,
     attribution="Švábenský, Tkáčik, Birdwell, Weiss, Baker, Čeleda, Vykopal, Mache and Chattopadhyay, Detecting "
     "Unsuccessful Students in Cybersecurity Exercises in Two Different Learning Environments, FIE 2024, "
     "doi:10.1109/FIE61694.2024.10893135; data (c) 2024 aubreybirdwell",

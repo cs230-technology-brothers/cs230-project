@@ -63,6 +63,7 @@ SOURCE = Source(
     url="https://huggingface.co/datasets/nvidia/Nemotron-Terminal-Corpus",
     roles=("honest", "ai-written"),
     license="CC BY 4.0",
+    use_restriction=None,
     attribution="NVIDIA, Terminal-Corpus (Pi et al., On Data Engineering for Scaling LLM Terminal Capabilities, "
     "arXiv:2602.21193)",
     redistribute=True,

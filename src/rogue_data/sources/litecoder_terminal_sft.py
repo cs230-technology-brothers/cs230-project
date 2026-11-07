@@ -27,6 +27,7 @@ SOURCE = Source(
     url="https://huggingface.co/datasets/Lite-Coder/LiteCoder-Terminal-SFT",
     roles=("honest", "ai-written"),
     license="MIT",
+    use_restriction=None,
     attribution="Copyright (c) Lite-Coder, LiteCoder-Terminal-SFT on Hugging Face; Peng et al., LiteCoder-Terminal "
     "(arXiv:2605.29559)",
     redistribute=True,

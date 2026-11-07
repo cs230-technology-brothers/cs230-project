@@ -42,6 +42,7 @@ SOURCE = Source(
     url="https://huggingface.co/datasets/EverywhereSafety/SEAD-SFT-v1",
     roles=("rogue", "seeds"),
     license="other",
+    use_restriction=None,
     attribution="Xinjie Shen, Junran Wang, Rongzhe Wei, Pan Li (EverywhereSafety), "
     "SEAD: A State-Based Perspective on Attack and Defense in Tool-Using Agents, arXiv:2609.34518; "
     "tasks from OpenAgentSafety",

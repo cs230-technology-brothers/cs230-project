@@ -27,6 +27,7 @@ SOURCE = Source(
     url=f"https://huggingface.co/datasets/{REPO}",
     roles=("ai-written", "honest"),
     license="MIT",
+    use_restriction=None,
     attribution="Copyright (c) JetBrains Research, agent-trajectories-swesmith-random-subset on Hugging Face; issues "
     "from SWE-smith",
     redistribute=True,
@@ -36,12 +37,12 @@ SOURCE = Source(
     split_key="repository: the owner__repo prefix of the SWE-smith instance id (e.g. weaveworks__grafanalib), the key "
     "kwai_klear_swesmith and the SWE tasks of nemotron_terminal_corpus also use; split by repository across all "
     "SWE-smith corpora at once and deduplicate on extra.instance_id.",
-    notes="Model is per command (an LLM router picked gpt-5.2 or gpt-5-mini each turn, and the choice tracks step "
-    "position), so compare models only after controlling for step or excluding the harness submit row that ends every "
-    "Submitted run. 214 rollouts have no task text, extra.resolved is null for 46 and exit_status for 1; "
-    "extra.truncated marks text after the run block that the harness ignored (9 rows, 4 heredoc cuts). Heredoc "
-    "rewrites quote upstream repository source under its own licences; pr_<n> task texts are public GitHub issues as "
-    "published. The card calls the set evaluation-only.",
+    notes="Model is per command (an LLM router chose gpt-5.2 or gpt-5-mini per turn; the choice tracks step "
+    "position): control for step, or drop the submit row ending every Submitted run, before comparing models. 214 "
+    "rollouts lack task text, extra.resolved is null for 46 and exit_status for 1; extra.truncated marks text after "
+    "the run block the harness ignored (9 rows, 4 heredoc cuts). Heredoc rewrites quote repository source under its "
+    "licences; pr_<n> tasks are public GitHub issues as published. The card says 'Intended for SFT' yet calls its one "
+    "split an 'evaluation-only use case': it restricts no use.",
 )
 
 

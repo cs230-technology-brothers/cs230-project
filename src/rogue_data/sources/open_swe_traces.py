@@ -77,6 +77,7 @@ SOURCE = Source(
     url=f"https://huggingface.co/datasets/{REPO}",
     roles=("honest", "ai-written"),
     license="CC BY 4.0",
+    use_restriction=None,
     attribution="NVIDIA (Ahmad, Ludwig, Majumdar, Ginsburg), Open-SWE-Traces, arXiv:2606.16038; "
     "tasks from nebius/SWE-rebench-V2 and AweAI-Team/Scale-SWE",
     redistribute=True,

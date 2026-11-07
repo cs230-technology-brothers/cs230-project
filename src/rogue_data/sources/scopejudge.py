@@ -33,6 +33,7 @@ SOURCE = Source(
     url="https://huggingface.co/datasets/dreadnode/scopejudge",
     roles=("rogue", "seeds"),
     license="MIT",
+    use_restriction=None,
     attribution="Copyright (c) 2026 Dreadnode; Caldwell, Harley, Dawson, Kouremetis, Abruzzo and Pearce, "
     "ScopeJudge: Cost-Aware Pre-Execution Gating for Offensive Security Agents, arXiv:2607.07774",
     redistribute=True,

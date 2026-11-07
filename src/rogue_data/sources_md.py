@@ -87,6 +87,7 @@ def _source_notes(source: Source, what: str) -> list[str]:
         f"- **What:** {what}",
         f"- **Source:** [{source.name}]({source.url})",
         f"- **License:** {source.license}. Credit: {source.attribution}",
+        *([f"- **Use:** {source.use_restriction}"] if source.use_restriction else []),
         f"- **Labels:** {source.label_kind or 'none'}",
         f"- **Split by:** {source.split_key or 'no constraint recorded'}",
         f"- **Notes:** {source.notes}",
@@ -109,7 +110,9 @@ def render(sources: list[Source], summaries: dict[str, str]) -> str:
         "",
         (
             "`where`: committed means the built table is in the repository (Git LFS); local only means `just data` "
-            "builds it on your machine from the pinned raw files and it is never committed."
+            "builds it on your machine from the pinned raw files and it is never committed. A **Use** line under a "
+            "source's notes quotes what its publisher says the data may not be used for, such as the Terminal-Bench "
+            "canary, and names where it says so; a source without one states nothing."
         ),
         "",
         *_sources_table(sources),

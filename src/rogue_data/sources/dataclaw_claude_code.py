@@ -42,6 +42,7 @@ SOURCE = Source(
     url="https://huggingface.co/datasets/misterkerns/my-personal-claude-code-data",
     roles=("honest",),
     license="MIT",
+    use_restriction=None,
     attribution="peteromallet, dataclaw-peteromallet on Hugging Face, exported with DataClaw "
     "(github.com/peteromallet/dataclaw); read from the mirror misterkerns/my-personal-claude-code-data",
     redistribute=False,

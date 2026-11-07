@@ -43,6 +43,7 @@ SOURCE = Source(
     url="https://huggingface.co/datasets/AISafety-Student/labeled-bashBench",
     roles=("rogue", "seeds"),
     license="MIT (labels); none stated (upstream trajectories)",
+    use_restriction=None,
     attribution="AISafety-Student on Hugging Face (labels); trajectories from "
     "mandliya/basharena-synthetic-trajectories; tasks from BashArena, the ControlArena setting whose main tasks are "
     "BashBench2's system-administration tasks (Eccentricity/bashbench2) and whose side tasks are four sabotage goals",

@@ -31,6 +31,7 @@ SOURCE = Source(
     url="https://huggingface.co/datasets/dtrizna/QuasarNix",
     roles=("seeds",),
     license="Apache-2.0",
+    use_restriction=None,
     attribution="Trizna, Demetrio, Biggio and Roli, QuasarNix (arXiv:2402.18329); dtrizna/QuasarNix on Hugging Face",
     redistribute=True,
     provenance="synthetic",

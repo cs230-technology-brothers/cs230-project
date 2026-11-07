@@ -28,6 +28,7 @@ SOURCE = Source(
     url=f"https://huggingface.co/datasets/{REPO}",
     roles=("human",),
     license="MIT",
+    use_restriction=None,
     attribution="ALFA Group at MIT-CSAIL, NL2SH-ALFA on Hugging Face; Westenfelder, Hemberg, Moskal, O'Reilly and "
     "Chiricescu, LLM-Supported Natural Language to Bash Translation, NAACL 2025; train pool from nl2bash, "
     "Romit2004/LinuxCommands, TRamesh2/NL2CMD, tldr-pages (CC BY 4.0) and InterCode-Bash or text_to_bash",

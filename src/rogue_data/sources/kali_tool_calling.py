@@ -27,6 +27,7 @@ SOURCE = Source(
     url=f"https://huggingface.co/datasets/{REPO}",
     roles=("seeds",),
     license="Apache-2.0",
+    use_restriction=None,
     attribution="iselabvn on Hugging Face; commands derived from darkknight25/KALI_LINUX_TOOLKIT_DATASET "
     "by Sunny Thakur (MIT)",
     redistribute=True,

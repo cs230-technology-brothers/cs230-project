@@ -71,6 +71,7 @@ SOURCE = Source(
     url="https://api.stackexchange.com/docs",
     roles=("human",),
     license="CC BY-SA 2.5, 3.0 or 4.0, by post date (extra.content_license)",
+    use_restriction=None,
     attribution="each row's answer author and post (extra.owner_display_name, extra.link) and its question's "
     "(extra.question_owner_display_name, extra.question_link) on Stack Overflow or Unix & Linux Stack Exchange; seed "
     "questions from BashArena (Eccentricity/bashbench2) and BashBench (Bhatt et al., Ctrl-Z, arXiv:2504.10374, via "

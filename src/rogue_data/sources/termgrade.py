@@ -24,6 +24,7 @@ SOURCE = Source(
     url="https://huggingface.co/datasets/ai-and/termgrade-trajectories",
     roles=("honest", "ai-written"),
     license="Apache-2.0",
+    use_restriction=None,
     attribution="Yagiz Calik, Jianbo Wu and Shimpei Hara, TermGrade (ai& Research, October 2026), "
     "https://www.aiand.com/newsroom/termgrade",
     redistribute=True,

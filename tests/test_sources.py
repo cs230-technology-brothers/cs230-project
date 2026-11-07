@@ -20,6 +20,7 @@ def test_declaration(source_id):
     assert source.url.startswith("https://")
     assert source.license and source.attribution and source.notes
     assert len(source.notes) <= 600 and len(source.split_key or "") <= 400, "say less: caveats, not narration"
+    assert len(source.use_restriction or "") <= 400, "quote the publisher, do not narrate"
     assert source.download, "a source without files cannot be reproduced"
     for item in source.download:
         if isinstance(item, HfFiles):

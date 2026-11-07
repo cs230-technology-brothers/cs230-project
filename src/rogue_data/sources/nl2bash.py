@@ -20,6 +20,7 @@ SOURCE = Source(
     url="https://github.com/TellinaTool/nl2bash",
     roles=("human",),
     license="MIT (data/bash)",
+    use_restriction=None,
     attribution="Copyright (c) 2020 NL2Bash dataset; Xi Victoria Lin, Chenglong Wang, Luke Zettlemoyer and Michael D. "
     "Ernst, NL2Bash: A Corpus and Semantic Parser for Natural Language Interface to the Linux Operating System, LREC "
     "2018",

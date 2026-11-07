@@ -35,6 +35,7 @@ SOURCE = Source(
     url="https://huggingface.co/datasets/DCAgent/nl2bash-GLM-4.6-traces",
     roles=("ai-written",),
     license="none stated",
+    use_restriction=None,
     attribution="DCAgent on Hugging Face: nl2bash-GLM-4.6-traces, nl2bash-Qwen3-Coder-480B-traces and "
     "nl2bash_gpt-5-nano-traces",
     redistribute=False,

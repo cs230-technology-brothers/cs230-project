@@ -60,6 +60,9 @@ class Source:
     url: str
     roles: tuple[str, ...]
     license: str  # as stated by the publisher; "none stated" if there is none
+    # what the publisher says the data may not be used for, in its words where possible and naming where it says so;
+    # None when nothing is stated. The publisher's intent, not this repo's hold-out: configs/splits/ decides that
+    use_restriction: str | None
     attribution: str  # who to credit, as the license requires
     redistribute: bool  # whether the normalized rows may be committed to this repo
     provenance: str  # one of PROVENANCES
