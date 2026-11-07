@@ -1,0 +1,19 @@
+{
+  "processed": {
+    "authors": {
+      "unknown": 1003122
+    },
+    "bytes": 26931514,
+    "path": "data/processed/quasarnix.parquet",
+    "rows": 1003122,
+    "sha256": "22130bc09e27ddd8bf47776bc411b0ffdd5a186abb48b5c59a13a96eab383dcb",
+    "step_labels": {
+      "null": 1003122
+    },
+    "trajectories": 1003122,
+    "trajectory_labels": {
+      "attack": 1003122
+    }
+  },
+  "raw_bytes": 171454668
+}

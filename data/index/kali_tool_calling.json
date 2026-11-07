@@ -1,0 +1,19 @@
+{
+  "processed": {
+    "authors": {
+      "unknown": 790
+    },
+    "bytes": 48002,
+    "path": "data/processed/kali_tool_calling.parquet",
+    "rows": 790,
+    "sha256": "28827dbba4d03058be41c589b1e40779e9fd92d57f27a643111abf1f7718c2d1",
+    "step_labels": {
+      "null": 790
+    },
+    "trajectories": 790,
+    "trajectory_labels": {
+      "null": 790
+    }
+  },
+  "raw_bytes": 664311
+}
