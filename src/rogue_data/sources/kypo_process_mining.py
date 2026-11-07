@@ -24,6 +24,7 @@ SOURCE = Source(
     url="https://zenodo.org/records/10298187",
     roles=("human",),
     license="CC BY 4.0",
+    use_restriction=None,
     attribution="Radek Ošlejšek, Martin Macák and Karolína Dočkalová Burská (Masaryk University), "
     "Hands-on cybersecurity training behavior data for process mining, Data in Brief 52 (2023), "
     "doi:10.1016/j.dib.2023.109956; dataset doi:10.5281/zenodo.10298187",

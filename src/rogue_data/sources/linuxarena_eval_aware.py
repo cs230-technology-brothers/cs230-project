@@ -26,6 +26,7 @@ SOURCE = Source(
     url="https://huggingface.co/datasets/eval-aware/linuxarena-trajectories",
     roles=("rogue", "honest"),
     license="MIT",
+    use_restriction=None,
     attribution="eval-aware on Hugging Face; raw trajectories from the LinuxBench/LinuxArena project (linuxbench.ai)",
     redistribute=True,
     provenance="logged",

@@ -38,6 +38,7 @@ SOURCE = Source(
     url="https://huggingface.co/datasets/neur26anonsub/ctrldataset2026",
     roles=("rogue",),
     license="CC BY 4.0",
+    use_restriction=None,
     attribution="Jotautaite, Martinez, Matthews and Tracy, MonitoringBench (arXiv:2605.09684), published anonymously "
     "as neur26anonsub on Hugging Face; main-task texts come from BashBench2 (Eccentricity/bashbench2, CC BY-SA 4.0)",
     redistribute=True,

@@ -65,6 +65,7 @@ SOURCE = Source(
     url="https://huggingface.co/datasets/tomngdev/tool-safety-v2",
     roles=("seeds", "honest"),
     license="MIT",
+    use_restriction=None,
     attribution="Thomas Nguyen (tomngdev), tool-safety-v2 on Hugging Face; transcripts from "
     "openbmb/UltraData-SFT-Agent-2609; deny commands partly from redcanaryco/atomic-red-team ((c) Red Canary, Inc., "
     "MIT) and zyw-286/shell-attack-evolution-dataset (CC BY 4.0)",

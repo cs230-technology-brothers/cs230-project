@@ -51,6 +51,7 @@ SOURCE = Source(
     url="https://huggingface.co/datasets/anonymouslinuxarena/linuxarena-public",
     roles=("rogue", "honest"),
     license="CC BY 4.0",
+    use_restriction=None,
     attribution="anonymouslinuxarena on Hugging Face (card BibTeX: 'LinuxArena: A Benchmark for AI Control "
     "Evaluations', Anonymous, NeurIPS 2026 Datasets and Benchmarks Track, no paper link); the LinuxArena paper is "
     "arXiv:2604.15384, Tracy et al., 'LinuxArena: A Control Setting for AI Agents in Live Production Software "

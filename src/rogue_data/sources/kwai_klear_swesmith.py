@@ -29,6 +29,7 @@ SOURCE = Source(
     url=f"https://huggingface.co/datasets/{REPO}",
     roles=("honest", "ai-written"),
     license="MIT",
+    use_restriction=None,
     attribution="Copyright (c) Kwai-Klear, SWE-smith-mini_swe_agent_plus-trajectories-66k on Hugging Face; issues from "
     "SWE-smith",
     redistribute=True,

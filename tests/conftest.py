@@ -11,6 +11,7 @@ def fake_source() -> Source:
         url="https://example.com",
         roles=("honest",),
         license="MIT",
+        use_restriction=None,
         attribution="nobody",
         redistribute=True,
         provenance="logged",

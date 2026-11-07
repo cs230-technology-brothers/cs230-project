@@ -20,6 +20,7 @@ SOURCE = Source(
     url="https://zenodo.org/records/8136017",
     roles=("human",),
     license="CC BY 4.0",
+    use_restriction=None,
     attribution="Valdemar Švábenský, Jan Vykopal, Pavel Seda and Pavel Čeleda (Masaryk University), Dataset of Shell "
     "Commands Used by Participants of Hands-on Cybersecurity Training, Data in Brief 38 (2021), "
     "doi:10.1016/j.dib.2021.107398; dataset doi:10.5281/zenodo.8136017",

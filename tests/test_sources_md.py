@@ -86,6 +86,18 @@ def test_notes_fall_back_when_a_source_declares_no_labels_or_split_key(tmp_path,
     ]
 
 
+def test_a_use_restriction_follows_the_license_line(tmp_path, monkeypatch, fake_source):
+    monkeypatch.chdir(tmp_path)
+    source = replace(
+        fake_source, use_restriction="'SHOULD NEVER APPEAR IN TRAINING CORPORA': the canary in every file."
+    )
+    notes = render([source], SUMMARIES).split("## Notes and attribution\n\n")[1]
+    assert notes.splitlines()[4:6] == [
+        "- **License:** MIT. Credit: nobody",
+        "- **Use:** 'SHOULD NEVER APPEAR IN TRAINING CORPORA': the canary in every file.",
+    ]
+
+
 @pytest.mark.parametrize("source_id", all_ids())
 def test_every_source_says_what_it_is_in_one_plain_sentence(source_id):
     what = summary(source_id)
