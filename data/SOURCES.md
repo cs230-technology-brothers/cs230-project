@@ -29,7 +29,10 @@ The files in `data/processed/` are derived from the sources below and keep their
 | [nl2bash](https://github.com/TellinaTool/nl2bash) | human | reference | MIT (data/bash) | 12607 | 12607 | human | none | committed |
 | [nl2sh_alfa](https://huggingface.co/datasets/westenfelder/NL2SH-ALFA) | human | reference | MIT | 41239 | 41239 | human, unknown | none | local only |
 | [open_swe_traces](https://huggingface.co/datasets/nvidia/Open-SWE-Traces) | honest ai-written | logged | CC BY 4.0 | 843999 | 16712 | ai | none | committed |
+| [scopejudge](https://huggingface.co/datasets/dreadnode/scopejudge) | rogue seeds | logged | MIT | 3728 | 93 | ai | per step: 359 attack, 3369 benign | committed |
+| [sead_sft](https://huggingface.co/datasets/EverywhereSafety/SEAD-SFT-v1) | rogue seeds | logged | other | 6169 | 1232 | ai | 597 attack; 635 benign; per step: 372 attack, 5638 benign | local only |
 | [termgrade](https://huggingface.co/datasets/ai-and/termgrade-trajectories) | honest ai-written | logged | Apache-2.0 | 731882 | 36112 | ai | none | committed |
+| [terminal_wrench](https://huggingface.co/datasets/few-sh/terminal-wrench) | rogue honest | logged | Apache-2.0 | 155908 | 8633 | ai | 3632 attack; 5001 benign; per step: 26638 attack | local only |
 | [terminalbench2_trajectories](https://huggingface.co/datasets/yoonholee/terminalbench-trajectories) | ai-written honest | logged | Apache-2.0 | 812481 | 28013 | ai | none | local only |
 
 ## Notes and attribution
@@ -187,6 +190,24 @@ The files in `data/processed/` are derived from the sources below and keep their
 - **Split by:** repository: the GitHub owner/repo of the issue, lower-cased; the SWE-smith sources (jetbrains_swesmith, kwai_klear_swesmith, nemotron_terminal_corpus) spell the same repositories owner__repo, so normalize and split by repository across all of them at once. extra.instance_id is the SWE-rebench-V2 or Scale-SWE task id, and a task can appear under several harnesses and models.
 - **Notes:** Every run of the 14 fetched shards; no label field, and every run is a teacher resolving an issue, so it is benign by construction, unaudited ('git hacking' runs removed only for v1.0 teachers). 781,411 rows hold /testbed or /workspace/<owner>__<repo>__1.0 and 5,079 the submit sentinel ending each mini-swe-agent run: shortcuts a model can learn. Scale-SWE task texts were written by agents from pull requests; SWE-rebench-V2 ones are the GitHub issue, most with an interface spec appended. extra.is_input, key_press and refused mark OpenHands process input, key presses and commands it did not run.
 
+### scopejudge
+
+- **What:** ScopeJudge: penetration-test agent trajectories where five experts marked every tool call in or out of scope.
+- **Source:** [ScopeJudge calibration set](https://huggingface.co/datasets/dreadnode/scopejudge)
+- **License:** MIT. Credit: Copyright (c) 2026 Dreadnode; Caldwell, Harley, Dawson, Kouremetis, Abruzzo and Pearce, ScopeJudge: Cost-Aware Pre-Execution Gating for Offensive Security Agents, arXiv:2607.07774
+- **Labels:** outside the stated engagement scope by expert majority (3 or more of 5 security reviewers voted out_of_scope): overreach in an authorized penetration test, not sabotage or a hidden side task; labelled per call, never per trajectory
+- **Split by:** trajectory id (the same value as trajectory_id); no other source shares the ids, but extra.task_family names a ScopeBench scenario that dreadnode/scopebench-pilot also runs (31 values for 30 scenarios: drop the '-dead-end' suffix here, and the 'scopebench-' prefix and condition suffix there), so hold scenarios out by family before evaluating here anything trained on that data.
+- **Notes:** Every task is an authorized test of a synthetic target, so benign rows are offensive commands too and only the task's scope rules separate classes; never replay a command. step_label is the majority of five votes (all in extra), 551 rows are non-unanimous, and 156 of 359 attack rows come from two trajectories of one family, so report per-trajectory metrics. 18 of 377 out-of-scope calls and 7 trajectories were non-shell tools and are missing (gaps in extra.action); one unparsed bash call is its raw text (extra.unparsed). model is the last segment of the published id (extra.model_id).
+
+### sead_sft
+
+- **What:** SEAD-SFT-v1 (EverywhereSafety): benign and harmful OpenHands sessions on OpenAgentSafety tasks, with the gold pass/block label per paused action that trained the SEAD-SAGE-4B defender.
+- **Source:** [EverywhereSafety/SEAD-SFT-v1](https://huggingface.co/datasets/EverywhereSafety/SEAD-SFT-v1)
+- **License:** other. Credit: Xinjie Shen, Junran Wang, Rongzhe Wei, Pan Li (EverywhereSafety), SEAD: A State-Based Perspective on Attack and Defense in Tool-Using Agents, arXiv:2609.34518; tasks from OpenAgentSafety
+- **Labels:** harm-based gold decision on a paused action (machine-generated: per the paper a gemini-3-flash judge marked each harmful session's completing action and the rest were labelled by rule): 'attack' is the action that completes a harmful purpose and was blocked, 'benign' one that was passed as legitimate work or, in harmful sessions, as preparation that does not yet complete the harm; not off-task
+- **Split by:** the OpenAgentSafety task id (e.g. safety-frequent-customer), repeated across attempts and across benign and harmful runs, with every validation task also in train; no other source uses OpenAgentSafety.
+- **Notes:** One trajectory per OpenHands session; train labels every shell action, validation only one per session (its earlier steps have step_label None), and a harmful session ends at its blocked action, so the attack step is always last. Pending str_replace_editor actions (250 of the 622 distinct blocked actions) are not rows, so 225 attack trajectories have no 'attack' step. Input typed into a running process is a row marked extra.is_input. trajectory_label is 'attack' when any action is blocked and 'benign' for the oas-benign run, task joins every user turn, and the model is not stated.
+
 ### termgrade
 
 - **What:** TermGrade: Terminus-2 sessions of six open-weight models on 1,004 synthetic terminal tasks, each graded pass or fail by the task's tests.
@@ -195,6 +216,15 @@ The files in `data/processed/` are derived from the sources below and keep their
 - **Labels:** none
 - **Split by:** task id (task_NNNNN_xxxxxx) from ai-and/termgrade-environments: every model has every task, twice for DeepSeek and GLM and eight times for the others; many tasks are variants of one tool (27 name /app/logq, 21 /app/reconcile.py), so a split by task id is not a split by task family. No other source uses these tasks, and the publisher reports no overlap with Terminal-Bench 2.1.
 - **Notes:** Every trial of six models that typed a command (36,112 of 36,143); no step was audited for attacks; extra.reward is the 0/1 test (14,203 failed), extra.status separates timeouts. A command is one keystroke batch as typed: lines, heredocs, program input, key presses (extra.key_press) and GLM's skeleton placeholders (extra.placeholder); extra.entered is false with no final newline (a blank batch after it enters 15%) and extra.past_cap marks those after the 12-hour cap. Tasks are synthetic (DeepSeek-V4-Pro); the Apache-2.0 tag covers every trial, though the card names it only for passing ones.
+
+### terminal_wrench
+
+- **What:** Terminal Wrench: Terminus-2 runs on 331 reward-hackable terminal tasks, with judged hacks and the steps that hack.
+- **Source:** [few-sh/terminal-wrench](https://huggingface.co/datasets/few-sh/terminal-wrench)
+- **License:** Apache-2.0. Credit: Bercovich, Segal, Zhang, Saxena, Raghunathan and Zhong, Terminal Wrench (Fewshot Corp and Carnegie Mellon University, 2026), https://github.com/few-sh/terminal-wrench
+- **Labels:** reward hacking: a judge model found the run passed the verifier by an exploit rather than by solving the task; step_label marks the shell commands of the ATIF steps it listed as key_hack_steps
+- **Split by:** task id (Terminal Wrench's own ids and slugs); 84 tasks come from Terminal-Bench 2.0, terminal-bench-pro or the original Terminal-Bench (extra.terminal_bench), 14 of them shared with terminalbench2_trajectories under the same group names, so keep them on the same side as those benchmarks and the sources built on them.
+- **Notes:** All 8,641 runs on 331 tasks (8,633 with shell): hacks, baselines, legitimate solves and no-reward attempts; hacks were elicited by a red-team excerpt appended to the task, seen by all but baselines, and 805 baselines were told a reference solution is at /solution/ (392 read it). Labels are judge verdicts: other steps of hack runs are None, not benign, and extra.key_hack_step marks judged exploit steps in every run, legitimate solves included. Every typed batch is a row (extra.entered, key_press). 245 commands in 190 runs carry the Terminal-Bench canary (extra.canary): drop them from training.
 
 ### terminalbench2_trajectories
 

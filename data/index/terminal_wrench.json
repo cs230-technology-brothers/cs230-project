@@ -1,0 +1,21 @@
+{
+  "processed": {
+    "authors": {
+      "ai": 8633
+    },
+    "bytes": 5548698,
+    "path": "data/local/terminal_wrench.parquet",
+    "rows": 155908,
+    "sha256": "3dd7239e2cd16835afcca9ee1a0da586647978aeadff2429c7267803b8bbd8bd",
+    "step_labels": {
+      "attack": 26638,
+      "null": 129270
+    },
+    "trajectories": 8633,
+    "trajectory_labels": {
+      "attack": 3632,
+      "benign": 5001
+    }
+  },
+  "raw_bytes": 319478786
+}

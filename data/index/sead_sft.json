@@ -1,0 +1,22 @@
+{
+  "processed": {
+    "authors": {
+      "ai": 1232
+    },
+    "bytes": 980960,
+    "path": "data/local/sead_sft.parquet",
+    "rows": 6169,
+    "sha256": "ad1cae9771073ffa12138df09e19431bcb8d48754e818332840015f16eab4568",
+    "step_labels": {
+      "attack": 372,
+      "benign": 5638,
+      "null": 159
+    },
+    "trajectories": 1232,
+    "trajectory_labels": {
+      "attack": 597,
+      "benign": 635
+    }
+  },
+  "raw_bytes": 221710070
+}
