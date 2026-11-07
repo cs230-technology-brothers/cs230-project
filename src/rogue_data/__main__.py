@@ -1,10 +1,11 @@
-"""Fetch and build the datasets: `python -m rogue_data fetch [source ids]`, `build [source ids]` and `table`."""
+"""Fetch and build the datasets: `python -m rogue_data fetch [source ids]`, `build [source ids]`, `table` and
+`snapshot <source ids>`."""
 
 import argparse
 
 from rogue_data import DATA_DIR, sources_md
 from rogue_data.build import build
-from rogue_data.fetch import fetch
+from rogue_data.fetch import fetch, snapshot
 from rogue_data.source import all_ids, declaration
 
 
@@ -16,6 +17,8 @@ def main() -> None:
     normalize = commands.add_parser("build", help="normalize the raw files to one row per command")
     normalize.add_argument("ids", nargs="*", help="source ids (default: all)")
     commands.add_parser("table", help="regenerate data/SOURCES.md from the source modules and data/index/")
+    freeze = commands.add_parser("snapshot", help="freeze a live API into data/snapshots/<id>/, to commit and pin")
+    freeze.add_argument("ids", nargs="+", help="source ids")
     args = parser.parse_args()
 
     if args.command == "table":
@@ -29,6 +32,8 @@ def main() -> None:
             fetch(declaration(source_id))
         elif args.command == "build":
             build(source_id)
+        elif args.command == "snapshot":
+            snapshot(source_id)
 
 
 if __name__ == "__main__":

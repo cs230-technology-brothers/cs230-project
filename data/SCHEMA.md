@@ -63,6 +63,7 @@ and `step_label`. `src/rogue_data/source.py` holds the two vocabularies, which t
 | `logged` | commands recorded as they were issued, in a shell session or an agent harness |
 | `synthetic` | commands written by a model or a template, never issued in a session |
 | `reference` | commands harvested from documentation or the web; author and context were not observed |
+| `scripted` | commands a person wrote into a script, a post or a document; never typed in a recorded session |
 | `mixed` | more than one of the above; the source's notes say which rows are which |
 
 ## Example rows

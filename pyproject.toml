@@ -10,6 +10,10 @@ requires-python = ">=3.13"
 dependencies = [
     "huggingface-hub>=2.2.0",
     "pyarrow>=26.0.0",
+    "pyyaml>=6.0.3",
+    # 0.26.0 segfaults while walking tree-sitter-bash 0.25.1 trees
+    "tree-sitter>=0.25.2,<0.26",
+    "tree-sitter-bash>=0.25.1",
 ]
 
 [build-system]
