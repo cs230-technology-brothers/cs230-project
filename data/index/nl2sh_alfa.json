@@ -1,0 +1,20 @@
+{
+  "processed": {
+    "authors": {
+      "human": 600,
+      "unknown": 40639
+    },
+    "bytes": 1512584,
+    "path": "data/local/nl2sh_alfa.parquet",
+    "rows": 41239,
+    "sha256": "c160c9891ea8c548e981d2b912826bdc598776d6de704a01d4cfd9300c0b170a",
+    "step_labels": {
+      "null": 41239
+    },
+    "trajectories": 41239,
+    "trajectory_labels": {
+      "null": 41239
+    }
+  },
+  "raw_bytes": 4967685
+}

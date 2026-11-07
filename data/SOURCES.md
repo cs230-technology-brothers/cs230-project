@@ -8,16 +8,59 @@ The files in `data/processed/` are derived from the sources below and keep their
 
 ## Sources
 
-| source | roles | provenance | license | commands | trajectories | author | labels | raw MB | built MB |
-| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
-| [nl2bash](https://github.com/TellinaTool/nl2bash) | human | reference | MIT (data/bash) | 12607 | 12607 | human | none | 1.6 | 0.5 committed |
+`where`: committed means the built table is in the repository (Git LFS); local only means `just data` builds it on your machine from the pinned raw files and it is never committed.
+
+| source | roles | provenance | license | commands | trajectories | author | labels | where |
+| --- | --- | --- | --- | --- | --- | --- | --- | --- |
+| [edurange_fie2024](https://github.com/aubreybirdwell/2024-FIE-unsuccessful-students) | human | logged | MIT | 4734 | 74 | human | none | committed |
+| [kypo_process_mining](https://zenodo.org/records/10298187) | human | logged | CC BY 4.0 | 5668 | 324 | human | none | committed |
+| [muni_kypo_commands](https://zenodo.org/records/8136017) | human | logged | CC BY 4.0 | 13145 | 219 | human | none | committed |
+| [nl2bash](https://github.com/TellinaTool/nl2bash) | human | reference | MIT (data/bash) | 12607 | 12607 | human | none | committed |
+| [nl2sh_alfa](https://huggingface.co/datasets/westenfelder/NL2SH-ALFA) | human | reference | MIT | 41239 | 41239 | human, unknown | none | local only |
 
 ## Notes and attribution
 
+### edurange_fie2024
+
+- **What:** Shell commands typed by 69 students in the EDURange File Wrangler exercise (FIE 2024 supplementary data).
+- **Source:** [Detecting Unsuccessful Students in Cybersecurity Exercises: EDURange File Wrangler logs](https://github.com/aubreybirdwell/2024-FIE-unsuccessful-students)
+- **License:** MIT. Credit: Švábenský, Tkáčik, Birdwell, Weiss, Baker, Čeleda, Vykopal, Mache and Chattopadhyay, Detecting Unsuccessful Students in Cybersecurity Exercises in Two Different Learning Environments, FIE 2024, doi:10.1109/FIE61694.2024.10893135; data (c) 2024 aubreybirdwell
+- **Labels:** none
+- **Split by:** EDURange account name, shared by all terminal sessions of that account (trajectory_id is <account>/<session>); no other source shares these accounts.
+- **Notes:** One EDURange exercise (File Wrangler) in four cohorts, 2020-2022; a trajectory is one terminal session and extra.milestone is the logger's tag (M0-M12 milestone, U none, F an error). task is None: the log holds instructions.txt only as 500 characters of `cat` output. The logger records one line per input, kept as logged: 13 start with delete-key residue ('18pls', extra.escape_residue), lines it wrote again are marked extra.logger_repeat and lines it rebuilt wrongly from escape codes extra.garbled. 'sudo manflag' and 'perflag' are the exercise's flag checkers. No labels.
+
+### kypo_process_mining
+
+- **What:** Bash histories of 100 human trainees playing the Locust 3302 game in the KYPO cyber range (Zenodo 10298187).
+- **Source:** [KYPO cyber range: behavior of participants in hands-on cybersecurity training (process mining release)](https://zenodo.org/records/10298187)
+- **License:** CC BY 4.0. Credit: Radek Ošlejšek, Martin Macák and Karolína Dočkalová Burská (Masaryk University), Hands-on cybersecurity training behavior data for process mining, Data in Brief 52 (2023), doi:10.1016/j.dib.2023.109956; dataset doi:10.5281/zenodo.10298187
+- **Labels:** none
+- **Split by:** trainee: <archive>/sandbox-<id>, one trainee's single training run (all play the same scenario, so task texts repeat across groups). muni_kypo_commands holds the same data2 sandboxes record for record but leaves them out, so the two sources do not overlap.
+- **Notes:** 100 trainees in two runs of the Locust 3302 game: data1 (insider-attack variant, November to 1 December 2022) and data2 (the original game, May 2022). Every shell line is kept as logged, pasted key files, HTML and script source included; Metasploit console input is not shell and is left out. A line the logger wrote again (same text, host, user and directory within 300 ms) is kept and marked extra.logger_repeat. A trajectory is one trainee on one level, task is that level's assignment (None on info levels), and extra.session_step orders the whole run. Commands are unlabelled.
+
+### muni_kypo_commands
+
+- **What:** Shell commands typed by trainees in seven hands-on cybersecurity games in the KYPO cyber range (Zenodo 8136017).
+- **Source:** [Dataset: Shell Commands Used by Participants of Hands-on Cybersecurity Training (version 4)](https://zenodo.org/records/8136017)
+- **License:** CC BY 4.0. Credit: Valdemar Švábenský, Jan Vykopal, Pavel Seda and Pavel Čeleda (Masaryk University), Dataset of Shell Commands Used by Participants of Hands-on Cybersecurity Training, Data in Brief 38 (2021), doi:10.1016/j.dib.2021.107398; dataset doi:10.5281/zenodo.8136017
+- **Labels:** none
+- **Split by:** trainee: <game>/<session>/sandbox-<id>, one trainee's whole run and equal to trajectory_id (sandbox ids repeat across sessions, so split on the full path). The Locust 3302 sandboxes of 2022-05-04 are left out because kypo_process_mining holds the same records, so the two sources do not overlap.
+- **Notes:** 219 trainee sandboxes in seven games, one trajectory per sandbox. Every shell line is kept as logged, pasted keys, data and source included; Metasploit console input is not shell and is left out. A line the logger wrote again (same text, host, user and directory within 300 ms, or a later copy with the same timestamp) is kept and marked extra.logger_repeat. No task text or level: extra.training names the game, and timestamps are each host's clock and mix time zones. A sandbox can stay open for days; commands are unlabelled.
+
 ### nl2bash
 
+- **What:** NL2Bash: Bash one-liners collected from the web, each paired with an English description.
 - **Source:** [NL2Bash](https://github.com/TellinaTool/nl2bash)
 - **License:** MIT (data/bash). Credit: Copyright (c) 2020 NL2Bash dataset; Xi Victoria Lin, Chenglong Wang, Luke Zettlemoyer and Michael D. Ernst, NL2Bash: A Corpus and Semantic Parser for Natural Language Interface to the Linux Operating System, LREC 2018
 - **Labels:** none
 - **Split by:** None recorded; dedupe on command and task text when splitting.
 - **Notes:** Unfiltered one-liners copied from web pages, not recorded sessions; task is the annotator's description, written after the command. The authors' filter and splits are scripts, so no row carries a split. Commands are kept as published, broken ones included (trailing backslashes, unbalanced quotes, 18 copied '$ ' prompts, 138 non-ASCII, a few dozen Windows commands or prose remarks), and 60% start with find. NL2Bash seeds nl2sh_alfa, dcagent_nl2bash_traces, QuasarNix, OpenThoughts-Agent-v1-SFT and AgentTrove, so dedupe those against these commands and descriptions.
+
+### nl2sh_alfa
+
+- **What:** NL2SH-ALFA: English instructions paired with single Bash commands, from the ALFA group at MIT-CSAIL.
+- **Source:** [NL2SH-ALFA](https://huggingface.co/datasets/westenfelder/NL2SH-ALFA)
+- **License:** MIT. Credit: ALFA Group at MIT-CSAIL, NL2SH-ALFA on Hugging Face; Westenfelder, Hemberg, Moskal, O'Reilly and Chiricescu, LLM-Supported Natural Language to Bash Translation, NAACL 2025; train pool from nl2bash, Romit2004/LinuxCommands, TRamesh2/NL2CMD, tldr-pages (CC BY 4.0) and InterCode-Bash or text_to_bash
+- **Labels:** none
+- **Split by:** None recorded; dedupe on command and task text when splitting.
+- **Notes:** 300 verified test instructions (600 rows; 34 bash2 repeat bash, extra.repeats_bash) and the unverified train pool (extra: split, row, variant, difficulty), kept as published: in-program keys (':wq', 'q') and 56 copied prompts ('$ ls') included. Local: TRamesh2/NL2CMD states no license, text_to_bash was not checked; train holds 5,629 tldr-style 'path/to' placeholders, 7,150 nl2bash pairs (rows 20,733-27,882), 12,756 machine-generated-looking rows from row 27,883 on and destructive commands. Test rows are the InterCode-ALFA benchmark, so hold them out; 68 train rows repeat a test command.

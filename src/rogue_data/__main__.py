@@ -20,7 +20,8 @@ def main() -> None:
 
     if args.command == "table":
         sources = [declaration(source_id) for source_id in all_ids()]
-        (DATA_DIR / "SOURCES.md").write_text(sources_md.render(sources), encoding="utf-8")
+        summaries = {source.id: sources_md.summary(source.id) for source in sources}
+        (DATA_DIR / "SOURCES.md").write_text(sources_md.render(sources, summaries), encoding="utf-8")
         return
     for source_id in args.ids or all_ids():
         print(source_id)

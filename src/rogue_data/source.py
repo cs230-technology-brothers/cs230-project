@@ -26,6 +26,15 @@ PROVENANCES = {
 
 
 @dataclass(frozen=True)
+class HfFiles:
+    """Files from one Hugging Face repo at a pinned commit."""
+
+    repo_id: str
+    revision: str  # full 40-character commit sha, never a branch name
+    paths: tuple[str, ...]
+
+
+@dataclass(frozen=True)
 class UrlFile:
     """One file from an immutable URL (a Zenodo record version, a GitHub archive at a commit)."""
 
@@ -44,7 +53,7 @@ class Source:
     attribution: str  # who to credit, as the license requires
     redistribute: bool  # whether the normalized rows may be committed to this repo
     provenance: str  # one of PROVENANCES
-    download: tuple[UrlFile, ...]
+    download: tuple[HfFiles | UrlFile, ...]
     label_kind: str | None  # what "attack" means here, e.g. "sabotage side task" or "reward hacking"
     split_key: str | None  # what Row.group holds and why splits must respect it
     notes: str  # caveats a user of the data has to know
