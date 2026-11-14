@@ -31,7 +31,7 @@ You don't need the datasets or a GPU for this. Without a GPU, scoring runs on th
 | Path | What |
 |---|---|
 | `src/rogue_authorship/` | Cleaning (`text.py`), training views (`views.py`), inference (`predict.py`), releases (`release.py`) and the CLI (`__main__.py`) |
-| `notebooks/02_train_authorship.ipynb` | How the commands model is trained, step by step: config, data, cleaning and split, DistilBERT, the training loop, evaluation (smoke by default; writes no run dir, train runs with `just authorship-train`) |
+| `notebooks/02_train_authorship.ipynb` | How the commands model is trained, step by step: config, data, cleaning and split, DistilBERT, the training loop, evaluation (smoke by default; writes no run dir, only throwaway checkpoints under the gitignored `runs/notebook-scratch/`; real runs use `just authorship-train`) |
 | `notebooks/03_test_authorship.ipynb` | A run or release tested: scorecard vs TF-IDF, ROC and scores, per-source weaknesses, interactive scoring and minimal pairs (models only, no data needed) |
 | `notebooks/01_replicate_liu_buford.ipynb` | Results of the Liu & Buford (2023) replication, which the authorship model builds on (train with `just liu-buford-train`) |
 | `runs/authorship/<run>/` | Run outputs (gitignored) |

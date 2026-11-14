@@ -261,7 +261,7 @@ How to read the numbers:
 - Window scores near 1.000 mostly reflect topic and source: every human window comes from a cyber-security exercise, and nearly every AI window from a coding or terminal task. Don't read them as "windows solve authorship".
 - The full table, including per-source rows and the one-feature probes (`sandbox`, `heredoc`, `comment`, `lines`), is in the run's `results.csv`. The release notes (`runs/releases/authorship-20261024-131347.notes.md`) give 4-decimal values.
 
-This run has no SetFit results and no shortcut-audit outputs (02 §9–§10). Its window model was not evaluated on a matched subset.
+This run has no SetFit results and no shortcut-audit outputs (`audit/`, from `just authorship-audit`). Its window model was not evaluated on a matched subset.
 
 ## Limitations
 

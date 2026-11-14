@@ -83,7 +83,7 @@ def test_clean_scrubs_when_the_run_did():
 
 
 def test_clean_sandbox_masks():
-    # 02 §2's path masks with the review #50 lookbehind (a copy: the notebook is not importable)
+    # the sandbox path masks with the review #50 lookbehind (a copy of views.MASKS' path rule)
     paths = r"(?<![\w.~-])(?:/testbed\b|/workspace\b|/app/[0-9a-f]{8,}\b|/tmp/tmp[a-z0-9_]{8}\b)"
     masks = [
         [r"/home/nonroot/testbed\b", "<SANDBOX>"],
