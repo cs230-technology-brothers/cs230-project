@@ -17,7 +17,7 @@ A release `authorship-<run>` has a single asset, `authorship-<run>.tar.gz`, whic
 | `config.json` | Cleaning settings (masks, limits, `WINDOW`), `MAX_LEN`, sources, seed, git commit |
 | `results.csv` | Metrics and the dev thresholds that `Predictor` reads |
 | `predictions/*.parquet` | Held-out scores (`id, split, source, label, score`, no text) for the scorecard in notebook 03 |
-| `tfidf_commands.joblib`, `tfidf_windows.joblib` | TF-IDF baselines, if the run dir has them (the `baselines` stage saves them; `--stages baselines` fits them for older runs) |
+| `tfidf_commands.joblib`, `tfidf_windows.joblib` | TF-IDF baselines, if the run dir has them (the `baselines` stage saves them; `--stages baselines` fits them for older local runs) |
 | `<unit>__distilbert_distilbert-base-cased/{config.json, model.safetensors, tokenizer.json, tokenizer_config.json}` | Both fine-tuned models |
 
 | Excluded | Why |
@@ -74,7 +74,7 @@ flowchart TD
 
 ## Publishing a new run
 
-Train the run (see [training.md](training.md)) from a config with `encoder.base_model = "distilbert-base-cased"` and `models.serve = "hf_classifier"` (as `configs/authorship/distilbert.toml`) so that its models are named `MODEL`. The `baselines` stage saves the TF-IDF baselines (`tfidf_<unit>.joblib`); for a run trained before it did, `just authorship-train configs/authorship/distilbert.toml --run <run> --stages baselines` fits them. Then:
+Train the run (see [training.md](training.md)) from a config with `encoder.base_model = "distilbert-base-cased"` and `models.serve = "hf_classifier"` (as `configs/authorship/distilbert.toml`) so that its models are named `MODEL`. The `baselines` stage saves the TF-IDF baselines (`tfidf_<unit>.joblib`); for a local run trained before it did, `just authorship-train <its config> --run <run> --stages baselines` fits them (see [training.md](training.md#run-dir-layout)). A pulled release is read-only: `--run` and `authorship-audit` refuse a dir with `MANIFEST.sha256`. Then:
 
 1. **Pack.**
 
@@ -111,7 +111,7 @@ Teammates then pull the new commit and run `just models-pull` (or just `just pre
 - **Pinned SHA256.** `ensure_run()` only accepts tags listed in `RELEASES`, and verifies the tarball against the pinned digest before extracting. If a cached tarball has the wrong digest, the release is downloaded again. If the fresh download is also wrong, it raises `ValueError`. `publish()` refuses to upload an asset that doesn't match its pin.
 - **Safe extraction.** `extract()` requires exactly one top-level directory that doesn't exist yet, and extracts with tarfile's `"data"` filter (no absolute paths, no `..`, no links that leave the destination) into a temporary directory, then renames it into place. An interrupted extraction never leaves a half-filled run dir.
 - **Manifest.** Extraction writes `MANIFEST.sha256` (the SHA256 of every file, read from the verified tarball) into the run dir. `verify_run(run_dir)`, or `ensure_run(tag, verify=True)`, checks the run dir against it and raises `IntegrityError` on a missing manifest, a missing, extra, symlinked or non-regular file, or a SHA256 mismatch. The server always verifies. For a release unpacked before manifests existed, `just models-manifest <tag>` checks the run dir file for file against the pinned tarball in `runs/releases/` and writes the manifest; a training run dir (with views, checkpoints and logs) is refused, so pull the release into a clean `ROGUE_RUNS_DIR` instead.
-- **joblib is pickle.** `tfidf_*.joblib` files are loaded with `joblib.load`, which can run arbitrary code, so `Predictor` loads them only with `tfidf=True` (the CLI and notebooks; never the server). Load them only from pinned releases or runs you trained yourself, so don't point `--run` at a directory from an untrusted source. The DistilBERT weights load from `safetensors` only (`use_safetensors=True`) and the tokenizers are JSON, neither of which runs code.
+- **joblib is pickle.** `tfidf_*.joblib` files are loaded with `joblib.load`, which can run arbitrary code, so `Predictor` loads them only with `tfidf=True` (the CLI and notebooks; never the server). The server builds `Predictor(..., serving=True)`, which refuses TF-IDF and any model kind that is not pickle-free (`Model.pickle_free`; only `hf_classifier`, so a SetFit or TF-IDF `serve` kind can be packed and used with `just predict` but not served). Load them only from pinned releases or runs you trained yourself, so don't point `--run` at a directory from an untrusted source. The DistilBERT weights load from `safetensors` only (`use_safetensors=True`) and the tokenizers are JSON, neither of which runs code.
 
 ## Troubleshooting
 
