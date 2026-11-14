@@ -60,6 +60,30 @@ models-manifest tag="":
 predict *args:
     uv run python -m rogue_authorship predict "$@"
 
+# Run notebook 02 headless (smoke=true: 2% of the data, a few steps); the executed copy goes to runs/authorship/
+authorship-train smoke="false":
+    #!/usr/bin/env bash
+    set -euo pipefail
+    mkdir -p runs/authorship
+    out="runs/authorship/02_executed_$(date -u +%Y%m%d-%H%M%S).ipynb"
+    uv run python - "$out" "{{smoke}}" <<'PY'
+    import re
+    import sys
+
+    import nbformat
+    from nbclient import NotebookClient
+
+    out, smoke = sys.argv[1], sys.argv[2] == "true"
+    nb = nbformat.read("notebooks/02_authorship.ipynb", as_version=4)
+    config = next(c for c in nb.cells if c.cell_type == "code" and "\nSMOKE = " in c.source)
+    config.source = re.sub(r"^SMOKE = \w+", f"SMOKE = {smoke}", config.source, count=1, flags=re.M)
+    try:
+        NotebookClient(nb, timeout=None, kernel_name="python3", resources={"metadata": {"path": "notebooks"}}).execute()
+    finally:
+        nbformat.write(nb, out)
+        print(f"executed notebook: {out}")
+    PY
+
 # Rebuild a run's training views (commands.parquet, windows.parquet) from the raw tables of `just data`
 authorship-views run="":
     uv run python -m rogue_authorship views {{run}}

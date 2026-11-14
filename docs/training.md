@@ -12,11 +12,11 @@
    - The full run loads every source into memory: about 3.8M raw rows. Building the views (§1–§4) peaked at 1.0 GB RSS on 6 sources (405k raw rows); before `read_raw` stored each task once, that was 2.6 GB, and over 14 GB for all sources.
    - Don't run several builds or runs in parallel: each one holds all of its sources in memory.
 
-For a quick end-to-end check, set `SMOKE = True` (see below). Smoke metrics mean nothing.
+For a quick end-to-end check, set `SMOKE = True` (see below), or run `just authorship-train smoke=true`. Smoke metrics mean nothing.
 
 ## Config (§0)
 
-Every setting lives in the first code cell. They are saved to `config.json` in the run dir, together with `git` (`git describe --always --dirty`), `sources` (§1) and `masks` (§2).
+Every setting lives in the first code cell. They are saved to `config.json` in the run dir, together with `git` (`git describe --always --dirty`), `code_sha256` (views.py, text.py and the scrubber), `SCRUBBER_VERSION`, `sources` and `data_sha256` (§1, the sha256 of each raw table read) and `masks` (§2).
 
 | Setting | Default | What it does |
 |---|---|---|
@@ -26,13 +26,15 @@ Every setting lives in the first code cell. They are saved to `config.json` in t
 | `WINDOW` | 20 | Commands per window |
 | `MAX_CMD_CHARS`, `MAX_WINDOW_CHARS` | 300, 600 | Truncation limits in characters |
 | `MASK` | `True` | Apply the §2 masks |
+| `SCRUB` | `True` | Redact secrets with `rogue_data.scrub` before the masks, as the sensor and server do. Records `SCRUBBER_VERSION`, which makes `text.clean` (and so `Predictor` and the server) scrub with this run's models too. |
 | `SALT`, `FRACTIONS` | 0, 0.8/0.1/0.1 | Split hash salt and train/dev/test shares |
-| `EVAL_ONLY` | `dataclaw_claude_code`, `lastraj_v3`, `scopejudge`, `terminalbench2_trajectories` | Sources that are only ever scored, never trained or tuned on |
+| `MAX_AI_TRAJECTORIES` | 20,000 | At most this many AI trajectories per source, chosen by `md5(SALT, source/id)` so every machine picks the same ones. Human rows are never capped. Keeps the raw load near 3.5M rows instead of 13M (Nemotron and Kwai are the big ones); `None` loads everything. |
+| `EVAL_ONLY` | `dataclaw_claude_code`, `lastraj_v3`, `scopejudge`, `terminalbench2_trajectories`, `terminalbench_oracles` | Sources that are only ever scored, never trained or tuned on. §1 fails unless every source with a publisher `use_restriction` is here, in `BASELINE`, or in `views.ROW_FILTERED` (`terminal_wrench`, whose canary rows are dropped). |
 | `BASELINE` | `autoshell_v2`, `sead_sft` | Prior-art sources, left out entirely |
-| `NAMESPACES` | basharena, linuxarena, github, terminalbench | Sources whose `group` values are shared, so they split together |
+| `NAMESPACES` | basharena (with `stackexchange_seed_answers`), linuxarena, github, terminalbench | Sources whose `group` values are shared, so they split together |
 | `MAX_FPR` | 0.01 | Dev human FPR for the alert threshold |
 | `NGRAMS`, `HASH_FEATURES` | (1, 5), 2^21 | TF-IDF character n-grams and hashing size |
-| `BASE_MODEL` | `None` | `None` trains a WordPiece tokenizer and DistilBERT MLM from scratch. A hub name such as `"distilbert-base-cased"` uses that model and skips pretraining. **The released run used `"distilbert-base-cased"`** (see the warning below). |
+| `BASE_MODEL` | `"distilbert-base-cased"` | A hub model, fine-tuned without pretraining, as in every release. `None` trains a WordPiece tokenizer and DistilBERT MLM from scratch (see the warning below). |
 | `VOCAB_SIZE`, `MAX_LEN` | 30,000, 256 | Tokenizer vocabulary (from scratch only) and maximum tokens |
 | `PRETRAIN_*`, `MLM_PROBABILITY` | 20 epochs, batch 128, lr 5e-4, 0.15 | MLM pretraining (from scratch only) |
 | `FINETUNE_EPOCHS`, `FINETUNE_BATCH_SIZE`, `FINETUNE_LR` | 3, 64, 5e-5 | Fine-tuning |
@@ -42,14 +44,14 @@ Every setting lives in the first code cell. They are saved to `config.json` in t
 | `MAX_STEPS` | -1 | A positive value caps every training run at that many steps |
 | `N_BOOT`, `K` | 1000, 1–20, 30, 50, 100, 200 | Bootstrap resamples and session prefix lengths for the audit (§10) |
 
-> **Warning: the model name is fixed in the package.** `rogue_authorship.MODEL` is `"distilbert_distilbert-base-cased"`. `Predictor`, `ensure_run()`, `just predict` and `just models-pack` only load or pack runs whose fine-tuned models are named after it. If you leave `BASE_MODEL = None`, the run saves `commands__distilbert_scratch/` instead, and you can't pack it or use it with `just predict` unless you change `MODEL` (or pass `model=` to `Predictor`).
+> **Warning: the model name is fixed in the package.** `rogue_authorship.MODEL` is `"distilbert_distilbert-base-cased"`. `Predictor`, `ensure_run()`, `just predict` and `just models-pack` only load or pack runs whose fine-tuned models are named after it. If you set `BASE_MODEL = None`, the run saves `commands__distilbert_scratch/` instead, and you can't pack it or use it with `just predict` unless you change `MODEL` (or pass `model=` to `Predictor`).
 
 ## What each section does
 
 ```mermaid
 flowchart TD
-    S0["§0 Config<br/>run dir, config.json, notebook copy"] --> S1["§1 Load<br/>author ∈ {human, ai}, no BASELINE,<br/>no unrun keystrokes or canaries"]
-    S1 --> S2["§2 Mask and normalize<br/>clean(): masks, digits → 0, ≤ 300 chars"]
+    S0["§0 Config<br/>run dir, config.json, notebook copy"] --> S1["§1 Load<br/>author ∈ {human, ai}, no BASELINE,<br/>no unrun keystrokes, canaries, program input or key presses"]
+    S1 --> S2["§2 Scrub, mask and normalize<br/>clean(): scrub, masks, digits → 0, ≤ 300 chars"]
     S2 --> S3["§3 Split<br/>link trajectories, components → train/dev/test<br/>EVAL_ONLY → eval_only"]
     S3 --> S4["§4 Units and dedupe<br/>commands, 20-command windows"]
     S4 --> S5["§5 Save views<br/>commands.parquet, windows.parquet,<br/>pretrain_corpus.parquet"]
@@ -111,7 +113,7 @@ The connected components (union-find) are assigned by `sha256(f"{SALT}{first mem
 
 | Path | Written by | What | In a release? |
 |---|---|---|---|
-| `config.json` | §0–§2 | All settings, plus `git`, `sources` and `masks` | yes |
+| `config.json` | §0–§2 | All settings, plus `git`, `code_sha256`, `SCRUBBER_VERSION`, `sources`, `data_sha256` and `masks` | yes |
 | `notebook_<started>.ipynb` | §0 | Copy of the notebook as last saved, a record of the cells that were run | no |
 | `commands.parquet`, `windows.parquet` | §5 | Training views: cleaned text, label, split, ... | no (text from sources we may not redistribute) |
 | `pretrain_corpus.parquet` | §5 | Distinct train texts for MLM | no |
@@ -131,7 +133,7 @@ The connected components (union-find) are assigned by `sha256(f"{SALT}{first mem
 - The split does not depend on `SEED`. It is a hash of `SALT` and each component's first member, so it stays stable across seeds and machines as long as the raw tables are the same.
 - `config.json` records `git describe --always --dirty` at training time. The notebook copy in the run dir records the cells that were actually run, so **save the notebook before running it**.
 - GPU training in bf16 may not reproduce bit for bit across hardware. The views and the CPU baselines should.
-- To redo or extend a run, set `RUN_NAME` to its directory name. The config must match (only `git` may differ), the views must rebuild identically, and finished models, MLM and SetFit steps are loaded instead of retrained.
+- To redo or extend a run, set `RUN_NAME` to its directory name. The config must match (only `git` and `code_sha256` may differ), the views must rebuild identically, and finished models, MLM and SetFit steps are loaded instead of retrained.
 
 ## Rebuilding views for an existing run
 

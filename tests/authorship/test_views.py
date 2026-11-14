@@ -205,6 +205,20 @@ def test_check_restrictions(declare, monkeypatch):
         views.check_restrictions(CONFIG)
 
 
+def test_max_ai_trajectories(data_dir):
+    files = views.raw_files(CONFIG, data_dir)
+    full = views.read_raw(files)
+    capped = views.read_raw(files, max_ai_trajectories=5, salt=0)
+    per_source = capped.groupby("source")["trajectory_id"].nunique()
+    assert per_source["bot"] == 5 and per_source["held"] == 4  # held has only 4
+    human = full[full["author"] == "human"]
+    assert capped[capped["author"] == "human"].reset_index(drop=True).equals(human.reset_index(drop=True))
+    again = views.read_raw(files, max_ai_trajectories=5, salt=0)
+    assert set(again["trajectory_id"]) == set(capped["trajectory_id"])  # same pick every time
+    other = views.read_raw(files, max_ai_trajectories=5, salt=1)
+    assert set(other["trajectory_id"]) != set(capped["trajectory_id"])
+
+
 def test_matched_set(data_dir, monkeypatch):
     monkeypatch.setattr(views, "SEED_ANSWERS", "hum")
     monkeypatch.setattr(views, "NL2BASH_PAIR", ["held"])

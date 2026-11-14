@@ -91,29 +91,50 @@ def code_sha256() -> dict[str, str]:
     return {name: _sha256(Path(path)) for name, path in modules.items() if path}
 
 
-def read_raw(files: list[Path], keys: pd.DataFrame | None = None) -> pd.DataFrame:
+def read_raw(
+    files: list[Path], keys: pd.DataFrame | None = None, max_ai_trajectories: int | None = None, salt: object = 0
+) -> pd.DataFrame:
     """Rows of the raw tables with 02 §1's filters, ordered by source, trajectory_id and step.
 
     Filters: `author` human or ai, no keystrokes that never ran (`extra.entered == false`), no canary-writing commands
     (`extra.canary == true`), no input to a running program (`extra.is_input`) or key presses (`extra.key_press`).
-    `label` is 1 for ai; `task` is categorical. keys: only rows matching its columns (e.g.
-    source, trajectory_id).
+    `label` is 1 for ai; `task` is categorical. keys: only rows matching its columns (e.g. source, trajectory_id).
+    max_ai_trajectories: at most this many AI trajectories per source, those first by md5(f"{salt}{source}/{id}"),
+    so the same ones on every machine; human trajectories are all kept.
     """
     db = duckdb.connect()
-    join = ""
+    db.read_parquet([str(f) for f in files], union_by_name=True).create_view("raw")
+    scope = "raw"
     if keys is not None:
         db.register("keys", keys)
-        join = "join keys k on " + " and ".join(f"r.{c} = k.{c}" for c in keys.columns)
-    paths = [str(f) for f in files]
+        on = " and ".join(f"r.{c} = k.{c}" for c in keys.columns)
+        db.execute(f"create temp view keyed as select r.* from raw r semi join keys k on {on}")
+        scope = "keyed"
+    if max_ai_trajectories is not None:
+        db.execute(
+            f"""
+            create temp table kept as
+            select source, trajectory_id from (
+                select source, trajectory_id, row_number() over (
+                    partition by source order by md5(? || source || '/' || trajectory_id), trajectory_id
+                ) as rank
+                from (select distinct source, trajectory_id from {scope} where author = 'ai')
+            ) where rank <= ?
+            union all
+            select distinct source, trajectory_id from {scope} where author = 'human'
+            """,
+            [str(salt), max_ai_trajectories],
+        )
+        on = "r.source = c.source and r.trajectory_id = c.trajectory_id"
+        db.execute(f"create temp view capped as select r.* from {scope} r semi join kept c on {on}")
+        scope = "capped"
     # task text repeats on every row of a trajectory: keep one copy of each and per-row codes
-    tasks = db.execute(
-        "select distinct task from read_parquet(?, union_by_name = true) where task is not null order by task", [paths]
-    ).df()["task"]
+    tasks = db.execute(f"select distinct task from {scope} where task is not null order by task").df()["task"]
     db.register("tasks", pd.DataFrame({"code": range(len(tasks)), "task": tasks}))
     query = f"""
         select r.source, r.trajectory_id, r.step, r.command, r.author, t.code as task, r.model, r.harness, r."group",
                json_extract_string(r.extra, '$.instance_id') as instance_id, (r.author = 'ai')::int as label
-        from read_parquet(?, union_by_name = true) r left join tasks t on r.task = t.task {join}
+        from {scope} r left join tasks t on r.task = t.task
         where r.author in ('human', 'ai')
           and coalesce(json_extract_string(r.extra, '$.entered'), '') != 'false'
           and coalesce(json_extract_string(r.extra, '$.canary'), '') != 'true'
@@ -121,14 +142,15 @@ def read_raw(files: list[Path], keys: pd.DataFrame | None = None) -> pd.DataFram
           and coalesce(json_extract_string(r.extra, '$.key_press'), '') != 'true'
         order by r.source, r.trajectory_id, r.step
     """
-    rows = db.execute(query, [paths]).df()
+    rows = db.execute(query).df()
     rows["task"] = pd.Categorical.from_codes(rows["task"].fillna(-1).astype(int), categories=tasks)
     return rows
 
 
 def load_rows(config: dict, data_dir: Path) -> pd.DataFrame:
-    """02 §1: every usable row of raw_files(); with SMOKE, SMOKE_FRAC of each source's trajectories (seeded)."""
-    rows = read_raw(raw_files(config, data_dir))
+    """02 §1: every usable row of raw_files(), at most MAX_AI_TRAJECTORIES per AI source (by SALT, not SEED); with
+    SMOKE, SMOKE_FRAC of each source's trajectories (seeded)."""
+    rows = read_raw(raw_files(config, data_dir), None, config.get("MAX_AI_TRAJECTORIES"), config["SALT"])
     if rows.groupby("trajectory_id")["source"].nunique().max() != 1:
         raise ValueError("trajectory ids collide across sources")
     if rows.groupby(["source", "trajectory_id"])["author"].nunique().max() != 1:
