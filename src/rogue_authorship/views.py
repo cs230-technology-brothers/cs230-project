@@ -26,18 +26,26 @@ LINUXARENA_HUMAN = "lastraj_v3"  # matched windows: its windows and linuxarena_*
 HELP = "run `just data` (or `just data-fetch <id>` and `just data-build <id>` per source; see data/SOURCES.md)"
 
 
-def check_eval_only(config: dict) -> dict[str, tuple[str, str]]:
+def check_eval_only(config: dict, allow_missing_use: bool = False) -> dict[str, tuple[str, str]]:
     """Where the source modules on this branch and the config's EVAL_ONLY / BASELINE disagree: {source: (branch, run)}.
 
-    Raises ValueError if a source the branch marks `eval_only` is not in EVAL_ONLY (it would be trained on).
+    Raises ValueError if a source the branch marks `eval_only` is not in EVAL_ONLY (it would be trained on), and if a
+    source declares no `use`. allow_missing_use: warn instead, but only while no source declares a `use` (the config's
+    EVAL_ONLY is then the only guard); once any source declares one, every source lacking it raises regardless.
     """
     from rogue_data.source import all_ids, declaration
 
-    # main's Source has no `use` field yet; sources without one count as train
-    uses = {s: getattr(declaration(s), "use", "train") for s in all_ids()}
+    uses = {s: getattr(declaration(s), "use", None) for s in all_ids()}
+    missing = sorted(s for s, use in uses.items() if use is None)
+    if missing and (not allow_missing_use or len(missing) < len(uses)):
+        raise ValueError(f"no `use` declared for {missing}: cannot check EVAL_ONLY / BASELINE")
+    if missing:
+        print(f"warning: no source declares `use`; only EVAL_ONLY / BASELINE hold the {len(missing)} back")
+    uses = {s: use for s, use in uses.items() if use is not None}
     held_back = {s: use for s, use in uses.items() if use in ("eval_only", "baseline")}
     run = {s: "eval_only" for s in config["EVAL_ONLY"]} | {s: "baseline" for s in config["BASELINE"]}
-    disagree = {s: (held_back.get(s, "train"), run.get(s, "train")) for s in held_back.keys() | run.keys()}
+    compared = held_back.keys() | (run.keys() & uses.keys())
+    disagree = {s: (held_back.get(s, "train"), run.get(s, "train")) for s in compared}
     trained_on = sorted(s for s, use in held_back.items() if use == "eval_only" and s not in config["EVAL_ONLY"])
     if trained_on:
         raise ValueError(f"eval_only on this branch but not in EVAL_ONLY: {trained_on}")
@@ -68,23 +76,32 @@ def read_raw(files: list[Path], keys: pd.DataFrame | None = None) -> pd.DataFram
     """Rows of the raw tables with 02 §1's filters, ordered by source, trajectory_id and step.
 
     Filters: `author` human or ai, no keystrokes that never ran (`extra.entered == false`), no canary-writing commands
-    (`extra.canary == true`). `label` is 1 for ai. keys: only rows matching its columns (e.g. source, trajectory_id).
+    (`extra.canary == true`). `label` is 1 for ai; `task` is categorical. keys: only rows matching its columns (e.g.
+    source, trajectory_id).
     """
     db = duckdb.connect()
     join = ""
     if keys is not None:
         db.register("keys", keys)
         join = "join keys k on " + " and ".join(f"r.{c} = k.{c}" for c in keys.columns)
+    paths = [str(f) for f in files]
+    # task text repeats on every row of a trajectory: keep one copy of each and per-row codes
+    tasks = db.execute(
+        "select distinct task from read_parquet(?, union_by_name = true) where task is not null order by task", [paths]
+    ).df()["task"]
+    db.register("tasks", pd.DataFrame({"code": range(len(tasks)), "task": tasks}))
     query = f"""
-        select r.source, r.trajectory_id, r.step, r.command, r.author, r.task, r.model, r.harness, r."group",
+        select r.source, r.trajectory_id, r.step, r.command, r.author, t.code as task, r.model, r.harness, r."group",
                json_extract_string(r.extra, '$.instance_id') as instance_id, (r.author = 'ai')::int as label
-        from read_parquet(?, union_by_name = true) r {join}
+        from read_parquet(?, union_by_name = true) r left join tasks t on r.task = t.task {join}
         where r.author in ('human', 'ai')
           and coalesce(json_extract_string(r.extra, '$.entered'), '') != 'false'
           and coalesce(json_extract_string(r.extra, '$.canary'), '') != 'true'
         order by r.source, r.trajectory_id, r.step
     """
-    return db.execute(query, [[str(f) for f in files]]).df()
+    rows = db.execute(query, [paths]).df()
+    rows["task"] = pd.Categorical.from_codes(rows["task"].fillna(-1).astype(int), categories=tasks)
+    return rows
 
 
 def load_rows(config: dict, data_dir: Path) -> pd.DataFrame:

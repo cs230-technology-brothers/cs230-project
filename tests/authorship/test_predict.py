@@ -1,11 +1,11 @@
-from pathlib import Path
-
 import pytest
 
+from rogue_authorship import release
+
 pytest.importorskip("torch")
-RUN = Path(__file__).parents[2] / "runs" / "authorship" / "20261024-131347"
-if not RUN.exists():
-    pytest.skip(f"{RUN} is not here (just models-pull)", allow_module_level=True)
+RUN = release.RUNS_DIR / release.run_name(release.DEFAULT_RELEASE)
+if not release.complete(RUN):
+    pytest.skip(f"{release.DEFAULT_RELEASE} is not in {RUN} (just models-pull)", allow_module_level=True)
 
 from rogue_authorship.predict import COLUMNS, Predictor  # noqa: E402
 

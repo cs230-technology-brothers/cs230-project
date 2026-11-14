@@ -58,7 +58,8 @@ TIMEOUT = 60
 MODEL_FILES = ["config.json", "model.safetensors", "tokenizer.json", "tokenizer_config.json"]
 REQUIRED = ["config.json", "results.csv", *(f"{unit}__{MODEL}/{name}" for unit in UNITS for name in MODEL_FILES)]
 SUBSETS = ["test", "test_matched", "eval_only"]
-METRICS = ["n", "auroc", "ap", "macro_f1", "tpr@fpr", "fpr@fpr"]
+COUNTS = ["n_human", "n_ai"]
+METRICS = ["auroc", "ap", "macro_f1", "tpr@fpr", "fpr@fpr"]
 
 
 def tag_of(run_dir: Path) -> str:
@@ -250,7 +251,13 @@ def _notes(run_dir: Path, tag: str, digest: str, files: list[str]) -> str:
     results = pd.read_csv(run_dir / "results.csv")
     headline = results[results["model"].isin([MODEL, "tfidf"]) & results["subset"].isin(SUBSETS)]
     metrics = [
-        [row["unit"], row["model"], row["subset"], f"{row['n']:,}", *(f"{row[m]:.4f}" for m in METRICS[1:])]
+        [
+            row["unit"],
+            row["model"],
+            row["subset"],
+            *(f"{row[c]:,}" for c in COUNTS),
+            *(f"{row[m]:.4f}" for m in METRICS),
+        ]
         for _, row in headline.sort_values(["unit", "model", "subset"]).iterrows()
     ]
     thresholds = [
@@ -274,7 +281,7 @@ def _notes(run_dir: Path, tag: str, digest: str, files: list[str]) -> str:
             "",
             "Alert threshold: at most 1% of dev's human rows flagged; `tpr@fpr` and `fpr@fpr` are measured at it.",
             "",
-            *_table(["unit", "model", "subset", *METRICS], metrics),
+            *_table(["unit", "model", "subset", *COUNTS, *METRICS], metrics),
             "",
             "## Thresholds (P(AI) >=)",
             "",
@@ -473,8 +480,9 @@ def ensure_run(tag_or_path: str | Path | None = None, verify: bool = False) -> P
 
     For a tag, runs/authorship/<run>/ if it is already there and complete; otherwise the release is downloaded
     (unless runs/releases/ has it), verified against its pinned SHA256 in RELEASES and unpacked with a manifest.
-    With verify=True the run dir is also checked against its MANIFEST.sha256 (verify_run()) before it is returned;
-    serving always sets it.
+    Concurrent pulls of one tag wait on the lock file runs/releases/<tag>.lock, so only the first downloads and
+    unpacks. With verify=True the run dir is also checked against its MANIFEST.sha256 (verify_run()) before it is
+    returned; serving always sets it.
     """
     spec = tag_or_path or DEFAULT_RELEASE
     if Path(spec).exists():
@@ -486,19 +494,34 @@ def ensure_run(tag_or_path: str | Path | None = None, verify: bool = False) -> P
         tag = str(spec)
         if tag not in RELEASES:
             raise ValueError(f"{tag} is neither an existing path nor a pinned release ({', '.join(RELEASES)})")
-        digest = RELEASES[tag]["sha256"]
         run_dir = RUNS_DIR / run_name(tag)
         if not complete(run_dir):
-            if run_dir.exists():
-                raise FileExistsError(f"{run_dir} exists but is incomplete; move it away to unpack release {tag}")
-            tarball = CACHE_DIR / f"{tag}.tar.gz"
-            if not tarball.exists() or sha256(tarball) != digest:
-                tarball = download(tag)
-            _verify_file(tarball, digest)
-            run_dir = extract(tarball, RUNS_DIR)
+            run_dir = _pull(tag, run_dir)
     if verify:
         verify_run(run_dir)
     return run_dir
+
+
+def _pull(tag: str, run_dir: Path) -> Path:
+    """Download, verify and unpack release `tag` into run_dir, holding runs/releases/<tag>.lock meanwhile."""
+    digest = RELEASES[tag]["sha256"]
+    CACHE_DIR.mkdir(parents=True, exist_ok=True)
+    with open(CACHE_DIR / f"{tag}.lock", "w") as lock:
+        try:
+            import fcntl
+
+            fcntl.flock(lock, fcntl.LOCK_EX)  # released when the file closes, also if the process dies
+        except ImportError:
+            pass  # native Windows has no fcntl: no lock, so concurrent pulls of one tag may race
+        if complete(run_dir):
+            return run_dir
+        if run_dir.exists():
+            raise FileExistsError(f"{run_dir} exists but is incomplete; move it away to unpack release {tag}")
+        tarball = CACHE_DIR / f"{tag}.tar.gz"
+        if not tarball.exists() or sha256(tarball) != digest:
+            tarball = download(tag)
+        _verify_file(tarball, digest)
+        return extract(tarball, RUNS_DIR)
 
 
 def publish(tag: str) -> None:

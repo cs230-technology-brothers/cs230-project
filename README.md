@@ -29,7 +29,7 @@ Trained models ship as GitHub release assets, never as git commits. You need the
 and access to this repository:
 
 ```bash
-just setup-ml       # torch, transformers, scikit-learn
+uv sync             # once: installs everything, incl. torch (CUDA 13 wheel on Linux)
 gh auth login       # once
 just models-pull    # download, verify and extract the pinned release into runs/authorship/
 just predict        # paste shell commands, then Ctrl-D

@@ -1,5 +1,6 @@
 import json
 import string
+from types import SimpleNamespace
 
 import pandas as pd
 import pyarrow as pa
@@ -137,6 +138,77 @@ def test_predictions_mismatch(run_dir, data_dir, tmp_path):
         views.write_views(run_dir, data_dir, tmp_path / "out")
     assert saved["source"].iloc[0] in str(error.value) and "just data" in str(error.value)
     assert not (tmp_path / "out").exists()
+
+
+def test_split_rows_links():
+    config = CONFIG | {"NAMESPACES": {"github": ["swe_a", "swe_b"]}}
+    rows = pd.DataFrame(
+        [
+            ("one_a", "1", "ls -la", None, None, None),  # one-command text
+            ("one_b", "x", "ls -la", None, None, None),
+            ("swe_a", "o1", "pytest", "Org/Repo", None, None),  # namespaced group
+            ("swe_b", "k1", "make", "org/repo", None, None),
+            ("swe_b", "k2", "make test", "g2", None, "inst-1"),  # instance_id
+            ("swe_c", "j1", "git diff", "g3", None, "inst-1"),
+            ("hum", "e1", "vim a", "g4", "Fix   Bug", None),  # normalized task, linked to an EVAL_ONLY source
+            ("held", "d1", "cat b", "g5", "fix bug", None),
+        ],
+        columns=["source", "trajectory_id", "command", "group", "task", "instance_id"],
+    )
+    for task in [rows["task"], rows["task"].astype("category")]:  # read_raw gives a categorical task
+        out = views.split_rows(rows.assign(task=task), config).set_index(rows["source"] + "/" + rows["trajectory_id"])
+        assert out["component"].to_dict() == {
+            "one_a/1": "one_a/1",
+            "one_b/x": "one_a/1",
+            "swe_a/o1": "swe_a/o1",
+            "swe_b/k1": "swe_a/o1",
+            "swe_b/k2": "swe_b/k2",
+            "swe_c/j1": "swe_b/k2",
+            "hum/e1": "held/d1",
+            "held/d1": "held/d1",
+        }
+        assert out.loc["hum/e1", "split"] == "test" and out.loc["held/d1", "split"] == "eval_only"
+
+
+@pytest.fixture
+def declare(monkeypatch):
+    """Replace the branch's sources with {source: use}; a None use declares none."""
+    import rogue_data.source
+
+    def declare(uses):
+        monkeypatch.setattr(rogue_data.source, "all_ids", lambda: sorted(uses))
+        decls = {s: SimpleNamespace() if u is None else SimpleNamespace(use=u) for s, u in uses.items()}
+        monkeypatch.setattr(rogue_data.source, "declaration", decls.__getitem__)
+
+    return declare
+
+
+def test_check_eval_only_missing_use(declare, capsys):
+    declare({"hum": None, "held": None})
+    with pytest.raises(ValueError, match=r"no `use` declared for \['held', 'hum'\]"):
+        views.check_eval_only(CONFIG)
+    assert views.check_eval_only(CONFIG, allow_missing_use=True) == {}
+    assert "no source declares `use`" in capsys.readouterr().out
+
+
+def test_check_eval_only_opt_out_expires(declare):
+    declare({"hum": "train", "held": None})
+    for allow in (False, True):
+        with pytest.raises(ValueError, match=r"no `use` declared for \['held'\]"):
+            views.check_eval_only(CONFIG, allow_missing_use=allow)
+
+
+def test_check_eval_only_trained_on(declare):
+    declare({"hum": "train", "held": "eval_only", "bot": "eval_only"})
+    with pytest.raises(ValueError, match=r"not in EVAL_ONLY: \['bot'\]"):
+        views.check_eval_only(CONFIG)
+
+
+def test_check_eval_only_agrees(declare):
+    declare({"hum": "train", "bot": "train", "held": "eval_only", "base": "baseline"})
+    assert views.check_eval_only(CONFIG) == {}
+    declare({"hum": "train", "bot": "train", "held": "eval_only", "base": "train"})
+    assert views.check_eval_only(CONFIG) == {"base": ("train", "baseline")}
 
 
 def test_missing_source(run_dir, data_dir):

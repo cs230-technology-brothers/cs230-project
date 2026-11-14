@@ -1,4 +1,4 @@
-"""Score shell commands with the fine-tuned models of a run (needs the `ml` dependency group)."""
+"""Score shell commands with the fine-tuned models of a run (imports torch)."""
 
 import json
 from pathlib import Path

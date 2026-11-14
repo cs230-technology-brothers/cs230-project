@@ -4,12 +4,13 @@
 
 ## Prerequisites
 
-1. **ML dependencies**: `just setup-ml` (`uv sync --group ml`). On Linux this installs torch from the CUDA 13 index. Open the notebook with the project's `.venv` as the kernel.
+1. **Dependencies**: `uv sync`. On Linux this installs torch from the CUDA 13 index. Open the notebook with `just lab` (JupyterLab) or with the project's `.venv` as the kernel.
 2. **Data**: `just data` fetches, builds and tabulates every source into `data/processed/` (committed via Git LFS, so `git lfs pull` may already have them) and `data/local/` (not redistributable, built on your machine). Some sources need access or a manual step; check their notes in [data/SOURCES.md](../data/SOURCES.md). §1 prints the sources that are not built here, and the run records the ones it used in `config["sources"]`.
 3. **Hardware**:
    - §0–§7 and §10 run on the CPU.
    - §8 (DistilBERT) and §9 (SetFit) need a CUDA GPU. Training uses `bf16=True`, so pick a GPU with bf16 support (Ampere or newer).
-   - The full run loads every source into memory, about 1.5M raw rows.
+   - The full run loads every source into memory: about 3.8M raw rows. Building the views (§1–§4) peaked at 1.0 GB RSS on 6 sources (405k raw rows); before `read_raw` stored each task once, that was 2.6 GB, and over 14 GB for all sources.
+   - Don't run several builds or runs in parallel: each one holds all of its sources in memory.
 
 For a quick end-to-end check, set `SMOKE = True` (see below). Smoke metrics mean nothing.
 
@@ -60,7 +61,7 @@ flowchart TD
     S10 --> S11["§11 Publishing<br/>(see releases.md)"]
 ```
 
-**§1 Load** (`views.check_eval_only`, `views.raw_files`, `views.load_rows`). Reads every built table in `data/processed/` and `data/local/` except `BASELINE`, keeping rows whose `author` is human or ai. It drops keystrokes with `extra.entered == false` and commands with `extra.canary == true`, and sets `label = 1` for AI. It fails if a source that this branch marks `eval_only` is missing from `EVAL_ONLY`, so an eval-only source can never be trained on by accident.
+**§1 Load** (`views.check_eval_only`, `views.raw_files`, `views.load_rows`). Reads every built table in `data/processed/` and `data/local/` except `BASELINE`, keeping rows whose `author` is human or ai. It drops keystrokes with `extra.entered == false` and commands with `extra.canary == true`, and sets `label = 1` for AI. It fails if a source that this branch marks `eval_only` is missing from `EVAL_ONLY`, so an eval-only source can never be trained on by accident. It also fails if a source declares no `use`; while this branch's sources lack the field, §1 passes `allow_missing_use=True` and `EVAL_ONLY` alone holds them back.
 
 **§2 Mask and normalize** (`views.clean_rows` → `text.clean`). Applies the masks (sandbox paths → `<SANDBOX>`; harness submit calls and tmux keys are dropped), then strips, maps digits to `0` and truncates. It prints how often each mask hits, by author and source. See [model.md § Cleaning](model.md#cleaning).
 

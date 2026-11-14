@@ -153,7 +153,7 @@ Released run, DistilBERT, flag as AI when P(AI) ≥:
 What these values mean in practice:
 
 - The thresholds belong to one unit and one run. Don't compare a command P(AI) with a window threshold, and don't reuse thresholds across runs.
-- AI rows outnumber human rows about 52 to 1 (commands) and 74 to 1 (windows), so the model's probabilities lean strongly towards AI. The command alert threshold sits near 1, and the window thresholds sit near 0.
+- The scores are not calibrated (see Limitations). The command alert threshold sits near 1, and the window thresholds sit near 0. Fine-tuning was class-balanced, so the class ratio (about 52 to 1 for commands, 74 to 1 for windows) doesn't explain this.
 - "1% FPR" is a target on dev. On test, the alert threshold flags 1.4% of human commands and 1.4% of human windows. Dev has only 1,656 human commands and 112 human windows, so the window alert threshold rests on about one human window.
 - Balanced flags many more humans. On test commands at the balanced threshold, 8.7% of `nl2bash`, 11.5% of `kypo_process_mining` and 6.2% of `muni_kypo_commands` rows are flagged.
 
@@ -187,7 +187,7 @@ Rows per split:
 
 `nl2bash` and `nl2sh_alfa` are one command per "trajectory", so they appear only at the command level. Every human window comes from the three cyber-security exercise sources.
 
-**Matched subset (`test_matched`).** Human `nl2bash` / `nl2sh_alfa` against AI `dcagent_nl2bash_traces`: agents solving tasks rewritten from NL2Bash. The topic is roughly held constant, so this is the fairest command-level test we have: 1,056 human and 7,744 AI test commands.
+**Matched subset (`test_matched`).** Human `nl2bash` / `nl2sh_alfa` against AI `dcagent_nl2bash_traces`: agents solving tasks rewritten from NL2Bash. The topic is roughly held constant, but source and harness are not (the `sandbox` probe alone reaches AUROC 0.757 here, against 0.707 on full test): 1,056 human and 7,744 AI test commands.
 
 ## Model card: `authorship-20261024-131347`
 
@@ -195,7 +195,7 @@ Rows per split:
 |---|---|
 | Release tag | `authorship-20261024-131347` (the default, `DEFAULT_RELEASE` in `src/rogue_authorship/release.py`) |
 | Run dir | `runs/authorship/20261024-131347/` |
-| Trained at | git `8591059`, seed 0 |
+| Trained at | git `8591059` (data code only: notebook 02 and `rogue_authorship` were uncommitted), seed 0 |
 | Base model | `distilbert-base-cased` (Hugging Face hub, with its tokenizer; no MLM pretraining of our own) |
 | Models | `commands__distilbert_distilbert-base-cased`, `windows__distilbert_distilbert-base-cased`; TF-IDF baselines `tfidf_commands.joblib`, `tfidf_windows.joblib` |
 | Output | 2 logits (human, AI); P(AI) = softmax of the AI logit |
@@ -265,15 +265,15 @@ This run has no SetFit results and no shortcut-audit outputs (02 §9–§10). It
 
 ## Limitations
 
-- **Source and topic confound.** Each source has one label. The human data is cyber-security training sessions and NL2Bash one-liners, while the AI data is mostly coding and terminal-task agents. A model can score well by recognising the source or topic instead of the author. Only the matched subset (commands) holds the topic roughly constant, and the window scores are especially exposed.
+- **Source and topic confound.** Each source has one label. The human data is cyber-security training sessions and NL2Bash one-liners, while the AI data is mostly coding and terminal-task agents. A model can score well by recognising the source or topic instead of the author. Only the matched subset (commands) holds the topic roughly constant, and it still pairs one human corpus with one containerised agent source. The window scores are especially exposed.
 - **Length.** AI commands are longer. Length alone reaches AUROC 0.836 on test commands, and 15.5% of AI commands hit the 300-character cut, against 0.1% of human ones. On the matched subset, length drops to 0.653.
-- **The `<SANDBOX>` token.** Masking removes the sandbox paths but leaves its own trace: `<SANDBOX>` appears in 41.2% of AI commands and 1.4% of human ones, almost all of those in `nl2sh_alfa`. The `sandbox` probe alone reaches AUROC 0.707 on test commands. Your own commands with `/app`, `/workspace` or `/testbed` paths are masked too, which pushes them towards AI.
+- **The `<SANDBOX>` token.** Masking removes the sandbox paths but leaves its own trace: `<SANDBOX>` appears in 41.2% of AI commands and 1.4% of human ones, almost all of those in `nl2sh_alfa`. The `sandbox` probe alone reaches AUROC 0.707 on test commands. Your own commands with `/app`, `/workspace` or `/testbed` paths are masked too, which pushes them towards AI. This release's masks also have no left boundary, so ordinary paths are masked as well: `src/app/main.py` becomes `src<SANDBOX>/main.py`, `~/workspace` becomes `~<SANDBOX>` and `build/output` becomes `build<SANDBOX>`. Notebook 02 has a lookbehind for the next run.
 - **Digit masking.** Every digit run becomes `0`, so versions, ports, IPs, PIDs and `2>&1` are indistinguishable (`0>&0`). 68% of AI commands and 50% of human commands contain a masked digit.
 - **Short commands.** `ls`, `cd ..` and `ifconfig` carry almost no authorship signal. Texts that occur under both labels in train are removed from training, and the most confident AI-as-human errors on dev and test include `ifconfig` and `ping 0.0.0.0 -c 0`.
 - **Few human windows.** There are 1,386 human windows in total, 112 in dev and 287 in test, from 3 sources. Window metrics and thresholds rest on very few humans and very few independent sessions.
 - **The session score uses command thresholds.** The session row is the mean of the command log-odds, judged against the command alert and balanced thresholds, which were tuned for single commands. Its error rates have not been measured for the DistilBERT model.
 - **No human eval_only data.** `lastraj_v3` was not built for this run, so how well the model generalises to unseen *humans* is untested. The FPR is measured only on the test humans of the training sources.
-- **Probabilities are not calibrated** for a real host's mix of humans and agents. The data has about 52 AI commands per human command, and fine-tuning used 10:1 with class weights.
+- **Probabilities are not calibrated.** `P(AI)` = 0.9 can still be a human, and the thresholds sit near 1 (commands alert 0.996) or near 0 (windows balanced 0.0007). Fine-tuning was class-balanced (10:1 sampling plus class weights), so the 52:1 ratio in the data isn't the cause. Use the `alert` and `balanced` thresholds, and expect different error rates on a real host's mix of humans and agents.
 
 ## References
 

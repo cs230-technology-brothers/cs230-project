@@ -1,10 +1,15 @@
 import io
 import json
 import os
+import shutil
 import subprocess
 import sys
 import tarfile
+import threading
+import time
 import urllib.error
+from concurrent.futures import ThreadPoolExecutor
+from pathlib import Path
 
 import pandas as pd
 import pytest
@@ -42,7 +47,19 @@ def run_dir(tmp_path):
         (run / name).write_bytes(name.encode())
     (run / "config.json").write_text(json.dumps({"git": "abc1234", "SEED": 0}))
     rows = [
-        dict(unit=unit, model=model, subset=subset, n=10, auroc=0.9, ap=0.9, macro_f1=0.8, t_f1=0.5, t_fpr=0.9)
+        dict(
+            unit=unit,
+            model=model,
+            subset=subset,
+            n=10,
+            n_human=4,
+            n_ai=6,
+            auroc=0.9,
+            ap=0.9,
+            macro_f1=0.8,
+            t_f1=0.5,
+            t_fpr=0.9,
+        )
         | {"tpr@fpr": 0.7, "fpr@fpr": 0.01}
         for unit in ["commands", "windows"]
         for model in [MODEL, "tfidf", "length"]
@@ -93,7 +110,8 @@ def test_pack(run_dir, tmp_path):
     digest = release.sha256(out)
     assert (tmp_path / "a" / f"{TAG}.sha256").read_text() == f"{digest}  {TAG}.tar.gz\n"
     notes = (tmp_path / "a" / f"{TAG}.notes.md").read_text()
-    assert digest in notes and "abc1234" in notes and "| windows | tfidf | eval_only |" in notes
+    assert digest in notes and "abc1234" in notes and "| windows | tfidf | eval_only | 4 | 6 | 0.9000 |" in notes
+    assert "| unit | model | subset | n_human | n_ai | auroc |" in notes
     assert "length" not in notes and "training_args" not in notes
 
     for path in run_dir.rglob("*"):
@@ -224,7 +242,7 @@ def test_ensure_run_downloads(run_dir, tmp_path, monkeypatch):
 
     def download(tag):
         downloads.append(tag)
-        release.CACHE_DIR.mkdir(parents=True)
+        release.CACHE_DIR.mkdir(parents=True, exist_ok=True)
         return out.rename(release.CACHE_DIR / out.name)
 
     monkeypatch.setattr(release, "download", download)
@@ -232,6 +250,31 @@ def test_ensure_run_downloads(run_dir, tmp_path, monkeypatch):
     assert run == tmp_path / "runs" / "authorship" / RUN and release.complete(run)
     assert downloads == [TAG]
     assert release.ensure_run(TAG, verify=True) == run and downloads == [TAG]
+
+
+def test_ensure_run_concurrent(run_dir, tmp_path, monkeypatch):
+    out = release.pack(run_dir, tmp_path / "published")
+    monkeypatch.setattr(release, "RUNS_DIR", tmp_path / "runs" / "authorship")
+    monkeypatch.setattr(release, "CACHE_DIR", tmp_path / "runs" / "releases")
+    monkeypatch.setitem(release.RELEASES, TAG, pin(release.sha256(out)))
+    downloads = []
+    start = threading.Barrier(4)
+
+    def download(tag):
+        downloads.append(tag)
+        time.sleep(0.2)  # widen the window in which an unlocked second pull would start its own
+        return Path(shutil.copy(out, release.CACHE_DIR / out.name))
+
+    def pull():
+        start.wait()
+        return release.ensure_run(TAG)
+
+    monkeypatch.setattr(release, "download", download)
+    with ThreadPoolExecutor(4) as pool:
+        runs = [f.result() for f in [pool.submit(pull) for _ in range(4)]]
+    assert runs == [tmp_path / "runs" / "authorship" / RUN] * 4 and release.complete(runs[0])
+    assert downloads == [TAG]
+    assert [p.name for p in release.RUNS_DIR.iterdir()] == [RUN]  # no temporary dir left
 
 
 def test_ensure_run_bad_download(run_dir, tmp_path, monkeypatch):

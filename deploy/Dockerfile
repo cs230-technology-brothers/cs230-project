@@ -29,7 +29,7 @@ RUN --mount=type=cache,target=/root/.cache/uv \
       *) echo "TORCH_FLAVOR must be cpu or cu130" >&2; exit 1 ;; \
     esac; \
     echo "$skip" > /tmp/uv-skip; \
-    uv sync --frozen --no-dev --group server --group ml --no-install-project $skip
+    uv sync --frozen --no-dev --no-install-project $skip
 RUN --mount=type=cache,target=/root/.cache/uv \
     if [ "$TORCH_FLAVOR" = cpu ]; then \
       version=$(sed -n '/^name = "torch"$/{n;s/^version = "\([0-9.]*\).*/\1/p;q}' uv.lock); \
@@ -38,7 +38,7 @@ RUN --mount=type=cache,target=/root/.cache/uv \
 # Editable on purpose: rogue_authorship.release derives its root (/app/runs, the model volume) from its own path.
 COPY src ./src
 RUN --mount=type=cache,target=/root/.cache/uv \
-    uv sync --frozen --inexact --no-dev --group server --group ml $(cat /tmp/uv-skip)
+    uv sync --frozen --inexact --no-dev $(cat /tmp/uv-skip)
 
 FROM python:3.13.17-slim-bookworm
 RUN useradd --system --uid 10001 --user-group --no-create-home --home-dir /nonexistent --shell /usr/sbin/nologin rogue \
