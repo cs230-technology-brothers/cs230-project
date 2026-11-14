@@ -1,6 +1,6 @@
 # Training a run
 
-Training lives in the `rogue_authorship` package and is driven by a TOML config. `just authorship-train <config>` builds the training views, fits the baselines, fine-tunes the transformers, scores everything and runs the shortcut audit. Each run writes one directory, `runs/authorship/<run>/`. The notebooks only read run dirs: `02_authorship.ipynb` shows a run's results, `03_try_authorship.ipynb` scores your own commands, `04_explore_authorship.ipynb` browses its data. To only *use* trained models, see [usage.md](usage.md). To share a run, see [releases.md](releases.md).
+Training lives in the `rogue_authorship` package and is driven by a TOML config. `just authorship-train <config>` builds the training views, fits the baselines, fine-tunes the transformers, scores everything and runs the shortcut audit. Each run writes one directory, `runs/authorship/<run>/`. The notebooks write no run dir: `02_train_authorship.ipynb` walks through how the commands model is trained (the same package code, smoke-size by default), and `03_test_authorship.ipynb` tests a run or release and scores your own commands. To only *use* trained models, see [usage.md](usage.md). To share a run, see [releases.md](releases.md).
 
 ## From a fresh clone
 
@@ -90,7 +90,7 @@ The audit's sections (`--sections`), each written to `audit/`:
 
 ### Adding a model
 
-One module, one registry entry, one config: subclass `models.base.Model` (`names`, `fit(train, dev, run_dir)`, `load(run_dir)`, `score(texts)` → log-odds of AI, `files()`), add `"<kind>": "rogue_authorship.models.<module>:<Class>"` to `models.KINDS`, put the kind in a config's `[models] kinds` with its own `[<kind>]` table, and run it. Its rows appear in `results.csv` and notebook 02.
+One module, one registry entry, one config: subclass `models.base.Model` (`names`, `fit(train, dev, run_dir)`, `load(run_dir)`, `score(texts)` → log-odds of AI, `files()`), add `"<kind>": "rogue_authorship.models.<module>:<Class>"` to `models.KINDS`, put the kind in a config's `[models] kinds` with its own `[<kind>]` table, and run it. Its rows appear in `results.csv` (`metrics.report(run_dir)` tabulates them).
 
 ## Run dir layout
 
@@ -99,7 +99,7 @@ One module, one registry entry, one config: subclass `models.base.Model` (`names
 | Path | What | In a release? |
 |---|---|---|
 | `config.resolved.toml` | The config as run (extends, `--smoke` and `--set` applied) | no |
-| `config.json` | Its flat UPPER_CASE keys (as notebook 02 wrote them; releases, `Predictor` and the server read them), plus `git` and `code_sha256` (of the session that created the run; resuming keeps them), `SCRUBBER_VERSION`, `sources`, `data_sha256`, `masks`, `SERVE_NAMES`, `SERVE_FILES` | yes |
+| `config.json` | Its flat UPPER_CASE keys (as the old notebook 02 wrote them; releases, `Predictor` and the server read them), plus `git` and `code_sha256` (of the session that created the run; resuming keeps them), `SCRUBBER_VERSION`, `sources`, `data_sha256`, `masks`, `SERVE_NAMES`, `SERVE_FILES` | yes |
 | `meta.json` | git sha, code and data hashes (the first session's), the views' hash, seed, host, and every session's argv, stages, start and end time, git sha, dirty flag and code hash | no |
 | `commands.parquet`, `windows.parquet`, `sequences.parquet`, `pretrain_corpus.parquet` | Training views | no (text from sources we may not redistribute) |
 | `results.csv` | One row per (unit, model, subset): metrics and the dev thresholds `t_f1`, `t_fpr` | yes |
@@ -124,7 +124,7 @@ Runs trained by the old notebook 02 have `config.json` but no `config.resolved.t
 
 ## Rebuilding views for an existing run
 
-Releases don't ship the views. To explore a pulled run with notebook 04, rebuild them from your raw tables:
+Releases don't ship the views. To browse a pulled run's held-out rows (or calibrate the server, which reads `commands.parquet`), rebuild them from your raw tables:
 
 ```bash
 just data                                    # raw tables for every source in config["sources"]

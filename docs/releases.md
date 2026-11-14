@@ -59,7 +59,7 @@ flowchart TD
 ```
 
 - The tarball is cached in `runs/releases/` and the run lands in `runs/authorship/<run>/`. Both are under `runs/`, which is gitignored. `ROGUE_RUNS_DIR` moves that root (the server's models volume).
-- `just predict`, `just authorship-views` and notebooks 03 and 04 call `ensure_run()` themselves. A plain `just predict` pulls the default release on first use.
+- `just predict`, `just authorship-views` and notebook 03 call `ensure_run()` themselves. A plain `just predict` pulls the default release on first use.
 - In Python or a notebook:
 
   ```python
@@ -90,7 +90,7 @@ Train the run (see [training.md](training.md)) from a config with `encoder.base_
    uv run python -c "from rogue_authorship.release import extract; print(extract('runs/releases/authorship-<run>.tar.gz', '/tmp/release-test'))"
    ```
 
-   Then run `notebooks/03_try_authorship.ipynb` with `RUN = ensure_run("/tmp/release-test/<run>")`, or `just predict --run /tmp/release-test/<run>`.
+   Then run `notebooks/03_test_authorship.ipynb` with `RUN = "/tmp/release-test/<run>"`, or `just predict --run /tmp/release-test/<run>`.
 
 3. **Pin.** In `src/rogue_authorship/release.py`, add `"authorship-<run>": {"sha256": "<sha256>", "scrubber_version": "<SCRUBBER_VERSION of the training scrubber>"}` to `RELEASES`. Set `DEFAULT_RELEASE` to the new tag if it should become the default. For the server, also add the release's unwrap table `src/rogue_server/unwrap/<tag>.json` (an empty `rules` list is valid) and run `just server-calibrate <tag>` to write `src/rogue_server/calibration/<tag>.json` (needs the local run dir with `commands.parquet`).
 

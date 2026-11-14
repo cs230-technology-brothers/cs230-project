@@ -95,7 +95,7 @@ flowchart TB
 
 The window limit of 600 characters fills up fast. A window of long agent commands loses most of its 20 commands to the cut.
 
-The session score is computed at inference time only (`Predictor.predict`, and `replay()` in notebook 04). It was never trained or calibrated as its own unit. The audit's `session_length` section measures the same mean log-odds aggregation for TF-IDF scores against the number of commands seen.
+The session score is computed at inference time only (`Predictor.predict`). It was never trained or calibrated as its own unit. The audit's `session_length` section measures the same mean log-odds aggregation for TF-IDF scores against the number of commands seen.
 
 ## Cleaning
 
@@ -267,7 +267,7 @@ This run has no SetFit results and no shortcut-audit outputs (02 §9–§10). It
 
 - **Source and topic confound.** Each source has one label. The human data is cyber-security training sessions and NL2Bash one-liners, while the AI data is mostly coding and terminal-task agents. A model can score well by recognising the source or topic instead of the author. Only the matched subset (commands) holds the topic roughly constant, and it still pairs one human corpus with one containerised agent source. The window scores are especially exposed.
 - **Length.** AI commands are longer. Length alone reaches AUROC 0.836 on test commands, and 15.5% of AI commands hit the 300-character cut, against 0.1% of human ones. On the matched subset, length drops to 0.653.
-- **The `<SANDBOX>` token.** Masking removes the sandbox paths but leaves its own trace: `<SANDBOX>` appears in 41.2% of AI commands and 1.4% of human ones, almost all of those in `nl2sh_alfa`. The `sandbox` probe alone reaches AUROC 0.707 on test commands. Your own commands with `/app`, `/workspace` or `/testbed` paths are masked too, which pushes them towards AI. This release's masks also have no left boundary, so ordinary paths are masked as well: `src/app/main.py` becomes `src<SANDBOX>/main.py`, `~/workspace` becomes `~<SANDBOX>` and `build/output` becomes `build<SANDBOX>`. Notebook 02 has a lookbehind for the next run.
+- **The `<SANDBOX>` token.** Masking removes the sandbox paths but leaves its own trace: `<SANDBOX>` appears in 41.2% of AI commands and 1.4% of human ones, almost all of those in `nl2sh_alfa`. The `sandbox` probe alone reaches AUROC 0.707 on test commands. Your own commands with `/app`, `/workspace` or `/testbed` paths are masked too, which pushes them towards AI. This release's masks also have no left boundary, so ordinary paths are masked as well: `src/app/main.py` becomes `src<SANDBOX>/main.py`, `~/workspace` becomes `~<SANDBOX>` and `build/output` becomes `build<SANDBOX>`. `views.MASKS` has a lookbehind for later runs.
 - **Digit masking.** Every digit run becomes `0`, so versions, ports, IPs, PIDs and `2>&1` are indistinguishable (`0>&0`). 68% of AI commands and 50% of human commands contain a masked digit.
 - **Short commands.** `ls`, `cd ..` and `ifconfig` carry almost no authorship signal. Texts that occur under both labels in train are removed from training, and the most confident AI-as-human errors on dev and test include `ifconfig` and `ping 0.0.0.0 -c 0`.
 - **Few human windows.** There are 1,386 human windows in total, 112 in dev and 287 in test, from 3 sources. Window metrics and thresholds rest on very few humans and very few independent sessions.

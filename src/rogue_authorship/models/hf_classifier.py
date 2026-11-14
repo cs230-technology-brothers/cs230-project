@@ -10,7 +10,8 @@ depends on its config only. Finished steps are loaded from the run dir; interrup
 checkpoint.
 
 The model is saved as `<unit>__<name>/` (safetensors, tokenizer), which Predictor loads; score() is the one scoring
-loop of training-time evaluation and serving.
+loop of training-time evaluation and serving. The fine-tuning recipe's parts (finetune_sample, class_weights,
+weighted_loss, training_args, dev_auroc) are public so that notebook 02 trains with the same code as fit().
 """
 
 from collections.abc import Sequence
@@ -147,11 +148,51 @@ def finetune_sample(train: pd.DataFrame, config: dict) -> pd.DataFrame:
     return pd.concat([human, ai.sample(n=n, random_state=config["SEED"])])
 
 
-def _dev_auroc(prediction):
+def class_weights(labels) -> torch.Tensor:
+    """Cross-entropy weights inversely proportional to class frequency, n / (2 n_class): each class weighs half."""
+    return torch.tensor(len(labels) / (2 * np.bincount(labels)), dtype=torch.float32)
+
+
+def weighted_loss(weight: torch.Tensor):
+    """A Trainer `compute_loss_func`: cross-entropy over the (human, AI) logits with class weights."""
+
+    def loss(outputs, labels, num_items_in_batch=None):
+        return cross_entropy(outputs.logits.float(), labels, weight=weight.to(outputs.logits.device))
+
+    return loss
+
+
+def dev_auroc(prediction) -> dict[str, float]:
+    """A Trainer `compute_metrics`: dev AUROC of the log-odds logit(AI) - logit(human), to pick the best epoch."""
     from sklearn.metrics import roc_auc_score
 
     logits = prediction.predictions
     return {"auroc": roc_auc_score(prediction.label_ids, logits[:, 1] - logits[:, 0])}
+
+
+def training_args(config: dict, output_dir: Path) -> TrainingArguments:
+    """Fine-tuning settings: FINETUNE_* epochs, batch size, LR and warmup, bf16, dev scored and a checkpoint saved
+    each epoch, and the checkpoint with the best dev AUROC loaded at the end."""
+    return TrainingArguments(
+        output_dir=str(output_dir),
+        num_train_epochs=config["FINETUNE_EPOCHS"],
+        max_steps=config["MAX_STEPS"],
+        per_device_train_batch_size=config["FINETUNE_BATCH_SIZE"],
+        per_device_eval_batch_size=256,
+        learning_rate=config["FINETUNE_LR"],
+        warmup_steps=config["FINETUNE_WARMUP"],
+        weight_decay=config["WEIGHT_DECAY"],
+        logging_steps=0.02,
+        eval_strategy="epoch",
+        save_strategy="epoch",
+        save_total_limit=2,
+        load_best_model_at_end=True,
+        metric_for_best_model="auroc",
+        bf16=True,
+        report_to="none",
+        seed=config["SEED"],
+        disable_tqdm=True,
+    )
 
 
 class HFClassifier(Model):
@@ -174,40 +215,16 @@ class HFClassifier(Model):
         # the classification head's init draws from the global RNG: seed here, so a model depends on its config only
         set_seed(config["SEED"])
         sample = finetune_sample(train, config)
-        weight = torch.tensor(len(sample) / (2 * np.bincount(sample["label"])), dtype=torch.float32)
-
-        def weighted_loss(outputs, labels, num_items_in_batch=None):
-            return cross_entropy(outputs.logits.float(), labels, weight=weight.to(outputs.logits.device))
-
         final, checkpoints = self.path(run_dir), run_dir / f"{self.unit}__{self.name}_checkpoints"
-        args = TrainingArguments(
-            output_dir=str(checkpoints),
-            num_train_epochs=config["FINETUNE_EPOCHS"],
-            max_steps=config["MAX_STEPS"],
-            per_device_train_batch_size=config["FINETUNE_BATCH_SIZE"],
-            per_device_eval_batch_size=256,
-            learning_rate=config["FINETUNE_LR"],
-            warmup_steps=config["FINETUNE_WARMUP"],
-            weight_decay=config["WEIGHT_DECAY"],
-            logging_steps=0.02,
-            eval_strategy="epoch",
-            save_strategy="epoch",
-            save_total_limit=2,
-            load_best_model_at_end=True,
-            metric_for_best_model="auroc",
-            bf16=True,
-            report_to="none",
-            seed=config["SEED"],
-            disable_tqdm=True,
-        )
+        args = training_args(config, checkpoints)
         trainer = Trainer(
             model=AutoModelForSequenceClassification.from_pretrained(model_dir, num_labels=2),
             args=args,
             train_dataset=tokenized(tokenizer, sample["text"], config["MAX_LEN"], sample["label"]),
             eval_dataset=tokenized(tokenizer, dev["text"], config["MAX_LEN"], dev["label"]),
             data_collator=DataCollatorWithPadding(tokenizer),
-            compute_metrics=_dev_auroc,
-            compute_loss_func=weighted_loss,
+            compute_metrics=dev_auroc,
+            compute_loss_func=weighted_loss(class_weights(sample["label"])),
         )
         print(f"{self.unit}: fine-tuning on {sample['label'].value_counts().sort_index().to_dict()} (human, AI)")
         # resumes an interrupted fit; a finished one's checkpoints restore the same model (delete them to retrain)

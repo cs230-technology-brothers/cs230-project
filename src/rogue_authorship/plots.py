@@ -1,5 +1,5 @@
-"""Figures from a run dir's saved tables, shared by the pipeline (audit) and the read-only notebooks. Nothing here
-trains or scores a model."""
+"""Figures from a run dir's saved tables, shared by the pipeline (audit) and the notebooks. Nothing here trains or
+scores a model."""
 
 from pathlib import Path
 
@@ -20,11 +20,6 @@ def _save(fig, path: Path | None):
 def predictions(run_dir: Path, unit: str, model: str) -> pd.DataFrame:
     """A model's saved dev, test and eval-only scores (id, split, source, label, score)."""
     return pd.read_parquet(Path(run_dir) / "predictions" / f"{unit}__{model}.parquet")
-
-
-def models_of(run_dir: Path, unit: str) -> list[str]:
-    """The models with saved predictions for a unit."""
-    return sorted(p.stem.split("__", 1)[1] for p in (Path(run_dir) / "predictions").glob(f"{unit}__*.parquet"))
 
 
 def roc(run_dir: Path, unit: str, models: list[str], split: str = "test", max_fpr: float | None = None, ax=None):
@@ -70,28 +65,6 @@ def scores(run_dir: Path, unit: str, model: str, split: str = "test", thresholds
     ax.set(xlabel=xlabel, ylabel="density", title=f"{unit} {model}: {split} scores")
     ax.legend(fontsize=7)
     return ax.figure
-
-
-def training_logs(run_dir: Path):
-    """Training loss and dev AUROC by step from every fine-tuning log (`<unit>__<name>_log.csv`); None if none."""
-    logs = sorted(Path(run_dir).glob("*_log.csv"))
-    if not logs:
-        return None
-    fig, axes = plt.subplots(1, 2, figsize=(11, 3.5))
-    for path in logs:
-        log = pd.read_csv(path)
-        name = path.stem.removesuffix("_log")
-        if "loss" in log:
-            train = log.dropna(subset=["loss"])
-            axes[0].plot(train["step"], train["loss"], label=name)
-        if "eval_auroc" in log:
-            dev = log.dropna(subset=["eval_auroc"])
-            axes[1].plot(dev["step"], dev["eval_auroc"], marker="o", label=name)
-    axes[0].set(xlabel="step", ylabel="training loss", title="training loss")
-    axes[1].set(xlabel="step", ylabel="dev AUROC", title="dev AUROC after each epoch")
-    for ax in axes:
-        ax.legend(fontsize=7)
-    return fig
 
 
 def session_length(curve: pd.DataFrame, path: Path | None = None):

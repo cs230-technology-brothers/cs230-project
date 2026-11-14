@@ -92,36 +92,19 @@ Limitations:
 
 ## Notebooks
 
-### `03_try_authorship.ipynb`: the models (no data needed)
+### `03_test_authorship.ipynb`: test a run (no data needed)
 
-It needs only the release (`RUN = ensure_run()` in §1; set `RUN` to try another run).
-
-| § | What |
-|---|---|
-| 1 Setup | Loads the `Predictor` and joins the saved held-out predictions of DistilBERT, TF-IDF and the length probe |
-| 2 Scorecard | Metrics from `results.csv` for dev, test, test_matched and eval_only. ROC curves (log FPR) and score histograms. |
-| 3 Per source | Share of each source flagged at the alert and balanced thresholds, DistilBERT vs TF-IDF |
-| 4 Try it yourself | 4.1 how pastes are split. 4.2 `predict(text, mode)` on example pastes (use raw strings, `r"""..."""`). 4.3 an interactive widget with an "auto split" / "one command" toggle. |
-| 5 Why and robustness | Occlusion: how much each token moves the log-odds, shown in red and blue. Minimal pairs (`2>&1`, sandbox path, typo, quoting, flag order, `\| head`, comment, `apt -y`) and whether each edit flips the verdict at alert or balanced. |
-
-### `04_explore_authorship.ipynb`: the models on the data
-
-It needs the raw tables and the run's views:
-
-```bash
-just data               # once; some sources need access, see data/SOURCES.md
-just authorship-views   # rebuild commands/windows.parquet into the run dir
-```
-
-§1 raises `FileNotFoundError` with these instructions if the views are missing.
+It needs only the release (`RUN = None` in §1 is the default release; set `RUN` to a tag or a run dir to test another run).
 
 | § | What |
 |---|---|
-| 1 Setup | Loads the run, its views and saved predictions |
-| 2 Cleaning check | `clean()` on 2,000 sampled raw commands and `windows_of()` on 100 trajectories must reproduce the views. Live model scores must match the saved ones (max \|diff\| < 1e-3, or 0.02 in fp32 on CPU; same alert verdict on > 99.9%). |
-| 3 TF-IDF baselines | Refits TF-IDF if the run lacks `tfidf_<unit>.joblib`, saves it, and checks it against the saved predictions (< 1e-6) |
-| 4 Browse | `show(unit="commands", split="dev", source=None, label=None, kind="random", n=6, seed=SEED)`, where `kind` is `confident`, `false_pos`, `false_neg`, `disagree` (DistilBERT vs TF-IDF) or `random` |
-| 5 Replay | `replay(trajectory=None, label=1, split="dev", seed=SEED, limit=40)`: a trajectory (`"<source>/<trajectory_id>"`, or a random one with at least 5 commands of `label` in `split`) scored command by command, with the running session score against the command thresholds, window scores and a plot |
+| 1 Load | `ensure_run(RUN)` and the `Predictor` (both units' DistilBERT models and the TF-IDF baselines) |
+| 2 Scorecard | DistilBERT vs TF-IDF on test, test_matched and eval_only from `results.csv`, both units. ROC curves (log FPR) and DistilBERT's test scores with both thresholds (`plots.roc`, `plots.scores`). |
+| 3 Per source | Each held-out source's AUROC and share flagged at the alert threshold. Weaknesses: human sources flagged above twice `MAX_FPR`, and the leave-one-out audit (`audit/leave_one_out.csv`, locally trained runs only). |
+| 4 Try it | `predict(text, mode)` on example pastes (use raw strings, `r"""..."""`) and an interactive widget with an "auto split" / "one command" toggle |
+| 5 Robustness | Minimal pairs (`2>&1`, sandbox path, typo, quoting, `\| head`, comment) and whether each edit flips the alert verdict |
+
+`02_train_authorship.ipynb` shows how the commands model is trained; see [training.md](training.md).
 
 ## Python
 
