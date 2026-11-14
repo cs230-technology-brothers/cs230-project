@@ -1,4 +1,4 @@
-"""A transformer encoder fine-tuned as a 2-label sequence classifier (formerly notebook 02 §8), on a hub model or from
+"""A transformer encoder fine-tuned as a 2-label sequence classifier, on a hub model or from
 scratch.
 
 With `BASE_MODEL` (any hub encoder with a sequence-classification head) the hub model and its tokenizer are used. With
@@ -156,10 +156,11 @@ def _dev_auroc(prediction):
 
 class HFClassifier(Model):
     kind = "hf_classifier"
+    pickle_free = True  # safetensors weights, JSON tokenizer
 
     @classmethod
     def names(cls, config: dict) -> list[tuple[str, str]]:
-        return [(unit, f"{config.get('HF_PREFIX', 'distilbert')}_{tag(config)}") for unit in UNITS]
+        return [(unit, f"distilbert_{tag(config)}") for unit in UNITS]
 
     def path(self, run_dir: Path) -> Path:
         return Path(run_dir) / f"{self.unit}__{self.name}"
@@ -209,9 +210,11 @@ class HFClassifier(Model):
             compute_loss_func=weighted_loss,
         )
         print(f"{self.unit}: fine-tuning on {sample['label'].value_counts().sort_index().to_dict()} (human, AI)")
-        result = trainer.train(
-            resume_from_checkpoint=get_last_checkpoint(str(checkpoints)) if checkpoints.exists() else None
-        )
+        # resumes an interrupted fit; a finished one's checkpoints restore the same model (delete them to retrain)
+        last = get_last_checkpoint(str(checkpoints)) if checkpoints.exists() else None
+        if last:
+            print(f"{self.unit}: resuming from {last} (delete {checkpoints.name}/ to train from scratch)")
+        result = trainer.train(resume_from_checkpoint=last)
         print(
             f"{result.global_step:,} steps in {result.metrics['train_runtime'] / 60:.1f} min; "
             f"best dev AUROC {trainer.state.best_metric:.4f} at {trainer.state.best_model_checkpoint}"

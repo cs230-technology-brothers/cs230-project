@@ -14,7 +14,10 @@ max_cmd_chars = 300
 max_window_chars = 600       # ~95% of windows fit in max_len tokens, so labels use the text the model sees
 test_frac = 0.1
 test_cap = 10_000
-eval_only = ["dataclaw_claude_code", "lastraj_v3", "scopejudge", "terminalbench2_trajectories"]
+# never trained on: every source with a publisher use_restriction is here or in baseline (views.check_restrictions),
+# and canary rows (terminal_wrench) are dropped. Notebook-01 runs before this (eval_only without
+# terminalbench_oracles, canaries kept) trained on more windows, so their numbers differ from this config's.
+eval_only = ["dataclaw_claude_code", "lastraj_v3", "scopejudge", "terminalbench2_trajectories", "terminalbench_oracles"]
 baseline = ["autoshell_v2", "sead_sft"]
 
 [encoder]

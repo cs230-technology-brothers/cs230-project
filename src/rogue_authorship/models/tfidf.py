@@ -1,4 +1,4 @@
-"""Hashed character n-gram TF-IDF + logistic regression (formerly notebook 02 §7), saved as `tfidf_<unit>.joblib` (a
+"""Hashed character n-gram TF-IDF + logistic regression, saved as `tfidf_<unit>.joblib` (a
 pickle: loaded only for analysis, never on the serving path)."""
 
 import time

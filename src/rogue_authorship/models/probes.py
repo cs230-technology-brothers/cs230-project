@@ -1,4 +1,4 @@
-"""Surface-feature probes (formerly notebook 02 §7): score each row by one feature, with no fitting, to show how far the
+"""Surface-feature probes: score each row by one feature, with no fitting, to show how far the
 known confounds (length, the `<SANDBOX>` mask, heredocs, comments, line count) go on their own."""
 
 from collections.abc import Sequence

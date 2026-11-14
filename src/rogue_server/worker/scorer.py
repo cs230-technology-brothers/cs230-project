@@ -233,7 +233,7 @@ def load_real_scorer(settings: Settings) -> RealScorer:
     table = load_table(tag)
     calibration = load_calibration(tag)
     device = None if settings.rogue_device == "auto" else settings.rogue_device
-    predictor = Predictor(run_dir, device, tfidf=False)
+    predictor = Predictor(run_dir, device, tfidf=False, serving=True)
     if predictor.bf16:
         runtime = "cuda-bf16"
     elif predictor.device.type == "cpu":

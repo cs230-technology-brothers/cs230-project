@@ -1,4 +1,4 @@
-"""Shortcut audit (formerly notebook 02 §10), CPU only: how much of the TF-IDF result is authorship, and how much is
+"""Shortcut audit, CPU only: how much of the TF-IDF result is authorship, and how much is
 source, length, masking or harness? Tables go to `<run>/audit/`, the plot to `<run>/plots/`.
 
 Needs the run's views and the TF-IDF and length-probe predictions (the `evaluate` stage), not the transformers.
@@ -6,8 +6,8 @@ Thresholds always come from dev. The retrained TF-IDF models use the tfidf kind'
 score with log-odds; they train on the fine-tuning mix (every human train command, at most `AI_PER_HUMAN` AI train
 commands per human one), because all AI train commands do not fit in memory three times over.
 
-Sections (each skipped when its table exists, unless forced): bootstrap (10.1), length (10.2), masking (10.3),
-leave_one_out (10.4), session_length (10.5), top_features (10.6, also errors.csv).
+Sections (each skipped when its table exists, unless forced): bootstrap, length, masking,
+leave_one_out, session_length, top_features (also errors.csv).
 """
 
 import time
@@ -39,7 +39,7 @@ FIXED = 20  # session_length: `test, n>=FIXED` keeps the same test trajectories 
 
 
 def held_subsets(split: pd.Series, label: pd.Series, matched) -> dict[str, pd.Series]:
-    """§6's subsets: eval-only rows plus the test rows of any label they lack."""
+    """metrics.evaluate's subsets: eval-only rows plus the test rows of any label they lack."""
     test, eval_only = split.eq("test"), split.eq("eval_only")
     return {
         "test": test,
@@ -67,6 +67,7 @@ class Audit:
         self.seed, self.n_boot = config["SEED"], config["N_BOOT"]
         self.units = {unit: pd.read_parquet(self.run_dir / f"{unit}.parquet") for unit in UNITS}
         self.hasher = hasher(config)
+        self.raw_checked = False
 
     def run(self, sections: list[str] | None = None, force: bool = False) -> None:
         for section in sections or list(SECTIONS):
@@ -77,6 +78,24 @@ class Audit:
                 continue
             print(f"===== audit {section}", flush=True)
             getattr(self, section)()
+
+    def check_raw(self) -> None:
+        """Before a section reads the raw tables (masking, a rebuild of sequences): ValueError unless they are the
+        ones the run's views were built from (config.json's data_sha256); a warning for runs that recorded none."""
+        if self.raw_checked:
+            return
+        self.raw_checked = True
+        saved = self.config.get("data_sha256")
+        if not saved:
+            print("WARNING: the run records no data_sha256; the raw tables cannot be checked against its views")
+            return
+        now = views.data_sha256(self.config, self.data_dir)
+        differ = sorted(s for s in saved.keys() | now.keys() if saved.get(s) != now.get(s))
+        if differ:
+            raise ValueError(
+                f"the raw tables of {', '.join(differ)} in {self.data_dir} differ from those {self.run_dir.name} was "
+                "built from (config.json data_sha256): rebuild them at the run's commit (config.json `git`)"
+            )
 
     def _boot(self, label, score, component, t=None) -> dict[str, float]:
         return bootstrap(label, score, component, self.seed, self.n_boot, t)
@@ -125,7 +144,7 @@ class Audit:
         return r
 
     def bootstrap(self) -> pd.DataFrame:
-        """10.1: 95% intervals for TF-IDF and the length probe on test and matched test, dev thresholds fixed."""
+        """95% intervals for TF-IDF and the length probe on test and matched test, dev thresholds fixed."""
         boots = []
         for unit in UNITS:
             for model in ["tfidf", "length"]:
@@ -149,7 +168,7 @@ class Audit:
         return boots
 
     def length(self) -> pd.DataFrame:
-        """10.2: TF-IDF AUROC within quintiles of length (human test cut points) and on a length-matched subset."""
+        """TF-IDF AUROC within quintiles of length (human test cut points) and on a length-matched subset."""
         by_length = []
         for unit in UNITS:
             test = self.saved(unit, "tfidf").query("split == 'test'")
@@ -184,6 +203,7 @@ class Audit:
         # than fits in memory
         cmds = self.cmds
         keys = cmds[["source", "trajectory_id"]].assign(step=cmds["id"].str.rsplit("/", n=1).str[1].astype("int64"))
+        self.check_raw()
         files = views.raw_files(self.config, self.data_dir)
         db = duckdb.connect()
         db.register("keys", keys.drop_duplicates())
@@ -206,7 +226,8 @@ class Audit:
         self.hashed_masked, self.model_masked, self.score_masked = hashed, model, score
 
     def _masked(self):
-        # model (a) of the masking ablation: section 7's TF-IDF refit on the fine-tuning mix, reused by 10.4-10.5
+        # model (a) of the masking ablation: the baselines' TF-IDF refit on the fine-tuning mix, reused by
+        # leave_one_out and session_length
         if not hasattr(self, "model_masked"):
             hashed = self.hasher.transform(self.cmds["text"])
             model = self.fit_tfidf(hashed[self.is_train], self.y[self.is_train])
@@ -214,7 +235,7 @@ class Audit:
         return self.hashed_masked, self.model_masked, self.score_masked
 
     def masking(self) -> pd.DataFrame:
-        """10.3: TF-IDF retrained on (a) masked text, (b) `<SANDBOX>` deleted, (c) no masks (scrubbed if the run
+        """TF-IDF retrained on (a) masked text, (b) `<SANDBOX>` deleted, (c) no masks (scrubbed if the run
         scrubs, then normalize(); mask-dropped commands stay dropped)."""
         cmds = self.cmds
         text = cmds["text"]
@@ -244,7 +265,7 @@ class Audit:
         return ablation
 
     def leave_one_out(self) -> pd.DataFrame:
-        """10.4: per human source and per AI harness with >= 1,000 test commands, retrain without its rows."""
+        """per human source and per AI harness with >= 1,000 test commands, retrain without its rows."""
         cmds, y, is_train = self.cmds, self.y, self.is_train
         hashed_masked, _, score_masked = self._masked()
         human_sources = sorted(cmds.loc[cmds["label"] == 0, "source"].unique())
@@ -282,12 +303,13 @@ class Audit:
         rebuilt from the raw tables for runs that predate it)."""
         path = self.run_dir / views.SEQUENCES
         if not path.exists():
+            self.check_raw()
             rows, _, _ = views.build(self.config, self.data_dir)
             views.save_sequences(self.run_dir, rows)
         return pd.read_parquet(path)
 
     def session_length(self) -> pd.DataFrame:
-        """10.5: a trajectory's score after k commands is the mean log-odds of its first k (model (a))."""
+        """a trajectory's score after k commands is the mean log-odds of its first k (model (a))."""
         _, model_masked, _ = self._masked()
         seq = self.sequences()
         seq = seq.loc[seq["split"].isin(["dev", "test", "eval_only"])].copy()
@@ -338,7 +360,7 @@ class Audit:
         return curve
 
     def top_features(self) -> tuple[pd.DataFrame, pd.DataFrame]:
-        """10.6: top n-grams of a non-hashed refit (interpretation only) and the most confident TF-IDF test errors."""
+        """top n-grams of a non-hashed refit (interpretation only) and the most confident TF-IDF test errors."""
         cmds, seed = self.cmds, self.seed
         train = cmds[cmds["split"] == "train"]
         ai_train = train[train["label"] == 1]

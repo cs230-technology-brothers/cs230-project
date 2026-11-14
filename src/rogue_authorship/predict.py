@@ -21,14 +21,21 @@ class Predictor:
     it (every release so far). `names` maps each unit to its model's name in results.csv (by default the kind's names in
     this run, MODEL for the releases) and `model` is the commands one. Both units' models load through the registry
     (`models.get(kind)(...).load(run_dir)`), so serving scores with the same code as training-time evaluation.
-    Fine-tuned weights load from safetensors only (no pickle). The TF-IDF baselines are pickles (joblib) and are
-    loaded only with tfidf=True; the TF-IDF column is left out without them or if the run has no
-    `tfidf_<unit>.joblib` files. Serving never sets tfidf. Transformers score under bf16 autocast on a GPU with native
+    Fine-tuned weights load from safetensors only (no pickle). serving=True (the server) refuses a kind whose files
+    are pickles (Model.pickle_free false: tfidf, setfit) and tfidf=True. The TF-IDF baselines are pickles (joblib)
+    and are loaded only with tfidf=True; the TF-IDF column is left out without them or if the run has no
+    `tfidf_<unit>.joblib` files. Transformers score under bf16 autocast on a GPU with native
     bf16 support, as in training; fp32 on CPU and other GPUs.
     """
 
     def __init__(
-        self, run_dir: Path | str, device: str | None = None, *, tfidf: bool = False, model: str | None = None
+        self,
+        run_dir: Path | str,
+        device: str | None = None,
+        *,
+        tfidf: bool = False,
+        model: str | None = None,
+        serving: bool = False,
     ) -> None:
         self.run_dir = Path(run_dir)
         self.config = json.loads((self.run_dir / "config.json").read_text())
@@ -41,6 +48,11 @@ class Predictor:
         if self.kind is None:
             raise ValueError(f"{self.run_dir} serves no model (its config has [models] serve = none)")
         cls = models.get(self.kind)
+        if serving and (tfidf or not cls.pickle_free):
+            raise ValueError(
+                f"{self.run_dir} serves kind {self.kind!r}, whose files are pickles: a server loads only pickle-free "
+                "kinds (" + ", ".join(k for k in models.KINDS if models.get(k).pickle_free) + ") and never TF-IDF"
+            )
         self.names = {unit: model or name for unit, name in cls.names(self.config)}  # unit -> name in results.csv
         self.model = self.names["commands"]
         self.thresholds = read_thresholds(self.run_dir)

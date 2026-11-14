@@ -60,15 +60,19 @@ models-manifest tag="":
 predict *args:
     uv run python -m rogue_authorship predict "$@"
 
-# Train a config's models into runs/authorship/<timestamp>/ (`--smoke`: a few minutes; `--run <name>`: resume a run;
-# `--stages evaluate,audit`: redo stages; `--set section.key=value`); see docs/training.md
+# Train a config's models into runs/authorship/<timestamp>/, e.g. `just authorship-train
+# configs/authorship/distilbert.toml` (`--smoke`: a few minutes; `--run <name>`: resume a run; `--stages
+# evaluate,audit`: redo stages; `--set section.key=value`); the config comes first. See docs/training.md
 [positional-arguments]
-authorship-train config="configs/authorship/distilbert.toml" *args:
+authorship-train config *args:
+    @case "$1" in -*) echo "usage: just authorship-train <config.toml> [--smoke] [--run <name>] [--stages a,b] [--set k=v]" >&2; exit 2;; esac
     uv run python -m rogue_authorship train "$@"
 
-# Liu & Buford replication (notebook 01's training) into runs/replication/<timestamp>/; same flags as authorship-train
+# Liu & Buford replication into runs/replication/<timestamp>/, e.g. `just liu-buford-train
+# configs/authorship/liu_buford.toml`; the config comes first, then the flags of authorship-train
 [positional-arguments]
-liu-buford-train config="configs/authorship/liu_buford.toml" *args:
+liu-buford-train config *args:
+    @case "$1" in -*) echo "usage: just liu-buford-train <config.toml> [--smoke] [--run <name>] [--stages a,b] [--set k=v]" >&2; exit 2;; esac
     uv run python -m rogue_authorship train "$@"
 
 # Run (or `--force` redo) the shortcut audit of a run dir (`--sections masking,length` for some)

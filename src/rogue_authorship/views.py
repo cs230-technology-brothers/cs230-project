@@ -1,4 +1,4 @@
-"""The training views (steps 1–4 below; formerly notebook 02 §1–§5): raw tables -> cleaned, split and deduplicated
+"""The training views (steps 1–4 below): raw tables -> cleaned, split and deduplicated
 `commands` and `windows` tables.
 
 Driven by a run's config.json (sources, BASELINE, EVAL_ONLY, NAMESPACES, SALT, FRACTIONS, masks, WINDOW, the

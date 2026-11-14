@@ -135,3 +135,64 @@ def test_registry():
     assert ("hf_classifier", "commands", "distilbert_distilbert-base-cased") in names
     assert ("setfit", "windows", "setfit64_distilbert-base-cased") in names
     assert len(names) == 2 * 5 + 2 + 2 + 1
+
+
+@pytest.mark.parametrize(
+    ("assignment", "error"),
+    [
+        ("data.smoke=False", r"data\.smoke must be a boolean \(TOML booleans are lowercase"),
+        ("data.mask=1", r"data\.mask must be a boolean"),
+        ("encoder.max_len=1.5", r"encoder\.max_len must be an integer"),
+        ("finetune.lr=fast", r"finetune\.lr must be a number, got 'fast'; --set values are TOML"),
+        ("setfit.n=64", r"setfit\.n must be a list of integers"),
+        ('setfit.n=["64"]', r"setfit\.n must be a list of integers"),
+        ("data.eval_only=[1]", r"data\.eval_only must be a list of strings"),
+        ("data.max_ai_trajectories=lots", r'must be an integer or "none"'),
+        ("data.fractions.train=yes", r"data\.fractions\.train must be a number"),
+    ],
+)
+def test_set_values_are_type_checked(assignment, error):
+    with pytest.raises(cfg.ConfigError, match=error):
+        cfg.load(DISTILBERT, [assignment])
+
+
+def test_type_check_allows_numbers_none_and_new_keys():
+    config = cfg.load(
+        DISTILBERT,
+        ["finetune.lr=1", "data.max_ai_trajectories=none", "models.serve=none", "probes.cutoff=3", "data.smoke=true"],
+    )
+    assert config["finetune"]["lr"] == 1 and config["data"]["smoke"] is True
+    lb = cfg.CONFIGS / "liu_buford.toml"
+    assert cfg.load(lb, ["encoder.base_model=none"])["encoder"]["base_model"] == "none"
+    with pytest.raises(cfg.ConfigError, match=r"few_shot\.seeds must be a list of integers"):
+        cfg.load(lb, ["few_shot.seeds=0"])
+
+
+def test_extends_cycle_is_refused(tmp_path):
+    write(tmp_path / "a.toml", 'extends = "b.toml"\nname = "a"\n')
+    write(tmp_path / "b.toml", 'extends = "a.toml"\nname = "b"\n')
+    with pytest.raises(cfg.ConfigError, match=r"`extends` cycle: a\.toml -> b\.toml -> a\.toml"):
+        cfg.read(tmp_path / "a.toml")
+    write(tmp_path / "self.toml", 'extends = "self.toml"\n')
+    with pytest.raises(cfg.ConfigError, match="cycle"):
+        cfg.read(tmp_path / "self.toml")
+
+
+@pytest.mark.parametrize("kind", ["setfit", "probes"])
+def test_served_kind_must_ship_a_model_per_unit(kind):
+    """setfit has windows models only and no files() (its head is a pickle); probes save nothing."""
+    with pytest.raises(cfg.ConfigError, match=f"serve = '{kind}' must give each of commands, windows exactly one"):
+        cfg.load(DISTILBERT, [f"models.serve={kind}"])
+    assert cfg.load(DISTILBERT, ["models.serve=tfidf"])["models"]["serve"] == "tfidf"
+
+
+def test_pickle_free_kinds():
+    assert {k for k in models.KINDS if models.get(k).pickle_free} == {"hf_classifier"}
+
+
+def test_config_json_keeps_the_first_sessions_provenance(tmp_path):
+    config = cfg.load(cfg.SMOKE)
+    cfg.write_flat(tmp_path, config, {"git": "first", "code_sha256": {"views": "a"}, "masks": []})
+    flat = cfg.write_flat(tmp_path, config, {"git": "second", "code_sha256": {"views": "b"}, "masks": []})
+    assert flat["git"] == "first" and flat["code_sha256"] == {"views": "a"}
+    assert json.loads((tmp_path / "config.json").read_text())["git"] == "first"

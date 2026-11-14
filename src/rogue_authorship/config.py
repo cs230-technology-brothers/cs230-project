@@ -3,8 +3,9 @@
 A config has top-level `name`, `description`, `pipeline` ("authorship" or "liu_buford") and `seed`, then one
 `[section]` table per concern (see configs/authorship/distilbert.toml). `extends = "other.toml"` (relative to the file)
 starts from another config: tables merge key by key, anything else is replaced. `--set section.key=value` overrides
-one value after that (a TOML value; anything that does not parse as one is a string). TOML has no null, so a nullable
-key (NULLABLE) is null when absent or set to "none".
+one value after that (a TOML value; anything that does not parse as one is a string). validate() then checks every
+value's type against the pipeline's reference config (REFERENCES), so `--set data.smoke=False` (not TOML: a string) is
+refused. TOML has no null, so a nullable key (NULLABLE) is null when absent or set to "none".
 
 A run writes the resolved config twice: `config.resolved.toml` (the nested config, for people and for resuming) and
 `config.json` (the flat UPPER_CASE keys that notebook 02 wrote and that releases, views.py, Predictor and the server
@@ -28,6 +29,7 @@ SMOKE = CONFIGS / "smoke.toml"
 TOP = ["name", "description", "pipeline", "seed"]  # top-level keys; everything else is a table
 PIPELINES = ["authorship", "liu_buford"]
 SMOKES = {"authorship": SMOKE, "liu_buford": CONFIGS / "liu_buford_smoke.toml"}  # what --smoke merges in
+REFERENCES = {"authorship": CONFIGS / "distilbert.toml", "liu_buford": CONFIGS / "liu_buford.toml"}  # value types
 # dotted key -> config.json key, in the order notebook 02 wrote them (releases read this file)
 FLAT = {
     "seed": "SEED",
@@ -74,6 +76,7 @@ NOT_FLAT = {"data.scrub"}  # recorded in config.json as SCRUBBER_VERSION (None w
 # keys of a run's config.json that the pipeline computes, not the config; resuming also checks them
 COMPUTED = ["git", "code_sha256", "SCRUBBER_VERSION", "sources", "data_sha256", "masks", "SERVE_NAMES", "SERVE_FILES"]
 UNCHECKED = {"git", "code_sha256", "name", "description", "NAME"}  # may change when a run is resumed
+PROVENANCE = ["git", "code_sha256"]  # config.json keeps the values of the session that created the run
 
 
 class ConfigError(ValueError):
@@ -91,17 +94,21 @@ def merge(base: dict, override: dict) -> dict:
     return out
 
 
-def read(path: Path) -> dict:
+def read(path: Path, _chain: tuple[Path, ...] = ()) -> dict:
     """A TOML config with its `extends` chain applied (no validation)."""
     path = Path(path)
     if not path.exists() and not path.is_absolute() and (CONFIGS / path).exists():
         path = CONFIGS / path
+    path = path.resolve()
+    if path in _chain:
+        cycle = " -> ".join(p.name for p in [*_chain[_chain.index(path) :], path])
+        raise ConfigError(f"`extends` cycle: {cycle}")
     with path.open("rb") as f:
         config = tomllib.load(f)
     parent = config.pop("extends", None)
     if parent is None:
         return config
-    return merge(read((path.parent / parent).resolve()), config)
+    return merge(read(path.parent / parent, (*_chain, path)), config)
 
 
 def parse_value(text: str) -> Any:
@@ -168,8 +175,76 @@ def known_sections() -> set[str]:
     return flat_sections | {"models", "replication"} | set(KINDS)
 
 
+def _type_name(reference: Any) -> str:
+    if isinstance(reference, bool):
+        return "a boolean (TOML booleans are lowercase: true or false)"
+    if isinstance(reference, int):
+        return "an integer"
+    if isinstance(reference, float):
+        return "a number"
+    if isinstance(reference, str):
+        return "a string"
+    if isinstance(reference, list):
+        item = reference[0] if reference else None
+        items = {bool: "booleans", int: "integers", float: "numbers", str: "strings"}.get(type(item), "values")
+        return f"a list of {items}"
+    return "a table"
+
+
+def _fits(value: Any, reference: Any) -> bool:
+    """Whether value has reference's TOML type (an integer is a number; list items are checked too)."""
+    if isinstance(reference, bool):
+        return isinstance(value, bool)
+    if isinstance(reference, int):
+        return isinstance(value, int) and not isinstance(value, bool)
+    if isinstance(reference, float):
+        return isinstance(value, int | float) and not isinstance(value, bool)
+    if isinstance(reference, str):
+        return isinstance(value, str)
+    if isinstance(reference, list):
+        return isinstance(value, list) and (not reference or all(_fits(v, reference[0]) for v in value))
+    if isinstance(reference, dict):
+        return isinstance(value, dict)
+    return True
+
+
+def check_types(config: dict, reference: dict, nullable: set[str], prefix: str = "") -> None:
+    """ConfigError unless every key of config that reference has holds a value of the same type ("none" where the key
+    is nullable). Keys reference lacks (a new kind's table) are not checked."""
+    for key, value in config.items():
+        dotted = f"{prefix}{key}"
+        if key not in reference:
+            continue
+        ref = reference[key]
+        if dotted in nullable and _null(value) is None:
+            continue
+        if isinstance(ref, dict) and isinstance(value, dict):
+            check_types(value, ref, nullable, f"{dotted}.")
+        elif not _fits(value, ref):
+            hint = "; --set values are TOML: quote strings, write lists as [1, 2]" if isinstance(value, str) else ""
+            none = ' or "none"' if dotted in nullable else ""
+            raise ConfigError(f"{dotted} must be {_type_name(ref)}{none}, got {value!r}{hint}")
+
+
+def check_served(config: dict) -> None:
+    """The served kind ([models] serve) must give each unit exactly one model with files to ship (Model.files())."""
+    from rogue_authorship import UNITS, models
+
+    serve = _null(_get(config, "models.serve", None))
+    if serve is None:
+        return
+    served = models.instances(flat(config), [serve])
+    units = sorted(model.unit for model in served if model.files())
+    if units != sorted(UNITS):
+        raise ConfigError(
+            f"[models] serve = {serve!r} must give each of {', '.join(UNITS)} exactly one model with files to ship; "
+            f"it gives {', '.join(f'{m.unit}__{m.name} ({len(m.files())} files)' for m in served) or 'none'}"
+        )
+
+
 def validate(config: dict) -> dict:
-    """Check the top-level keys, the sections, the keys of the sections FLAT knows, and the model kinds."""
+    """Check the top-level keys, the sections, the keys of the sections FLAT knows, value types and the model
+    kinds."""
     for key in ["name", "pipeline", "seed"]:
         if key not in config:
             raise ConfigError(f"config has no top-level {key!r}")
@@ -180,10 +255,14 @@ def validate(config: dict) -> dict:
     stray = [k for k, v in config.items() if k not in TOP and not isinstance(v, dict)]
     if stray:
         raise ConfigError(f"top-level keys other than {', '.join(TOP)} must be tables: {', '.join(stray)}")
+    with REFERENCES[config["pipeline"]].open("rb") as f:
+        reference = tomllib.load(f)
     if config["pipeline"] == "liu_buford":
         from rogue_authorship.replication import liu_buford
 
+        check_types(config, reference, liu_buford.NULLABLE)
         return liu_buford.validate(config)
+    check_types(config, reference, NULLABLE | {"models.serve"})
     unknown = sorted(set(config) - set(TOP) - known_sections())
     if unknown:
         raise ConfigError(f"unknown sections {', '.join(unknown)} (a new model kind needs its KINDS entry first)")
@@ -207,6 +286,7 @@ def validate(config: dict) -> dict:
     serve = _null(_get(config, "models.serve", None))
     if serve is not None and serve not in kinds:
         raise ConfigError(f"[models] serve = {serve!r} is not in kinds")
+    check_served(config)
     return config
 
 
@@ -312,10 +392,12 @@ def check_computed(run_dir: Path, computed: dict) -> None:
 
 
 def write_flat(run_dir: Path, config: dict, computed: dict) -> dict:
-    """Write config.json: the flat config, then the computed keys in notebook 02's order; keeps older keys."""
+    """Write config.json: the flat config, then the computed keys in notebook 02's order; keeps older keys, and the
+    PROVENANCE of the session that created the run (meta.json records every session's)."""
     path = Path(run_dir) / "config.json"
     new = json.loads(json.dumps(flat(config) | {k: computed[k] for k in COMPUTED if k in computed}))
     old = json.loads(path.read_text()) if path.exists() else {}
+    new |= {k: old[k] for k in PROVENANCE if k in old and k in new}
     merged = new | {k: v for k, v in old.items() if k not in new}
     path.write_text(json.dumps(merged, indent=2))
     return merged

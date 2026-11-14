@@ -151,3 +151,99 @@ def test_runs_without_serve_files_need_the_release_model(tmp_path):
     assert release.required(tmp_path) == release.REQUIRED
     assert release.served(tmp_path) == {"commands": MODEL, "windows": MODEL}
     assert not release.complete(tmp_path)
+
+
+def test_evaluate_rescores_a_model_whose_files_changed(run, config, capsys):
+    """A refit model is re-scored on resume (predictions/fingerprints.json), an unchanged one is not."""
+    import os
+
+    run_dir = run(config)
+    prints = json.loads((run_dir / "predictions" / pipeline.FINGERPRINTS).read_text())
+    assert prints["commands__length"] is None and len(prints["commands__tfidf"]) == 64
+    saved = pd.read_parquet(run_dir / "predictions" / "commands__tfidf.parquet")
+    shutil.copy(run_dir / "tfidf_windows.joblib", run_dir / "tfidf_commands.joblib")  # "refit" to another model
+    capsys.readouterr()
+    run(config)
+    out = capsys.readouterr().out
+    assert "evaluate: commands__tfidf changed since it was scored, re-scoring" in out
+    assert "evaluate: windows__tfidf" not in out and "evaluate: commands__length" not in out
+    rescored = pd.read_parquet(run_dir / "predictions" / "commands__tfidf.parquet")
+    assert not rescored["score"].equals(saved["score"])
+    prints2 = json.loads((run_dir / "predictions" / pipeline.FINGERPRINTS).read_text())
+    assert prints2["commands__tfidf"] != prints["commands__tfidf"]
+    assert prints2["windows__tfidf"] == prints["windows__tfidf"]
+
+    # runs scored before fingerprints: a model file newer than its predictions is re-scored, others adopted
+    (run_dir / "predictions" / pipeline.FINGERPRINTS).unlink()
+    prediction = run_dir / "predictions" / "windows__tfidf.parquet"
+    os.utime(prediction, ns=(1, 1))
+    capsys.readouterr()
+    run(config)
+    out = capsys.readouterr().out
+    assert "windows__tfidf changed since it was scored" in out and "commands__tfidf changed" not in out
+    assert json.loads((run_dir / "predictions" / pipeline.FINGERPRINTS).read_text()) == prints2
+
+
+def test_resume_keeps_provenance_and_records_each_session(run, config, monkeypatch, capsys):
+    run_dir = run(config)
+    flat = json.loads((run_dir / "config.json").read_text())
+    meta = json.loads((run_dir / "meta.json").read_text())
+    first_git, first_code = flat["git"], flat["code_sha256"]
+    assert meta["code_sha256"] == first_code and meta["sessions"][0]["code_sha256"] == first_code
+
+    monkeypatch.setattr(pipeline, "git", lambda *args: "later-checkout")
+    monkeypatch.setattr(views, "code_sha256", lambda: first_code | {"text": "changed"})
+    capsys.readouterr()
+    run(config)
+    assert "WARNING: the saved views were built by other code (text changed since)" in capsys.readouterr().out
+    flat = json.loads((run_dir / "config.json").read_text())
+    assert flat["git"] == first_git and flat["code_sha256"] == first_code
+    meta = json.loads((run_dir / "meta.json").read_text())
+    assert meta["git_sha"] != "later-checkout" and meta["code_sha256"] == first_code
+    second = meta["sessions"][1]
+    assert second["git_sha"] == "later-checkout" and second["code_sha256"]["text"] == "changed"
+
+
+def test_pulled_releases_are_read_only(run, config, tmp_path):
+    run_dir = run(config)
+    (run_dir / pipeline.MANIFEST).write_text("")
+    before = mtimes(run_dir)
+    with pytest.raises(ValueError, match="pulled release .* cannot train"):
+        pipeline.train(cfg.CONFIGS / "distilbert.toml", str(run_dir), ["baselines"], sets=SETS)
+    with pytest.raises(ValueError, match="pulled release .* cannot audit"):
+        pipeline.run_audit(str(run_dir))
+    assert mtimes(run_dir) == before
+
+
+def test_missing_views_are_built_before_a_stage(run, config, capsys):
+    run_dir = run(config)
+    for unit in ["commands", "windows"]:
+        (run_dir / f"{unit}.parquet").unlink()
+        (run_dir / f"tfidf_{unit}.joblib").unlink()
+    capsys.readouterr()
+    run(config, ["baselines"])
+    out = capsys.readouterr().out
+    assert "===== views (missing: built first)" in out and "baselines: commands__tfidf fit" in out
+    assert (run_dir / "commands.parquet").exists() and (run_dir / "tfidf_windows.joblib").exists()
+
+
+def test_audit_refuses_changed_raw_tables(run, config, data_dir, capsys):  # noqa: F811
+    from rogue_authorship import audit
+
+    run_dir = run(config)
+    flat = json.loads((run_dir / "config.json").read_text())
+    audit.Audit(run_dir, flat, data_dir).check_raw()  # the tables the run was built from
+    changed = flat | {"data_sha256": flat["data_sha256"] | {"hum": "0" * 64}}
+    with pytest.raises(ValueError, match="raw tables of hum .* differ"):
+        audit.Audit(run_dir, changed, data_dir).check_raw()
+    audit.Audit(run_dir, {k: v for k, v in flat.items() if k != "data_sha256"}, data_dir).check_raw()
+    assert "records no data_sha256" in capsys.readouterr().out
+
+
+def test_serving_refuses_pickled_kinds(run):
+    from rogue_authorship.predict import Predictor
+
+    run_dir = run(cfg.load(cfg.CONFIGS / "distilbert.toml", [*SETS, "models.serve=tfidf"]), name="served")
+    assert Predictor(run_dir).kind == "tfidf"  # analysis may load pickles
+    with pytest.raises(ValueError, match="whose files are pickles: a server loads only pickle-free kinds"):
+        Predictor(run_dir, serving=True)

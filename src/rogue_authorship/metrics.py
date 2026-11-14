@@ -1,4 +1,4 @@
-"""Scoring held-out rows (formerly notebook 02 §6): dev thresholds, per-subset metrics, results.csv and predictions/,
+"""Scoring held-out rows: dev thresholds, per-subset metrics, results.csv and predictions/,
 the bootstrap.
 
 Every model gives each dev, test and eval-only row a score, higher meaning more likely AI; a row is flagged as AI when

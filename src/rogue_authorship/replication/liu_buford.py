@@ -195,12 +195,16 @@ def keywords_in(text: str) -> list[str]:
 
 # ----- data
 def load_rows(c: dict, data_dir: Path) -> tuple[pd.DataFrame, pd.DataFrame]:
-    """Commands of every built `use=train` source (not EVAL_ONLY or BASELINE) without unexecuted keystrokes, with
-    nemotron skill tasks grouped by task title; and the table of sources found."""
+    """Commands of every built `use=train` source (not EVAL_ONLY or BASELINE) without unexecuted keystrokes or
+    benchmark canaries (views.read_raw's filters: `extra.canary`, views.CANARY), with nemotron skill tasks grouped by
+    task title; and the table of sources found. Refuses a config that would train on a source with a publisher
+    use_restriction (views.check_restrictions), as the authorship pipeline does."""
     import duckdb
 
+    from rogue_authorship import views
     from rogue_data.source import all_ids
 
+    print("restricted sources:", views.check_restrictions(c))
     use = {s: "eval_only" if s in c["EVAL_ONLY"] else "baseline" if s in c["BASELINE"] else "train" for s in all_ids()}
     files = sorted((data_dir / "processed").glob("*.parquet")) + sorted((data_dir / "local").glob("*.parquet"))
     sources = pd.DataFrame({"source": [f.stem for f in files], "dir": [f.parent.name for f in files]})
@@ -214,9 +218,10 @@ def load_rows(c: dict, data_dir: Path) -> tuple[pd.DataFrame, pd.DataFrame]:
     select source, trajectory_id, step, command, author, model, harness, "group",
            case when source = 'nemotron_terminal_corpus' then task end as task,
            coalesce(json_extract_string(extra, '$.entered'), '') = 'false' as not_entered
-    from read_parquet(?, union_by_name = true)
+    from read_parquet($files, union_by_name = true)
+    where coalesce(json_extract_string(extra, '$.canary'), '') != 'true' and not regexp_matches(command, $canary)
     """
-    rows = duckdb.execute(query, [sources.loc[sources["kept"], "path"].tolist()]).df()
+    rows = duckdb.execute(query, {"files": sources.loc[sources["kept"], "path"].tolist(), "canary": views.CANARY}).df()
     print(f"dropping {rows['not_entered'].sum():,} keystroke rows that never ran")
     rows = rows[~rows["not_entered"]].drop(columns="not_entered")
     assert rows["source"].map(use).eq("train").all()
@@ -339,6 +344,12 @@ class Replication:
                 raise configs.ConfigError(f"the config differs from the one {self.run_dir} was run with: {differ}")
         self.run_dir.mkdir(parents=True, exist_ok=True)
         configs.write_resolved(self.run_dir, self.config)
+        path = self.run_dir / "config.json"
+        if path.exists():  # the resumable keys now, so a stage run without the data stage sees them too
+            saved = json.loads(path.read_text())
+            path.write_text(
+                json.dumps(saved | {k: self.c[k] for k in ["SEEDS", "SAMPLES_PER_CLASS", "NAME"]}, indent=2)
+            )
 
     def write_config(self, sources: list[str]) -> None:
         """config.json as notebook 01 wrote it (git_commit lists every commit that ran here), plus the data hashes."""
@@ -744,7 +755,11 @@ def run_dir_of(run: str | None) -> Path:
 
 
 def train(config: dict, run: str | None = None, stages: list[str] | None = None) -> Path:
-    return Replication(config, run_dir_of(run)).run(stages)
+    from rogue_authorship.pipeline import refuse_release
+
+    run_dir = run_dir_of(run)
+    refuse_release(run_dir, "train")
+    return Replication(config, run_dir).run(stages)
 
 
 # ----- results (read-only; notebook 01)

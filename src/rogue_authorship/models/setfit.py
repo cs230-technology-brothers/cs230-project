@@ -1,4 +1,4 @@
-"""SetFit on windows (formerly notebook 02 §9): human windows are scarce, so a few-shot method may suit them better than
+"""SetFit on windows: human windows are scarce, so a few-shot method may suit them better than
 fine-tuning.
 
 For each `N` in `SETFIT_N`, `N` train windows per class (all of a class if it has fewer), then SetFit (`SETFIT_*`

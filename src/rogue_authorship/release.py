@@ -57,7 +57,7 @@ RUNS_ROOT = Path(os.environ.get("ROGUE_RUNS_DIR") or ROOT / "runs")
 RUNS_DIR = RUNS_ROOT / "authorship"
 CACHE_DIR = RUNS_ROOT / "releases"
 MANIFEST = "MANIFEST.sha256"
-SERVING_SKIP = re.compile(r"tfidf_[^/]+\.joblib")  # pickles that a server never loads (Predictor(tfidf=False))
+SERVING_SKIP = re.compile(r"tfidf_[^/]+\.joblib")  # pickles a server never loads (Predictor(serving=True))
 MAX_ASSET_BYTES = 2 << 30
 API = "https://api.github.com"
 TIMEOUT = 60

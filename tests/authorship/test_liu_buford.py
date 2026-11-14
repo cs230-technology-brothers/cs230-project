@@ -1,6 +1,7 @@
 import numpy as np
 import pandas as pd
 import pytest
+from test_views import data_dir  # noqa: F401 (a fixture)
 
 from rogue_authorship import config as cfg
 from rogue_authorship.replication import liu_buford as lb
@@ -8,7 +9,7 @@ from rogue_authorship.replication import liu_buford as lb
 CONFIG = cfg.CONFIGS / "liu_buford.toml"
 
 
-def test_config_is_notebook_01s():
+def test_config_is_notebook_01s_but_restricted():
     flat = lb.flat(cfg.load(CONFIG))
     assert list(flat)[: len(lb.FLAT)] == list(lb.FLAT.values())  # notebook 01's config.json order
     assert flat | {"NAME": None} == {
@@ -31,7 +32,14 @@ def test_config_is_notebook_01s():
         "SAMPLES_PER_CLASS": [16, 32, 64, 128, 256, 512, 1024, 2048],
         "SEEDS": [0, 1, 2, 3, 4],
         "NAME": None,
-        "EVAL_ONLY": ["dataclaw_claude_code", "lastraj_v3", "scopejudge", "terminalbench2_trajectories"],
+        # notebook 01's list plus terminalbench_oracles: no source with a use_restriction is trained on
+        "EVAL_ONLY": [
+            "dataclaw_claude_code",
+            "lastraj_v3",
+            "scopejudge",
+            "terminalbench2_trajectories",
+            "terminalbench_oracles",
+        ],
         "BASELINE": ["autoshell_v2", "sead_sft"],
     }
 
@@ -145,3 +153,43 @@ def test_save_run_tables_and_sanity(tmp_path):
     assert top_n == 16 and best in lb.METHODS and len(preds) == 2 * len(test_set)
     assert set(lb.by_source(tmp_path, preds).index) == {"a", "b"}
     assert 0 <= lb.source_auroc(tmp_path) <= 1
+
+
+def test_load_rows_checks_restrictions_and_drops_canaries(data_dir, monkeypatch):  # noqa: F811
+    """The replication reads the raw tables with the authorship views' canary filter and restriction check."""
+
+    import rogue_data.source
+    from rogue_authorship import views
+
+    data = data_dir  # test_views' synthetic raw tables (bot has canary rows)
+    checked = []
+    monkeypatch.setattr(views, "check_restrictions", lambda c: checked.append(c["EVAL_ONLY"]) or {})
+    monkeypatch.setattr(rogue_data.source, "all_ids", lambda: ["hum", "bot", "held", "base"])
+    c = lb.flat(cfg.load(CONFIG)) | {"EVAL_ONLY": ["held"], "BASELINE": ["base"]}
+    rows, sources = lb.load_rows(c, data)
+    assert checked == [["held"]]
+    assert set(rows["source"]) == {"hum", "bot"}
+    assert not rows["command"].str.contains("canary|26B5C67B", case=False).any()
+    assert rows["command"].str.contains("MINI_SWE_AGENT").any()  # other bot rows are kept
+
+    monkeypatch.setattr(views, "check_restrictions", lambda c: (_ for _ in ()).throw(ValueError("restricted")))
+    with pytest.raises(ValueError, match="restricted"):
+        lb.load_rows(c, data)
+
+
+def test_setup_records_the_resumed_seeds(tmp_path):
+    import json
+
+    config = cfg.load(CONFIG, smoke=True)
+    lb.Replication(config, tmp_path).setup()
+    (tmp_path / "config.json").write_text(json.dumps(lb.flat(config) | {"sources": ["x"]}))
+    more = cfg.load(CONFIG, ["few_shot.seeds=[0, 1, 2]", "few_shot.samples_per_class=[16]"], smoke=True)
+    lb.Replication(more, tmp_path).setup()
+    saved = json.loads((tmp_path / "config.json").read_text())
+    assert saved["SEEDS"] == [0, 1, 2] and saved["SAMPLES_PER_CLASS"] == [16] and saved["sources"] == ["x"]
+
+
+def test_train_refuses_a_pulled_release(tmp_path):
+    (tmp_path / "MANIFEST.sha256").write_text("")
+    with pytest.raises(ValueError, match="pulled release"):
+        lb.train(cfg.load(CONFIG, smoke=True), str(tmp_path))

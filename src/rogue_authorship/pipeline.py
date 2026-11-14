@@ -9,13 +9,16 @@ Stages, in order (STAGES):
 - evaluate: score every model's dev, test and eval-only rows -> predictions/, results.csv, results_long.csv
 - audit: the shortcut audit -> audit/, plots/ (rogue_authorship.audit)
 
-A plain run does every stage and skips work whose output exists, so rerunning a run dir (`--run`) resumes it. Naming
-stages (`--stages evaluate,audit`) redoes just those: views are rebuilt (and must equal the saved ones), CPU models are
-refit, every model is re-scored and every audit table rewritten. Trained transformers are never refit: delete their
-`<unit>__<name>/` dir to retrain one.
+A plain run does every stage and skips work whose output exists, so rerunning a run dir (`--run`) resumes it;
+evaluate re-scores a model whose files changed since it was scored (predictions/fingerprints.json). Naming stages
+(`--stages evaluate,audit`) redoes just those: views are rebuilt (and must equal the saved ones), CPU models are refit,
+every model is re-scored and every audit table rewritten; missing views are built first. Trained transformers are never
+refit: delete their `<unit>__<name>/` and `<unit>__<name>_checkpoints/` dirs to retrain one. Pulled releases
+(MANIFEST.sha256) are read-only: neither trained nor audited.
 
-Every run dir has config.resolved.toml (the config), config.json (its flat keys, for releases and Predictor),
-meta.json (git, hashes, seed, host and every session's stages and times) and the outputs above.
+Every run dir has config.resolved.toml (the config), config.json (its flat keys, for releases and Predictor; `git` and
+`code_sha256` of the session that created it), meta.json (git, hashes, seed, host and every session's stages, times,
+git sha and code hash) and the outputs above.
 """
 
 import hashlib
@@ -43,6 +46,8 @@ DATA = ROOT / "data"
 VIEW_FILES = [*(f"{unit}.parquet" for unit in UNITS), views.SEQUENCES, "pretrain_corpus.parquet"]
 LONG_METRICS = ["auroc", "ap", "macro_f1", "f1_human", "f1_ai", "tpr@f1", "tpr@fpr", "fpr@fpr"]
 LONG_METRICS += ["flagged@f1", "flagged@fpr"]
+FINGERPRINTS = "fingerprints.json"  # in predictions/: {"<unit>__<name>": the model's fingerprint when it was scored}
+MANIFEST = "MANIFEST.sha256"  # release.MANIFEST: marks a pulled release
 
 
 def now() -> str:
@@ -95,21 +100,29 @@ def meta_of(run_dir: Path, flat: dict, session: dict, kind: str = "authorship", 
     old = json.loads(path.read_text()) if path.exists() else {}
     lock = ROOT / "uv.lock"
     status = git("status", "--porcelain", "--", "src", "configs")
+    # this session's checkout; the top-level values are the first session's (what built the run)
+    current = {
+        "git_sha": git("rev-parse", "HEAD"),
+        "git_dirty": None if status is None else bool(status),
+        "code_sha256": views.code_sha256(),
+        "uv_lock_sha": hashlib.sha256(lock.read_bytes()).hexdigest() if lock.exists() else None,
+    }
+    first = {k: old.get(k, current[k]) for k in current}
     meta = {
         "exp_id": Path(run_dir).name,
         "recipe": flat.get("NAME"),
         "kind": kind,
         "seed": flat["SEED"],
-        "git_sha": git("rev-parse", "HEAD"),
-        "git_dirty": None if status is None else bool(status),
-        "uv_lock_sha": hashlib.sha256(lock.read_bytes()).hexdigest() if lock.exists() else None,
-        "code_sha256": flat.get("code_sha256"),
+        "git_sha": first["git_sha"],
+        "git_dirty": first["git_dirty"],
+        "uv_lock_sha": first["uv_lock_sha"],
+        "code_sha256": old.get("code_sha256", flat.get("code_sha256", current["code_sha256"])),
         "examples_hash": data_hash(flat),  # the raw tables read
         "split_hash": split_hash or views_sha256(run_dir),  # the views built from them
         "host": platform.node() or None,
         "created": old.get("created", session["started"]),
         "updated": now(),
-        "sessions": [*old.get("sessions", []), session],
+        "sessions": [*old.get("sessions", []), current | session],
     }
     return meta
 
@@ -190,6 +203,13 @@ class Pipeline:
     def views(self, force: bool) -> None:
         if not force and all((self.run_dir / f).exists() for f in VIEW_FILES) and "data_sha256" in self.flat:
             print("views: saved, skipped")
+            if (built := self.flat.get("code_sha256")) and built != (code := views.code_sha256()):
+                changed = sorted(k for k in code if built.get(k) != code[k])
+                print(
+                    f"WARNING: the saved views were built by other code ({', '.join(changed)} changed since); "
+                    "they are reused as they are. `--stages views` rebuilds and checks them.",
+                    flush=True,
+                )
             return
         flat, data = self.flat, self.data_dir
         print("restricted sources:", views.check_restrictions(flat))
@@ -210,11 +230,14 @@ class Pipeline:
             print(f"{unit}: {len(frame):,} rows\n{counts.to_string()}")
         print(f"{len(corpus):,} pretraining texts")
 
+    def has_views(self) -> bool:
+        return all((self.run_dir / f"{unit}.parquet").exists() for unit in UNITS)
+
     def units(self) -> dict[str, pd.DataFrame]:
         return {unit: pd.read_parquet(self.run_dir / f"{unit}.parquet") for unit in UNITS}
 
     def instances(self, stage: str) -> list[models.Model]:
-        """The stage's models, unit by unit within each stage as notebook 02 ordered them."""
+        """The stage's models, unit by unit within each stage."""
         wanted = [k for k in self.kinds if (k in BASELINE_KINDS) == (stage == "baselines")]
         found = models.instances(self.flat, wanted)
         return sorted(found, key=lambda model: UNITS.index(model.unit))
@@ -231,24 +254,48 @@ class Pipeline:
             model.fit(train, dev, self.run_dir)
             print(f"{stage}: {model.unit}__{model.name} fit in {time.perf_counter() - start:.0f}s", flush=True)
 
+    def stale(self, model: models.Model, fingerprints: dict) -> bool:
+        """Whether a scored model changed since: its fingerprint differs from the saved one (runs scored before
+        fingerprints were saved: its files are newer than its predictions)."""
+        key, current = f"{model.unit}__{model.name}", model.fingerprint(self.run_dir)
+        if key in fingerprints:
+            return fingerprints[key] != current
+        path = model.path(self.run_dir)
+        prediction = self.run_dir / "predictions" / f"{key}.parquet"
+        return path is not None and path.stat().st_mtime_ns > prediction.stat().st_mtime_ns
+
     def evaluate(self, force: bool) -> None:
         units = self.units()
         results_path = self.run_dir / "results.csv"
+        fingerprints_path = self.run_dir / "predictions" / FINGERPRINTS
+        fingerprints = json.loads(fingerprints_path.read_text()) if fingerprints_path.exists() else {}
         done = set()
         if results_path.exists():
             saved = pd.read_csv(results_path)
             done = set(zip(saved["unit"], saved["model"], strict=True))
         for model in [*self.instances("baselines"), *self.instances("models")]:
-            prediction = self.run_dir / "predictions" / f"{model.unit}__{model.name}.parquet"
-            if not force and (model.unit, model.name) in done and prediction.exists():
-                continue
+            key = f"{model.unit}__{model.name}"
+            prediction = self.run_dir / "predictions" / f"{key}.parquet"
+            scored = (model.unit, model.name) in done and prediction.exists()
+            if not force and scored:
+                if not model.trained(self.run_dir):
+                    print(f"evaluate: {key} has predictions but no saved model, kept")
+                    continue
+                if not self.stale(model, fingerprints):
+                    if key not in fingerprints:  # a run scored before fingerprints were saved
+                        fingerprints[key] = model.fingerprint(self.run_dir)
+                        fingerprints_path.write_text(json.dumps(fingerprints, indent=2, sort_keys=True) + "\n")
+                    continue
+                print(f"evaluate: {key} changed since it was scored, re-scoring")
             if not model.trained(self.run_dir):
-                raise FileNotFoundError(f"{model.unit}__{model.name} is not trained: run its fit stage first")
+                raise FileNotFoundError(f"{key} is not trained: run its fit stage first")
             frame = units[model.unit]
             held = frame[frame["split"] != "train"]
             scores = model.load(self.run_dir).held_scores(held["text"].tolist())
             m.evaluate(self.run_dir, model.unit, model.name, held.assign(score=scores), self.flat)
-            print(f"evaluate: {model.unit}__{model.name}", flush=True)
+            fingerprints[key] = model.fingerprint(self.run_dir)
+            fingerprints_path.write_text(json.dumps(fingerprints, indent=2, sort_keys=True) + "\n")
+            print(f"evaluate: {key}", flush=True)
         if results_path.exists():
             with pd.option_context("display.width", 250, "display.max_columns", 40):
                 print(m.report(self.run_dir).to_string())
@@ -266,6 +313,10 @@ class Pipeline:
         print(f"run dir: {self.run_dir} | git {self.flat.get('git')} | seed {self.config['seed']}", flush=True)
         try:
             for stage in [s for s in STAGES if stages is None or s in stages]:
+                if stage != "views" and not self.has_views():
+                    print("===== views (missing: built first)", flush=True)
+                    seed_everything(self.config["seed"])
+                    self.views(force=False)
                 print(f"===== {stage}", flush=True)
                 seed_everything(self.config["seed"])
                 force = stages is not None
@@ -297,6 +348,15 @@ def run_dir_of(run: str | None, runs: Path = RUNS) -> Path:
     return path if path.is_absolute() or path.parent != Path(".") else runs / run
 
 
+def refuse_release(run_dir: Path, action: str) -> None:
+    """ValueError if run_dir is a pulled release: its files must keep matching MANIFEST.sha256 (release.verify_run)."""
+    if (Path(run_dir) / MANIFEST).exists():
+        raise ValueError(
+            f"{run_dir} is a pulled release ({MANIFEST}), which is read-only: cannot {action} it. "
+            "Releases ship their TF-IDF baselines and results; to retrain, start a new run (no --run)."
+        )
+
+
 def train(path: Path, run: str | None = None, stages: list[str] | None = None, sets=(), smoke: bool = False) -> Path:
     """`python -m rogue_authorship train`: resolve the config, then run its pipeline (its top-level `pipeline`)."""
     config = configs.load(path, sets, smoke)
@@ -304,7 +364,9 @@ def train(path: Path, run: str | None = None, stages: list[str] | None = None, s
         from rogue_authorship.replication import liu_buford
 
         return liu_buford.train(config, run, stages)
-    return Pipeline(config, run_dir_of(run)).run(stages)
+    run_dir = run_dir_of(run)
+    refuse_release(run_dir, "train")
+    return Pipeline(config, run_dir).run(stages)
 
 
 def resolve_run(run: str) -> Path:
@@ -318,6 +380,7 @@ def resolve_run(run: str) -> Path:
 def run_audit(run: str, sections: list[str] | None = None, force: bool = False, data_dir: Path = DATA) -> None:
     """`python -m rogue_authorship audit`: the audit of an existing run, from its config.json (old runs too)."""
     run_dir = resolve_run(run)
+    refuse_release(run_dir, "audit")
     seed_everything(configs.read_run(run_dir)["SEED"])
     audit.run(run_dir, configs.read_run(run_dir), data_dir, sections, force)
 
