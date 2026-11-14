@@ -1,0 +1,19 @@
+{
+  "processed": {
+    "authors": {
+      "ai": 28013
+    },
+    "bytes": 15769748,
+    "path": "data/local/terminalbench2_trajectories.parquet",
+    "rows": 812481,
+    "sha256": "a0da1a5b0052d62baa8e0d3984c77d2ad0061a611ab44ccea9ac960ed63e7f2d",
+    "step_labels": {
+      "null": 812481
+    },
+    "trajectories": 28013,
+    "trajectory_labels": {
+      "null": 28013
+    }
+  },
+  "raw_bytes": 220993900
+}

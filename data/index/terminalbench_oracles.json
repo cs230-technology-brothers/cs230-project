@@ -1,0 +1,19 @@
+{
+  "processed": {
+    "authors": {
+      "human": 330
+    },
+    "bytes": 524272,
+    "path": "data/local/terminalbench_oracles.parquet",
+    "rows": 3775,
+    "sha256": "0f4b7379b2981128327aef8e121d83be04458a0cfbba57aaf0961f9c64b59dac",
+    "step_labels": {
+      "null": 3775
+    },
+    "trajectories": 330,
+    "trajectory_labels": {
+      "null": 330
+    }
+  },
+  "raw_bytes": 3208869
+}

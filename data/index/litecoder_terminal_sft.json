@@ -1,0 +1,19 @@
+{
+  "processed": {
+    "authors": {
+      "ai": 11253
+    },
+    "bytes": 42696570,
+    "path": "data/processed/litecoder_terminal_sft.parquet",
+    "rows": 537158,
+    "sha256": "ecca3c3198fe2f75dc2fca3147a6854ef5ffa4e5292528aafc15cf74e6630fcc",
+    "step_labels": {
+      "null": 537158
+    },
+    "trajectories": 11253,
+    "trajectory_labels": {
+      "null": 11253
+    }
+  },
+  "raw_bytes": 1204050090
+}

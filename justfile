@@ -32,6 +32,21 @@ test:
 data-fetch *ids:
     uv run python -m rogue_data fetch {{ids}}
 
+# Normalize the given sources (default: all) to one row per command typed into the terminal
+data-build *ids:
+    uv run python -m rogue_data build {{ids}}
+
+# Freeze the live API a source reads into data/snapshots/<id>/, to commit and pin by sha256 in its module
+data-snapshot +ids:
+    uv run python -m rogue_data snapshot {{ids}}
+
+# Regenerate data/SOURCES.md from the source modules and data/index/
+data-table:
+    uv run python -m rogue_data table
+
+# Fetch, build and tabulate every source: the whole data pipeline from scratch
+data: data-fetch data-build data-table
+
 # Download, verify and unpack a released model run (default: the pinned default release) into runs/authorship/
 models-pull tag="":
     uv run python -m rogue_authorship pull {{tag}}

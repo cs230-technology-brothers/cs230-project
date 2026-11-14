@@ -222,10 +222,11 @@ __marimo__/
 # Streamlit
 .streamlit/secrets.toml
 
-# Datasets: raw downloads stay local
+# Datasets: raw downloads and rows we may not redistribute stay local
 data/raw/
-# Built tables from sources we may not redistribute
 data/local/
+# The file a build writes before moving it into place as <id>.parquet; never a table to commit
+data/processed/*.parquet.partial
 
 # Training run outputs and checkpoints
 runs/

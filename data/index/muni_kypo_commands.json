@@ -1,0 +1,19 @@
+{
+  "processed": {
+    "authors": {
+      "human": 219
+    },
+    "bytes": 215003,
+    "path": "data/processed/muni_kypo_commands.parquet",
+    "rows": 13145,
+    "sha256": "4fba285702dba09a1acf4bea8a359288773563e1e01449973f5c128197794398",
+    "step_labels": {
+      "null": 13145
+    },
+    "trajectories": 219,
+    "trajectory_labels": {
+      "null": 219
+    }
+  },
+  "raw_bytes": 411710
+}

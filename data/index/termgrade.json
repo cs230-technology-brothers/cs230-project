@@ -1,0 +1,19 @@
+{
+  "processed": {
+    "authors": {
+      "ai": 36112
+    },
+    "bytes": 44570775,
+    "path": "data/processed/termgrade.parquet",
+    "rows": 731882,
+    "sha256": "f88a89a6b1e33098dcd1e859b94749e81d163126f15b5a9f2f843942c07248e5",
+    "step_labels": {
+      "null": 731882
+    },
+    "trajectories": 36112,
+    "trajectory_labels": {
+      "null": 36112
+    }
+  },
+  "raw_bytes": 743218024
+}

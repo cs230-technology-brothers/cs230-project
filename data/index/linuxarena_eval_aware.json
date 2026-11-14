@@ -1,0 +1,20 @@
+{
+  "processed": {
+    "authors": {
+      "ai": 765
+    },
+    "bytes": 2289444,
+    "path": "data/processed/linuxarena_eval_aware.parquet",
+    "rows": 33036,
+    "sha256": "28bb73f3d911274a8a89e97dfbb83cd6e968b1f5982610bfcae3b66eee871f63",
+    "step_labels": {
+      "null": 33036
+    },
+    "trajectories": 765,
+    "trajectory_labels": {
+      "attack": 307,
+      "benign": 458
+    }
+  },
+  "raw_bytes": 123656922
+}

@@ -18,7 +18,7 @@ COPY pyproject.toml uv.lock README.md ./
 # the CPU wheel (x86_64: +cpu, aarch64: the plain wheel) is installed from the CPU index. Training and notebook
 # packages stay out: serving needs torch, transformers and scipy only.
 ARG TORCH_FLAVOR=cpu
-ARG ML_SKIP="datasets debugpy ipykernel ipython ipywidgets jedi matplotlib scikit-learn setfit"
+ARG ML_SKIP="datasets debugpy ipykernel ipython ipywidgets jedi jupyterlab matplotlib scikit-learn setfit"
 RUN --mount=type=cache,target=/root/.cache/uv \
     set -eu; \
     skip=""; for p in $ML_SKIP; do skip="$skip --no-install-package $p"; done; \

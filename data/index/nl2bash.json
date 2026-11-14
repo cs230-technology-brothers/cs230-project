@@ -1,0 +1,19 @@
+{
+  "processed": {
+    "authors": {
+      "human": 12607
+    },
+    "bytes": 460003,
+    "path": "data/processed/nl2bash.parquet",
+    "rows": 12607,
+    "sha256": "10bb50aaf29d21cefd69b04a9ebedacd285754dabf2e5b664bbdb31ff712420f",
+    "step_labels": {
+      "null": 12607
+    },
+    "trajectories": 12607,
+    "trajectory_labels": {
+      "null": 12607
+    }
+  },
+  "raw_bytes": 1608506
+}
