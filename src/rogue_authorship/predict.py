@@ -30,6 +30,11 @@ class Predictor:
         self.run_dir = Path(run_dir)
         self.model = model
         self.config = json.loads((self.run_dir / "config.json").read_text())
+        if version := self.config.get("SCRUBBER_VERSION"):
+            from rogue_data.scrub_load import load
+
+            if (installed := load(allow_stub=False).version) != version:
+                raise ValueError(f"run was trained with scrubber {version}, but {installed} is installed")
         self.thresholds = read_thresholds(self.run_dir)
         self.device = torch.device(device or ("cuda" if torch.cuda.is_available() else "cpu"))
         self.bf16 = self.device.type == "cuda" and torch.cuda.is_bf16_supported(including_emulation=False)
