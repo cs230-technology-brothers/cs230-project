@@ -8,11 +8,14 @@ table filters, the data dirs, the view columns, the matched sources and the dedu
 import hashlib
 import io
 import json
+import multiprocessing
 import re
+from concurrent.futures import ProcessPoolExecutor
 from itertools import accumulate
 from pathlib import Path
 
 import duckdb
+import numpy as np
 import pandas as pd
 
 from rogue_authorship import UNITS
@@ -20,36 +23,30 @@ from rogue_authorship.text import clean, truncate
 
 DATA_DIRS = ["processed", "local"]
 COLUMNS = ["id", "text", "label", "group", "component", "split", "source", "model", "harness", "trajectory_id"]
-COLUMNS += ["n_commands", "matched"]
+COLUMNS += ["n_commands", "matched", "matched_set"]
 NL2BASH_PAIR = ["nl2bash", "nl2sh_alfa", "dcagent_nl2bash_traces"]  # matched commands
 LINUXARENA_HUMAN = "lastraj_v3"  # matched windows: its windows and linuxarena_* windows in its components
+SEED_ANSWERS = "stackexchange_seed_answers"  # matched commands: its answers and the AI commands in its components
+ROW_FILTERED = {"terminal_wrench": "extra.canary"}  # restricted sources whose restricted rows read_raw() drops
+TITLE_LINKED = {"nemotron_terminal_corpus": "skill_based"}  # tasks linked by title where `group` has this prefix
 HELP = "run `just data` (or `just data-fetch <id>` and `just data-build <id>` per source; see data/SOURCES.md)"
 
 
-def check_eval_only(config: dict, allow_missing_use: bool = False) -> dict[str, tuple[str, str]]:
-    """Where the source modules on this branch and the config's EVAL_ONLY / BASELINE disagree: {source: (branch, run)}.
+def check_restrictions(config: dict) -> dict[str, str]:
+    """How the run keeps each source with a publisher `use_restriction` out of training: {source: how}.
 
-    Raises ValueError if a source the branch marks `eval_only` is not in EVAL_ONLY (it would be trained on), and if a
-    source declares no `use`. allow_missing_use: warn instead, but only while no source declares a `use` (the config's
-    EVAL_ONLY is then the only guard); once any source declares one, every source lacking it raises regardless.
+    A restricted source must be in EVAL_ONLY or BASELINE, or in ROW_FILTERED, whose restricted rows read_raw() drops.
+    Raises ValueError naming any other restricted source the run would train on.
     """
     from rogue_data.source import all_ids, declaration
 
-    uses = {s: getattr(declaration(s), "use", None) for s in all_ids()}
-    missing = sorted(s for s, use in uses.items() if use is None)
-    if missing and (not allow_missing_use or len(missing) < len(uses)):
-        raise ValueError(f"no `use` declared for {missing}: cannot check EVAL_ONLY / BASELINE")
-    if missing:
-        print(f"warning: no source declares `use`; only EVAL_ONLY / BASELINE hold the {len(missing)} back")
-    uses = {s: use for s, use in uses.items() if use is not None}
-    held_back = {s: use for s, use in uses.items() if use in ("eval_only", "baseline")}
-    run = {s: "eval_only" for s in config["EVAL_ONLY"]} | {s: "baseline" for s in config["BASELINE"]}
-    compared = held_back.keys() | (run.keys() & uses.keys())
-    disagree = {s: (held_back.get(s, "train"), run.get(s, "train")) for s in compared}
-    trained_on = sorted(s for s, use in held_back.items() if use == "eval_only" and s not in config["EVAL_ONLY"])
+    restricted = sorted(s for s in all_ids() if declaration(s).use_restriction)
+    how = {s: "EVAL_ONLY" for s in config["EVAL_ONLY"]} | {s: "BASELINE" for s in config["BASELINE"]}
+    how |= {s: f"rows with {field} dropped" for s, field in ROW_FILTERED.items() if s not in how}
+    trained_on = [s for s in restricted if s not in how]
     if trained_on:
-        raise ValueError(f"eval_only on this branch but not in EVAL_ONLY: {trained_on}")
-    return {s: d for s, d in disagree.items() if d[0] != d[1]}
+        raise ValueError(f"use_restriction but neither EVAL_ONLY, BASELINE nor ROW_FILTERED: {trained_on}")
+    return {s: how[s] for s in restricted}
 
 
 def raw_files(config: dict, data_dir: Path) -> list[Path]:
@@ -72,11 +69,34 @@ def raw_files(config: dict, data_dir: Path) -> list[Path]:
     return files
 
 
+def _sha256(path: Path) -> str:
+    digest = hashlib.sha256()
+    with open(path, "rb") as f:
+        while chunk := f.read(1 << 20):
+            digest.update(chunk)
+    return digest.hexdigest()
+
+
+def data_sha256(config: dict, data_dir: Path) -> dict[str, str]:
+    """sha256 of each raw table the run reads ({source: hex}), to compare with data/index/<source>.json."""
+    return {f.stem: _sha256(f) for f in raw_files(config, data_dir)}
+
+
+def code_sha256() -> dict[str, str]:
+    """sha256 of the modules that turn raw rows into model text (views.py, text.py, rogue_data/scrub.py)."""
+    import rogue_authorship.text
+    import rogue_data.scrub
+
+    modules = {"views": __file__, "text": rogue_authorship.text.__file__, "scrub": rogue_data.scrub.__file__}
+    return {name: _sha256(Path(path)) for name, path in modules.items() if path}
+
+
 def read_raw(files: list[Path], keys: pd.DataFrame | None = None) -> pd.DataFrame:
     """Rows of the raw tables with 02 §1's filters, ordered by source, trajectory_id and step.
 
     Filters: `author` human or ai, no keystrokes that never ran (`extra.entered == false`), no canary-writing commands
-    (`extra.canary == true`). `label` is 1 for ai; `task` is categorical. keys: only rows matching its columns (e.g.
+    (`extra.canary == true`), no input to a running program (`extra.is_input`) or key presses (`extra.key_press`).
+    `label` is 1 for ai; `task` is categorical. keys: only rows matching its columns (e.g.
     source, trajectory_id).
     """
     db = duckdb.connect()
@@ -97,6 +117,8 @@ def read_raw(files: list[Path], keys: pd.DataFrame | None = None) -> pd.DataFram
         where r.author in ('human', 'ai')
           and coalesce(json_extract_string(r.extra, '$.entered'), '') != 'false'
           and coalesce(json_extract_string(r.extra, '$.canary'), '') != 'true'
+          and coalesce(json_extract_string(r.extra, '$.is_input'), '') != 'true'
+          and coalesce(json_extract_string(r.extra, '$.key_press'), '') != 'true'
         order by r.source, r.trajectory_id, r.step
     """
     rows = db.execute(query, [paths]).df()
@@ -135,19 +157,38 @@ def mask_hits(rows: pd.DataFrame, config: dict) -> pd.DataFrame:
     return pd.DataFrame(hits).fillna(0).astype(int)
 
 
-def clean_rows(rows: pd.DataFrame, config: dict) -> pd.DataFrame:
-    """02 §2: each command through clean(); commands it drops (a mask, or nothing left) are removed."""
-    cleaned = rows["command"].map(lambda command: clean(command, config))
+def _clean_all(commands: list[str], config: dict) -> list[str | None]:
+    return [clean(command, config) for command in commands]
+
+
+def clean_rows(rows: pd.DataFrame, config: dict, workers: int | None = None) -> pd.DataFrame:
+    """02 §2: each command through clean(); commands it drops (a mask, or nothing left) are removed.
+
+    Each distinct command is cleaned once, in `workers` processes (default: all CPUs) when the config scrubs.
+    """
+    unique = rows["command"].drop_duplicates().tolist()
+    if config.get("SCRUBBER_VERSION") and len(unique) > 10_000:
+        chunks = [unique[i : i + 10_000] for i in range(0, len(unique), 10_000)]
+        with ProcessPoolExecutor(workers, mp_context=multiprocessing.get_context("spawn")) as pool:
+            done = [c for chunk in pool.map(_clean_all, chunks, [config] * len(chunks)) for c in chunk]
+    else:
+        done = _clean_all(unique, config)
+    cleaned = rows["command"].map(dict(zip(unique, done, strict=True)))
     return rows.assign(command=cleaned)[cleaned.notna()].reset_index(drop=True)
 
 
 def split_rows(rows: pd.DataFrame, config: dict) -> pd.DataFrame:
     """02 §3: link trajectories sharing a group, task, one-command text or SWE instance; split the components.
 
+    TITLE_LINKED sources' templated tasks are also linked by their first line (the title), normalized.
+
     Adds `component` (smallest `source/trajectory_id` of the component) and `split`, namespaces `group`, and drops
     `task` and `instance_id`.
     """
     rows = rows.copy()
+    titled = pd.Series(False, index=rows.index)
+    for source, prefix in TITLE_LINKED.items():
+        titled |= rows["source"].eq(source) & rows["group"].str.startswith(prefix).fillna(False).astype(bool)
     namespace = {s: ns for ns, members in config["NAMESPACES"].items() for s in members}
     rows["group"] = (
         rows["source"].map(lambda s: namespace.get(s, s)) + ":" + rows["group"].str.lower().str.replace("/", "__")
@@ -156,8 +197,15 @@ def split_rows(rows: pd.DataFrame, config: dict) -> pd.DataFrame:
     one_command = rows.groupby("source")["trajectory_id"].agg(lambda t: t.is_unique)
     keyed = rows.assign(node=node, command=rows["command"].where(rows["source"].isin(one_command[one_command].index)))
 
+    # per task text, not per row: task is categorical so its text is held once
+    task = rows["task"].astype("category")
+    first_line = pd.Series(task.cat.categories, dtype="string").str.strip().str.split("\n").str[0]
+    titles = first_line.str.replace(r"^#+", "", regex=True).str.lower().str.split().str.join(" ").tolist()
+    titles = np.array([*titles, None], dtype=object)  # code -1 (no task) -> None
+    keyed["title"] = pd.Series(np.where(titled, titles[task.cat.codes.to_numpy()], None), index=rows.index)
+
     links = []
-    for col in ["group", "task", "command", "instance_id"]:
+    for col in ["group", "task", "title", "command", "instance_id"]:
         pairs = keyed[["node", col]].dropna().drop_duplicates()
         value = pairs[col].str.lower().str.split().str.join(" ") if col == "task" else pairs[col]
         links += [(n, f"{col}:{v}") for n, v in zip(pairs["node"], value, strict=True) if v]
@@ -223,7 +271,12 @@ def make_units(rows: pd.DataFrame, config: dict) -> tuple[pd.DataFrame, pd.DataF
         text=rows["command"],
         n_commands=1,
         matched=rows["source"].isin(NL2BASH_PAIR),
-    )[COLUMNS]
+    )
+    seeds = set(rows.loc[rows["source"] == SEED_ANSWERS, "component"])
+    commands["matched_set"] = pd.Series(None, index=commands.index, dtype=object)
+    commands.loc[commands["component"].isin(seeds), "matched_set"] = "stackexchange"
+    commands.loc[commands["matched"], "matched_set"] = "nl2bash"
+    commands = commands[COLUMNS]
 
     window = rows.groupby(["source", "trajectory_id"]).cumcount() // config["WINDOW"]
     first = {c: (c, "first") for c in ["label", "group", "component", "split", "model", "harness"]}
@@ -240,6 +293,7 @@ def make_units(rows: pd.DataFrame, config: dict) -> tuple[pd.DataFrame, pd.DataF
     windows["matched"] = windows["source"].eq(LINUXARENA_HUMAN) | (
         windows["source"].str.startswith("linuxarena_") & windows["component"].isin(linuxarena)
     )
+    windows["matched_set"] = windows["matched"].map({True: "linuxarena", False: None})
     windows = windows[COLUMNS]
     return dedupe(commands, "commands"), dedupe(windows, "windows")
 

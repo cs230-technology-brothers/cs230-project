@@ -26,10 +26,17 @@ def normalize(command: str, max_chars: int) -> str:
 
 
 def clean(command: str, config: dict) -> str | None:
-    """The text the command model sees: the run config's `masks` in order, then normalize() to `MAX_CMD_CHARS`.
+    """The text the command model sees: `rogue_data.scrub` if the run config records a `SCRUBBER_VERSION`, the
+    config's `masks` in order, then normalize() to `MAX_CMD_CHARS`.
 
-    None if a mask with a null replacement matches (the command is dropped) or nothing is left.
+    None if a mask with a null replacement matches (the command is dropped) or nothing is left. Scrubbing first
+    matches serving, where the sensor and server scrub before the model sees the text; runs without the key (older
+    releases) were trained on unscrubbed text and are left as they were.
     """
+    if config.get("SCRUBBER_VERSION"):
+        from rogue_data.scrub import scrub
+
+        command = scrub(command)[0]
     for pattern, replacement in config["masks"]:
         if replacement is None and re.search(pattern, command):
             return None

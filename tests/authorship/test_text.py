@@ -76,6 +76,12 @@ def test_clean():
     assert clean("   ", CONFIG) is None
 
 
+def test_clean_scrubs_when_the_run_did():
+    command, config = "export API_KEY=sk-abc123def456ghi789jkl", CONFIG | {"MAX_CMD_CHARS": 100}
+    assert clean(command, config) == "export API_KEY=sk-abc0def0ghi0jkl"  # older runs: unscrubbed
+    assert clean(command, config | {"SCRUBBER_VERSION": "scrub-x"}) == "export API_KEY=<REDACTED:api_key>"
+
+
 def test_clean_sandbox_masks():
     # 02 §2's path masks with the review #50 lookbehind (a copy: the notebook is not importable)
     paths = r"(?<![\w.~-])(?:/testbed\b|/workspace\b|/app/[0-9a-f]{8,}\b|/tmp/tmp[a-z0-9_]{8}\b)"
