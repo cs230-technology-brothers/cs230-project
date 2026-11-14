@@ -1,4 +1,5 @@
-"""A transformer encoder fine-tuned as a 2-label sequence classifier (02 §8), on a hub model or from scratch.
+"""A transformer encoder fine-tuned as a 2-label sequence classifier (formerly notebook 02 §8), on a hub model or from
+scratch.
 
 With `BASE_MODEL` (any hub encoder with a sequence-classification head) the hub model and its tokenizer are used. With
 `BASE_MODEL = None`, a cased WordPiece tokenizer (`VOCAB_SIZE`) and DistilBERT at its default size are first trained

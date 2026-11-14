@@ -17,14 +17,14 @@ A release `authorship-<run>` has a single asset, `authorship-<run>.tar.gz`, whic
 | `config.json` | Cleaning settings (masks, limits, `WINDOW`), `MAX_LEN`, sources, seed, git commit |
 | `results.csv` | Metrics and the dev thresholds that `Predictor` reads |
 | `predictions/*.parquet` | Held-out scores (`id, split, source, label, score`, no text) for the scorecard in notebook 03 |
-| `tfidf_commands.joblib`, `tfidf_windows.joblib` | TF-IDF baselines, if the run dir has them (02 §7 saves them; notebook 04 §3 refits them for older runs) |
+| `tfidf_commands.joblib`, `tfidf_windows.joblib` | TF-IDF baselines, if the run dir has them (the `baselines` stage saves them; `--stages baselines` fits them for older runs) |
 | `<unit>__distilbert_distilbert-base-cased/{config.json, model.safetensors, tokenizer.json, tokenizer_config.json}` | Both fine-tuned models |
 
 | Excluded | Why |
 |---|---|
-| `commands.parquet`, `windows.parquet`, `pretrain_corpus.parquet` | They hold command text from sources we may not redistribute (no license, private sessions, `data/local/` sources). Rebuild them with `just authorship-views` (see [training.md](training.md#rebuilding-views-for-an-existing-run)). |
+| `commands.parquet`, `windows.parquet`, `sequences.parquet`, `pretrain_corpus.parquet` | They hold command text from sources we may not redistribute (no license, private sessions, `data/local/` sources). Rebuild them with `just authorship-views` (see [training.md](training.md#rebuilding-views-for-an-existing-run)). |
 | `*_checkpoints/`, `training_args.bin` | Not needed for inference. `training_args.bin` is a pickle. |
-| `*_log.csv`, `notebook_*.ipynb`, `audit/`, `plots/` | Training records, not needed to use the models |
+| `*_log.csv`, `config.resolved.toml`, `meta.json`, `results_long.csv`, `audit/`, `plots/` (and `notebook_*.ipynb` in old runs) | Training records, not needed to use the models |
 | `tokenizer/`, `mlm/`, SetFit models | Not used by `Predictor` |
 
 `pack()` fails unless `config.json`, `results.csv` and all four files of both models are present (`REQUIRED`). The tarball is deterministic: members are sorted, with fixed modes, mtime 0, uid/gid 0, no owner names, and gzip mtime 0. Packing the same files twice gives the same SHA256.
@@ -74,7 +74,7 @@ flowchart TD
 
 ## Publishing a new run
 
-Train the run (see [training.md](training.md)) with `BASE_MODEL = "distilbert-base-cased"` so that its models are named `MODEL`. 02 §7 saves the TF-IDF baselines (`tfidf_<unit>.joblib`); for a run trained before it did, run notebook 04 §3 to save them. Then:
+Train the run (see [training.md](training.md)) from a config with `encoder.base_model = "distilbert-base-cased"` and `models.serve = "hf_classifier"` (as `configs/authorship/distilbert.toml`) so that its models are named `MODEL`. The `baselines` stage saves the TF-IDF baselines (`tfidf_<unit>.joblib`); for a run trained before it did, `just authorship-train configs/authorship/distilbert.toml --run <run> --stages baselines` fits them. Then:
 
 1. **Pack.**
 
@@ -126,6 +126,6 @@ Teammates then pull the new commit and run `just models-pull` (or just `just pre
 | `... has no MANIFEST.sha256` / `... does not match its release: ...` | `verify_run()` found a run dir without a manifest, or with files that differ from it. Pull the release into a fresh `ROGUE_RUNS_DIR`, or run `just models-manifest <tag>` for an untouched unpacked release. |
 | `runs/authorship/<run> exists but is incomplete; move it away` | A run dir is missing model files (for example, it was copied partially). Move or delete it and pull again. |
 | `<target> exists; move it away to unpack ...` | `extract()` never overwrites. Extract into another directory (as in step 2 of publishing) or move the existing one. |
-| `... is not a complete run, missing: ...` when packing | The run has no `<unit>__distilbert_distilbert-base-cased/` model files. It was probably trained with another `BASE_MODEL`. See [training.md](training.md#config-0). |
+| `... is not a complete run, missing: ...` when packing | The run has no `<unit>__distilbert_distilbert-base-cased/` model files. It was probably trained with another `encoder.base_model`. See [training.md](training.md#configs). |
 | No GPU | Nothing to do: `Predictor` falls back to the CPU (fp32) on its own. To force the CPU on a GPU machine, run `CUDA_VISIBLE_DEVICES= just predict` or use `Predictor(run, device="cpu")`. On CPU or a GPU without native bf16 it runs in fp32, so scores differ slightly from the saved bf16 ones (max 0.005 in P(AI) on 2,000 dev/test commands). |
 | `pin the SHA256 of <tag> in RELEASES ... first` | Do step 3 before publishing. |

@@ -1,8 +1,9 @@
-"""The training views of 02 §1–§5: raw tables -> cleaned, split and deduplicated `commands` and `windows` tables.
+"""The training views (steps 1–4 below; formerly notebook 02 §1–§5): raw tables -> cleaned, split and deduplicated
+`commands` and `windows` tables.
 
 Driven by a run's config.json (sources, BASELINE, EVAL_ONLY, NAMESPACES, SALT, FRACTIONS, masks, WINDOW, the
-character limits, and SEED / SMOKE / SMOKE_FRAC). 02's constants that its config does not record are here: the raw
-table filters, the data dirs, the view columns, the matched sources and the dedupe rules.
+character limits, and SEED / SMOKE / SMOKE_FRAC). Notebook 02's constants that its config did not record are here: the
+raw table filters, the data dirs, the view columns, the matched sources and the dedupe rules.
 """
 
 import hashlib
@@ -113,7 +114,7 @@ def code_sha256() -> dict[str, str]:
 def read_raw(
     files: list[Path], keys: pd.DataFrame | None = None, max_ai_trajectories: int | None = None, salt: object = 0
 ) -> pd.DataFrame:
-    """Rows of the raw tables with 02 §1's filters, ordered by source, trajectory_id and step.
+    """Rows of the raw tables with step 1's filters, ordered by source, trajectory_id and step.
 
     Filters: `author` human or ai, no keystrokes that never ran (`extra.entered == false`), no canary commands
     (`extra.canary == true`, or CANARY in any source), no input to a running program (`extra.is_input`) or key
@@ -169,7 +170,7 @@ def read_raw(
 
 
 def load_rows(config: dict, data_dir: Path) -> pd.DataFrame:
-    """02 §1: every usable row of raw_files(), at most MAX_AI_TRAJECTORIES per AI source (by SALT, not SEED); with
+    """Step 1: every usable row of raw_files(), at most MAX_AI_TRAJECTORIES per AI source (by SALT, not SEED); with
     SMOKE, SMOKE_FRAC of each source's trajectories (seeded)."""
     rows = read_raw(raw_files(config, data_dir), None, config.get("MAX_AI_TRAJECTORIES"), config["SALT"])
     if rows.groupby("trajectory_id")["source"].nunique().max() != 1:
@@ -205,7 +206,7 @@ def _clean_all(commands: list[str], config: dict) -> list[str | None]:
 
 
 def clean_rows(rows: pd.DataFrame, config: dict, workers: int | None = None) -> pd.DataFrame:
-    """02 §2: each command through clean(); commands it drops (a mask, or nothing left) are removed.
+    """Step 2: each command through clean(); commands it drops (a mask, or nothing left) are removed.
 
     Each distinct command is cleaned once, in `workers` processes (default: all CPUs) when the config scrubs.
     """
@@ -221,7 +222,7 @@ def clean_rows(rows: pd.DataFrame, config: dict, workers: int | None = None) -> 
 
 
 def split_rows(rows: pd.DataFrame, config: dict) -> pd.DataFrame:
-    """02 §3: link trajectories sharing a group, task, one-command text or SWE instance; split the components.
+    """Step 3: link trajectories sharing a group, task, one-command text or SWE instance; split the components.
 
     TITLE_LINKED sources' templated tasks are also linked by their first line (the title), normalized.
 
@@ -288,7 +289,7 @@ def split_rows(rows: pd.DataFrame, config: dict) -> pd.DataFrame:
 
 
 def dedupe(units: pd.DataFrame, name: str) -> pd.DataFrame:
-    """02 §4's dedupe: within-split duplicates, cross-label train texts, held-out texts that are in train."""
+    """Step 4's dedupe: within-split duplicates, cross-label train texts, held-out texts that are in train."""
     train = units[units["split"] == "train"]
     labels = train.groupby("text")["label"].nunique()
     both = set(labels[labels == 2].index)
@@ -307,7 +308,7 @@ def dedupe(units: pd.DataFrame, name: str) -> pd.DataFrame:
 
 
 def make_units(rows: pd.DataFrame, config: dict) -> tuple[pd.DataFrame, pd.DataFrame]:
-    """02 §4: split_rows() output -> deduplicated (commands, windows), each with COLUMNS."""
+    """Step 4: split_rows() output -> deduplicated (commands, windows), each with COLUMNS."""
     node = rows["source"] + "/" + rows["trajectory_id"]
     commands = rows.assign(
         id=node + "/" + rows["step"].astype(str),
@@ -342,7 +343,7 @@ def make_units(rows: pd.DataFrame, config: dict) -> tuple[pd.DataFrame, pd.DataF
 
 
 def build(config: dict, data_dir: Path) -> tuple[pd.DataFrame, pd.DataFrame, pd.DataFrame]:
-    """02 §1–§4 end to end: (split rows, commands, windows)."""
+    """Steps 1–4 end to end: (split rows, commands, windows)."""
     rows = split_rows(clean_rows(load_rows(config, data_dir), config), config)
     commands, windows = make_units(rows, config)
     return rows, commands, windows

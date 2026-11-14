@@ -31,7 +31,7 @@ flowchart LR
 - **Tokenize.** The cased WordPiece tokenizer splits text into sub-word tokens. Inputs are cut at `MAX_LEN` = 256 tokens.
 - **Encode.** Self-attention lets every token see every other one, so `rm` can "see" `-rf`.
 - **Classify.** `AutoModelForSequenceClassification` puts a 2-class head on the pooled vector. We fine-tune all the weights.
-- **Pretraining (optional).** Liu & Buford pretrain DistilBERT from scratch with masked language modelling (MLM) on shell text. `02_authorship.ipynb` can do the same (`BASE_MODEL = None`), but the released run starts from the hub model instead.
+- **Pretraining (optional).** Liu & Buford pretrain DistilBERT from scratch with masked language modelling (MLM) on shell text. The authorship pipeline can do the same (`--set encoder.base_model=none`), but the released run starts from the hub model instead.
 
 ## Liu & Buford, and our replication
 
@@ -45,7 +45,7 @@ Liu & Buford (2023), [*Anomaly Detection of Command Shell Sessions based on Dist
 
 They then train few-shot classifiers (logistic regression, fine-tuning, SetFit) on 16 to 2048 sessions per class.
 
-We repeated this pipeline on our data in `notebooks/01_replicate_liu_buford.ipynb`, and in a shorter version in `quickstart.ipynb`, which sits in the workspace root outside the repo:
+We repeated this pipeline on our data with `just liu-buford-train` (`rogue_authorship.replication.liu_buford`; results in `notebooks/01_replicate_liu_buford.ipynb`), and in a shorter version in `quickstart.ipynb`, which sits in the workspace root outside the repo:
 
 ```mermaid
 flowchart LR
@@ -67,8 +67,8 @@ We keep the same kind of input text and backbone, and change the label and the s
 flowchart TB
     T["Shell text<br/>(command or 20-command window)"] --> CL["Cleaning<br/>masks, digits → 0, truncation"]
     CL --> BB["DistilBERT backbone<br/>(our MLM or distilbert-base-cased)"]
-    BB --> H1["Head: keyword label<br/>normal / abnormal<br/>(replication, notebook 01)"]
-    BB --> H2["Head: author label<br/>human / AI<br/>(notebook 02, released)"]
+    BB --> H1["Head: keyword label<br/>normal / abnormal<br/>(replication, liu_buford.toml)"]
+    BB --> H2["Head: author label<br/>human / AI<br/>(distilbert.toml, released)"]
 ```
 
 | | Liu & Buford replication (01) | Authorship (02, released run) |
@@ -95,11 +95,11 @@ flowchart TB
 
 The window limit of 600 characters fills up fast. A window of long agent commands loses most of its 20 commands to the cut.
 
-The session score is computed at inference time only (`Predictor.predict`, and `replay()` in notebook 04). It was never trained or calibrated as its own unit. 02 §10.5 measures the same mean log-odds aggregation for TF-IDF scores against the number of commands seen.
+The session score is computed at inference time only (`Predictor.predict`, and `replay()` in notebook 04). It was never trained or calibrated as its own unit. The audit's `session_length` section measures the same mean log-odds aggregation for TF-IDF scores against the number of commands seen.
 
 ## Cleaning
 
-Training (02 §2, through `rogue_authorship.views`) and inference (`Predictor`) both clean text with `rogue_authorship.text.clean(command, config)`:
+Training (the `views` stage, `rogue_authorship.views`) and inference (`Predictor`) both clean text with `rogue_authorship.text.clean(command, config)`:
 
 1. **Masks** from the run's `config["masks"]`, applied in order. A `null` replacement drops the whole command.
 2. **Normalize**: strip whitespace and replace every digit run with `0`.

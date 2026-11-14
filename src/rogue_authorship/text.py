@@ -1,4 +1,4 @@
-"""Shell text to model inputs: split a paste into commands, clean them as 02 §2 did, and build 02 §4's windows."""
+"""Shell text to model inputs: split a paste into commands, clean them as the views do (views step 2), build windows."""
 
 import re
 import shlex

@@ -23,7 +23,7 @@ You don't need the datasets or a GPU for this. Without a GPU, scoring runs on th
 |---|---|
 | [model.md](model.md) | The task, DistilBERT, Liu & Buford and how we adapted it, input units, cleaning, thresholds, data, the model card for `authorship-20261024-131347`, and limitations |
 | [usage.md](usage.md) | `just predict`, what the output columns mean, how pasted text is split into commands, notebooks 03 and 04, and the Python API |
-| [training.md](training.md) | How to train a new run with `notebooks/02_authorship.ipynb`, the run dir layout, seeds, and rebuilding views |
+| [training.md](training.md) | How to train a run from a TOML config (`just authorship-train`), stages, the run dir layout, seeds, rebuilding views, and the Liu & Buford replication |
 | [releases.md](releases.md) | How models are shared through GitHub releases: pulling, publishing, integrity checks and troubleshooting |
 
 ## Where things live
@@ -31,10 +31,10 @@ You don't need the datasets or a GPU for this. Without a GPU, scoring runs on th
 | Path | What |
 |---|---|
 | `src/rogue_authorship/` | Cleaning (`text.py`), training views (`views.py`), inference (`predict.py`), releases (`release.py`) and the CLI (`__main__.py`) |
-| `notebooks/02_authorship.ipynb` | Training and evaluation (needs data and a GPU) |
+| `notebooks/02_authorship.ipynb` | A run's results: metrics, plots and the shortcut audit (read-only; train with `just authorship-train`) |
 | `notebooks/03_try_authorship.ipynb` | Scorecard and interactive scoring of a released run (models only, no data needed) |
-| `notebooks/04_explore_authorship.ipynb` | Cleaning check, TF-IDF refit, browsing and session replay (needs `just data`) |
-| `notebooks/01_replicate_liu_buford.ipynb` | Replication of Liu & Buford (2023), which the authorship model builds on |
+| `notebooks/04_explore_authorship.ipynb` | Cleaning check, browsing and session replay of a run (needs `just data`) |
+| `notebooks/01_replicate_liu_buford.ipynb` | Results of the Liu & Buford (2023) replication, which the authorship model builds on (train with `just liu-buford-train`) |
 | `runs/authorship/<run>/` | Run outputs (gitignored) |
 | `runs/releases/` | Packed and downloaded release tarballs (gitignored) |
 | `tests/authorship/` | Tests for cleaning, splitting, views, releases and prediction (`just test`) |

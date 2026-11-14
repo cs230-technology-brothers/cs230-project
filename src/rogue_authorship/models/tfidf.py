@@ -1,5 +1,5 @@
-"""Hashed character n-gram TF-IDF + logistic regression (02 §7), saved as `tfidf_<unit>.joblib` (a pickle: loaded only
-for analysis, never on the serving path)."""
+"""Hashed character n-gram TF-IDF + logistic regression (formerly notebook 02 §7), saved as `tfidf_<unit>.joblib` (a
+pickle: loaded only for analysis, never on the serving path)."""
 
 import time
 from collections.abc import Sequence

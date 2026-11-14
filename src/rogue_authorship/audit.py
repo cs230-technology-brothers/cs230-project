@@ -1,5 +1,5 @@
-"""Shortcut audit (02 §10), CPU only: how much of the TF-IDF result is authorship, and how much is source, length,
-masking or harness? Tables go to `<run>/audit/`, the plot to `<run>/plots/`.
+"""Shortcut audit (formerly notebook 02 §10), CPU only: how much of the TF-IDF result is authorship, and how much is
+source, length, masking or harness? Tables go to `<run>/audit/`, the plot to `<run>/plots/`.
 
 Needs the run's views and the TF-IDF and length-probe predictions (the `evaluate` stage), not the transformers.
 Thresholds always come from dev. The retrained TF-IDF models use the tfidf kind's settings on pre-hashed features and
