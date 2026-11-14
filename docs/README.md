@@ -21,7 +21,7 @@ You don't need the datasets or a GPU for this. Without a GPU, scoring runs on th
 
 | Page | What it covers |
 |---|---|
-| [model.md](model.md) | The task, DistilBERT, Liu & Buford and how we adapted it, input units, cleaning, thresholds, data, the model card for `authorship-20261024-131347`, and limitations |
+| [model.md](model.md) | The task, DistilBERT, Liu & Buford and how we adapted it, input units, cleaning, thresholds, data, the model card for the default release `authorship-20261114-153013` (with a note on the previous one), and limitations |
 | [usage.md](usage.md) | `just predict`, what the output columns mean, how pasted text is split into commands, notebook 03, and the Python API |
 | [training.md](training.md) | How to train a run from a TOML config (`just authorship-train`), stages, the run dir layout, seeds, rebuilding views, and the Liu & Buford replication |
 | [releases.md](releases.md) | How models are shared through GitHub releases: pulling, publishing, integrity checks and troubleshooting |

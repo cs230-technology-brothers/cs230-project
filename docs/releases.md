@@ -34,7 +34,7 @@ A release `authorship-<run>` has a single asset, `authorship-<run>.tar.gz`, whic
 ```bash
 gh auth login                                  # once, with an account that can see the private repo
 just models-pull                               # the default release (DEFAULT_RELEASE)
-just models-pull authorship-20261024-131347    # or a pinned tag
+just models-pull authorship-20261114-153013    # or a pinned tag (the previous default, authorship-20261024-131347, is still pinned)
 ```
 
 `ensure_run(tag)` runs this flow:
@@ -66,8 +66,8 @@ flowchart TD
   from rogue_authorship.release import ensure_run
 
   run = ensure_run()  # default release
-  run = ensure_run("authorship-20261024-131347")  # a pinned tag
-  run = ensure_run("runs/authorship/20261024-131347")  # an existing, complete run dir, used as is
+  run = ensure_run("authorship-20261114-153013")  # a pinned tag
+  run = ensure_run("runs/authorship/20261114-153013")  # an existing, complete run dir, used as is
   ```
 
   `ROOT` (where `runs/` goes, unless `ROGUE_RUNS_DIR` is set) is the project directory that holds the package's `src/`, whatever the current directory. A relative run dir is still resolved from the current directory.

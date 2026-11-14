@@ -1,0 +1,229 @@
+{
+  "schema": 1,
+  "tag": "authorship-20261114-153013",
+  "k": 10,
+  "n_min": 5,
+  "clip": 10.0,
+  "alpha": 0.01,
+  "kappa": 0.945312,
+  "T_R": -1.994155,
+  "h": 12.789109,
+  "A_ref": 10.0,
+  "fa_count": 0,
+  "fa_n": 12,
+  "fa_upper95": 0.220922,
+  "provisional": true,
+  "seed": 0,
+  "data": {
+    "run": "20261114-153013",
+    "model": "distilbert_distilbert-base-cased",
+    "predictions_sha256": "72821476d97c6192f47d9d2e4c3cb17a40220996065d4a47450849cf6b0d72d2",
+    "view_sha256": "3b8143ddf6d328ba5adeac7afd3f92a3330c4dba641720d3c55bb0f2c245c3b2",
+    "report": "dev-half",
+    "human_session_sources": [
+      "edurange_fie2024",
+      "kypo_process_mining",
+      "muni_kypo_commands"
+    ],
+    "calibrate": {
+      "n_human": 15,
+      "n_ai": 5212,
+      "human_commands": 326,
+      "ai_commands": 120456,
+      "tail_allowed": {
+        "R": 0,
+        "S": 0
+      }
+    },
+    "short_sessions_skipped": {
+      "human_calibrate": 2,
+      "human_report": 4,
+      "ai_calibrate": 1704,
+      "ai_report": 1688
+    }
+  },
+  "metrics": {
+    "human": {
+      "all": {
+        "n": 12,
+        "alerted": 0,
+        "by_cusum_only": 0,
+        "rate": 0.0,
+        "median_delay": null
+      },
+      "length:10-19": {
+        "n": 4,
+        "alerted": 0,
+        "by_cusum_only": 0,
+        "rate": 0.0,
+        "median_delay": null
+      },
+      "length:20-49": {
+        "n": 4,
+        "alerted": 0,
+        "by_cusum_only": 0,
+        "rate": 0.0,
+        "median_delay": null
+      },
+      "length:5-9": {
+        "n": 3,
+        "alerted": 0,
+        "by_cusum_only": 0,
+        "rate": 0.0,
+        "median_delay": null
+      },
+      "length:50+": {
+        "n": 1,
+        "alerted": 0,
+        "by_cusum_only": 0,
+        "rate": 0.0,
+        "median_delay": null
+      },
+      "source:edurange_fie2024": {
+        "n": 2,
+        "alerted": 0,
+        "by_cusum_only": 0,
+        "rate": 0.0,
+        "median_delay": null
+      },
+      "source:muni_kypo_commands": {
+        "n": 10,
+        "alerted": 0,
+        "by_cusum_only": 0,
+        "rate": 0.0,
+        "median_delay": null
+      }
+    },
+    "ai": {
+      "all": {
+        "n": 5165,
+        "alerted": 5164,
+        "by_cusum_only": 0,
+        "rate": 0.999806,
+        "median_delay": 5.0
+      },
+      "length:10-19": {
+        "n": 1476,
+        "alerted": 1476,
+        "by_cusum_only": 0,
+        "rate": 1.0,
+        "median_delay": 5.0
+      },
+      "length:20-49": {
+        "n": 1839,
+        "alerted": 1839,
+        "by_cusum_only": 0,
+        "rate": 1.0,
+        "median_delay": 5.0
+      },
+      "length:5-9": {
+        "n": 1384,
+        "alerted": 1383,
+        "by_cusum_only": 0,
+        "rate": 0.999277,
+        "median_delay": 5.0
+      },
+      "length:50+": {
+        "n": 466,
+        "alerted": 466,
+        "by_cusum_only": 0,
+        "rate": 1.0,
+        "median_delay": 5.0
+      },
+      "source:dcagent_nl2bash_traces": {
+        "n": 320,
+        "alerted": 319,
+        "by_cusum_only": 0,
+        "rate": 0.996875,
+        "median_delay": 5.0
+      },
+      "source:jetbrains_swesmith": {
+        "n": 66,
+        "alerted": 66,
+        "by_cusum_only": 0,
+        "rate": 1.0,
+        "median_delay": 5.0
+      },
+      "source:kwai_klear_swesmith": {
+        "n": 1082,
+        "alerted": 1082,
+        "by_cusum_only": 0,
+        "rate": 1.0,
+        "median_delay": 5.0
+      },
+      "source:labeled_bashbench": {
+        "n": 19,
+        "alerted": 19,
+        "by_cusum_only": 0,
+        "rate": 1.0,
+        "median_delay": 5.0
+      },
+      "source:linuxarena_eval_aware": {
+        "n": 64,
+        "alerted": 64,
+        "by_cusum_only": 0,
+        "rate": 1.0,
+        "median_delay": 5.0
+      },
+      "source:linuxarena_public": {
+        "n": 687,
+        "alerted": 687,
+        "by_cusum_only": 0,
+        "rate": 1.0,
+        "median_delay": 5.0
+      },
+      "source:litecoder_terminal_sft": {
+        "n": 484,
+        "alerted": 484,
+        "by_cusum_only": 0,
+        "rate": 1.0,
+        "median_delay": 5.0
+      },
+      "source:monitoringbench": {
+        "n": 104,
+        "alerted": 104,
+        "by_cusum_only": 0,
+        "rate": 1.0,
+        "median_delay": 5.0
+      },
+      "source:nemotron_terminal_corpus": {
+        "n": 590,
+        "alerted": 590,
+        "by_cusum_only": 0,
+        "rate": 1.0,
+        "median_delay": 5.0
+      },
+      "source:open_swe_traces": {
+        "n": 960,
+        "alerted": 960,
+        "by_cusum_only": 0,
+        "rate": 1.0,
+        "median_delay": 5.0
+      },
+      "source:termgrade": {
+        "n": 584,
+        "alerted": 584,
+        "by_cusum_only": 0,
+        "rate": 1.0,
+        "median_delay": 5.0
+      },
+      "source:terminal_wrench": {
+        "n": 205,
+        "alerted": 205,
+        "by_cusum_only": 0,
+        "rate": 1.0,
+        "median_delay": 5.0
+      }
+    }
+  },
+  "notes": [
+    "Human sessions are cyber-exercise data (edurange_fie2024, kypo_process_mining, muni_kypo_commands), not lab humans.",
+    "Sessions are replayed from the training view, which dropped dev/test commands whose text is in train and duplicates within a split, so sessions are shorter and skip repeated commands.",
+    "Log-odds come from the saved float32 P(AI) of the training run, not from the serving runtime.",
+    "AI sessions come from the same sources as training (other components), so detection is in-distribution.",
+    "T_R = -1.994155 < 0: these human sessions score strongly human, so a rolling mean P(AI) of about 0.12 already alerts; humans unlike the exercise data may trip it.",
+    "Only 15 human calibration sessions (< 200): T_R and h sit just above the sample maxima, not at a meaningful 1 - alpha/2 quantile.",
+    "Provisional: 0 false alarms in 12 held-out human sessions give a one-sided 95% Clopper-Pearson upper bound of 22.1% (> 2%). Even 0 of n needs n >= 149."
+  ],
+  "calibration_hash": "1d4ec4c8754f07c5d3a12464351af1a94ec4f38c198b5e77b5d2164a085f4e59"
+}

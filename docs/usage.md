@@ -1,6 +1,6 @@
 # Using the models
 
-Score shell commands with the released models from the command line, the notebooks or Python. All commands run from `project/` and need the project environment (`uv sync`) and access to the release (`gh auth login`; see [releases.md](releases.md)). The first use downloads the default release, `authorship-20261024-131347`.
+Score shell commands with the released models from the command line, the notebooks or Python. All commands run from `project/` and need the project environment (`uv sync`) and access to the release (`gh auth login`; see [releases.md](releases.md)). The first use downloads the default release, `authorship-20261114-153013`.
 
 ## Command line
 
@@ -15,7 +15,7 @@ just predict --run runs/authorship/<run>   # another run dir or pinned release t
 
 | Option | Default | Meaning |
 |---|---|---|
-| `--run` | `authorship-20261024-131347` | Release tag (pulled if needed) or run dir |
+| `--run` | `authorship-20261114-153013` | Release tag (pulled if needed) or run dir |
 | `--mode` | `auto` | `auto` splits the input into commands (see below). `one` scores it, stripped, as a single command. |
 | `--file` | stdin | Read the input from this file |
 
@@ -31,24 +31,24 @@ printf 'ls\ncd Downloads/\nls -l\ntar xzvf node-v20.11.1-linux-x64.tar.gz\nsl\nm
 Output (the device is `cuda` or `cpu`, depending on your machine):
 
 ```text
-run <project>/runs/authorship/20261024-131347 | distilbert_distilbert-base-cased | cuda | bf16 autocast
-commands thresholds: alert P(AI) >= 0.9964, balanced >= 0.0454
-windows thresholds: alert P(AI) >= 0.0685, balanced >= 0.0007
+run <project>/runs/authorship/20261114-153013 | distilbert_distilbert-base-cased | cuda | bf16 autocast
+commands thresholds: alert P(AI) >= 0.9992, balanced >= 0.0016
+windows thresholds: alert P(AI) >= 0.9982, balanced >= 0.0018
    unit                                  pasted                                     seen  P(AI) alert balanced  tfidf
-command                                      ls                                       ls 0.0010 human    human 0.0055
-command                           cd Downloads/                            cd Downloads/ 0.0002 human    human 0.0041
-command                                   ls -l                                    ls -l 0.0030 human    human 0.1216
-command tar xzvf node-v20.11.1-linux-x64.tar.gz     tar xzvf node-v0.0.0-linux-x0.tar.gz 0.9958 human       AI 0.4635
-command                                      sl                                       sl 0.0002 human    human 0.0243
-command                                 man tar                                  man tar 0.0001 human    human 0.0003
-command                                   cd ..                                    cd .. 0.0030 human    human 0.0047
-command                             vim .bashrc                              vim .bashrc 0.0001 human    human 0.0026
-command                        source ~/.bashrc                         source ~/.bashrc 0.0518 human       AI 0.1014
- window                     commands 1-9 (kept) ls ↵ cd Downloads/ ↵ ls -l ↵ tar xzvf n… 0.0001 human    human 0.0533
-session                              9 commands                            mean log-odds 0.0034 human    human 0.0144
+command                                      ls                                       ls 0.0028 human       AI 0.0025
+command                           cd Downloads/                            cd Downloads/ 0.0001 human    human 0.0005
+command                                   ls -l                                    ls -l 0.0047 human       AI 0.1742
+command tar xzvf node-v20.11.1-linux-x64.tar.gz     tar xzvf node-v0.0.0-linux-x0.tar.gz 0.9752 human       AI 0.5574
+command                                      sl                                       sl 0.0050 human       AI 0.0088
+command                                 man tar                                  man tar 0.0002 human    human 0.0000
+command                                   cd ..                                    cd .. 0.0001 human    human 0.0000
+command                             vim .bashrc                              vim .bashrc 0.0001 human    human 0.0018
+command                        source ~/.bashrc                         source ~/.bashrc 0.0029 human       AI 0.2211
+ window                     commands 1-9 (kept) ls ↵ cd Downloads/ ↵ ls -l ↵ tar xzvf n… 0.0002 human    human 0.0163
+session                              9 commands                            mean log-odds 0.0022 human       AI 0.0028
 ```
 
-Digits are mapped to `0` in `seen`. The text columns are clipped to 40 characters, with newlines shown as ` ↵ `. Two commands pass the balanced threshold, but the window and session rows both say human. Leading `$ ` prompts are stripped, sandbox paths such as `/testbed` become `<SANDBOX>`, and harness sentinels such as `echo MINI_SWE_AGENT_FINAL_OUTPUT` are shown as `dropped (agent marker)` and not scored. Empty input prints the header and `no commands found`.
+Digits are mapped to `0` in `seen`. The text columns are clipped to 40 characters, with newlines shown as ` ↵ `. No row reaches the alert threshold. The balanced threshold is very low (0.0016), though: five of these human commands and the session row pass it, while the window row says human. Leading `$ ` prompts are stripped, sandbox paths such as `/testbed` become `<SANDBOX>`, and harness sentinels such as `echo MINI_SWE_AGENT_FINAL_OUTPUT` are shown as `dropped (agent marker)` and not scored. Empty input prints the header and `no commands found`.
 
 ### Reading the output
 
@@ -66,7 +66,7 @@ Session rows use the **command** thresholds, and window rows use the window thre
 
 Keep these in mind when reading scores:
 
-- **Raw probabilities are not calibrated.** `P(AI)` = 0.9 can still be a human (the commands alert threshold is 0.996), and the windows thresholds are tiny (balanced ≥ 0.0007). Use the `alert` and `balanced` columns, not 0.5.
+- **Raw probabilities are not calibrated.** `P(AI)` = 0.9 can still be a human (the commands alert threshold is 0.9992), and the balanced thresholds are tiny (≥ 0.0016 for commands, ≥ 0.0018 for windows). Use the `alert` and `balanced` columns, not 0.5.
 - **Human data is narrow.** Every human window, and most human commands, come from cyber-security exercises and one-liner corpora. Ordinary admin or developer work may look "AI" to the model. See [model.md § Limitations](model.md#limitations).
 - **Short commands are hard.** `ls`, `cd ..` and `git status` are written by humans and agents alike, so single-command scores are weak evidence. Window and session rows don't fix this: window scores mostly reflect topic and source, and the session row's error rates haven't been measured (see [model.md § Limitations](model.md#limitations)).
 

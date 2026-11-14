@@ -51,7 +51,7 @@ RELEASES: dict[str, Release] = {
         "scrubber_version": "scrub-1d306be4c3ac",
     },
 }
-DEFAULT_RELEASE = "authorship-20261024-131347"
+DEFAULT_RELEASE = "authorship-20261114-153013"
 ROOT = Path(__file__).resolve().parents[2]
 RUNS_ROOT = Path(os.environ.get("ROGUE_RUNS_DIR") or ROOT / "runs")
 RUNS_DIR = RUNS_ROOT / "authorship"

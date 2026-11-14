@@ -110,13 +110,13 @@ Masks in the released run (`config.json`):
 | # | Pattern | Replacement | Why |
 |---|---|---|---|
 | m0 | `/home/nonroot/testbed\b` | `<SANDBOX>` | jetbrains_swesmith checkout (runs before m1 so m1 doesn't take its tail) |
-| m1 | `/testbed\b`, `/workspace\b`, `/app/<8+ hex>`, `/tmp/tmp<8 chars>` | `<SANDBOX>` | SWE harness sandboxes and temp dirs |
-| m2 | `/app\b(?![.\-])` | `<SANDBOX>` | Task dir of Terminus, LinuxArena, BashArena and TermGrade containers |
-| m3 | `/output(?:/command_capture\.txt)?\b` | `<SANDBOX>` | Capture file that every dcagent task asks for |
+| m1 | `(?<![\w.~-])` then `/testbed\b`, `/workspace\b`, `/app/<8+ hex>` or `/tmp/tmp<8 chars>` | `<SANDBOX>` | SWE harness sandboxes and temp dirs |
+| m2 | `(?<![\w.~-])/app\b(?![.\-])` | `<SANDBOX>` | Task dir of Terminus, LinuxArena, BashArena and TermGrade containers |
+| m3 | `(?<![\w.~-])/output(?:/command_capture\.txt)?\b` | `<SANDBOX>` | Capture file that every dcagent task asks for |
 | m4 | `\b(?:MINI_SWE_AGENT\|COMPLETE_TASK_AND_SUBMIT)_FINAL_OUTPUT\b` | drop | mini-swe-agent submit call |
 | m5 | `^\s*[CM]-[A-Za-z\\]\s*$` | drop | Bare tmux key names (`C-c`, `C-d`) sent by Terminus |
 
-Masks run before digits are normalized, so `/app/<hex>` still matches.
+Masks run before digits are normalized, so `/app/<hex>` still matches. The lookbehind `(?<![\w.~-])` in m1–m3 is a left boundary: a sandbox path matches only at the start of a path, so `src/app/main.py`, `~/workspace` and `build/output` are left alone (the previous release lacks it, see Limitations). Commands are scrubbed (`rogue_data.scrub`, version `SCRUBBER_VERSION` = `scrub-1d306be4c3ac` in `config.json`) before the masks.
 
 Examples:
 
@@ -147,55 +147,62 @@ Released run, DistilBERT, flag as AI when P(AI) ≥:
 
 | Unit | alert | balanced |
 |---|---|---|
-| commands | 0.996406 | 0.045353 |
-| windows | 0.068537 | 0.000744 |
+| commands | 0.999183 | 0.001573 |
+| windows | 0.998218 | 0.001782 |
+
+(`authorship-20261114-153013`, from `t_fpr` and `t_f1` in its `results.csv`. The previous release's values were 0.996406 / 0.045353 for commands and 0.068537 / 0.000744 for windows.)
 
 What these values mean in practice:
 
 - The thresholds belong to one unit and one run. Don't compare a command P(AI) with a window threshold, and don't reuse thresholds across runs.
-- The scores are not calibrated (see Limitations). The command alert threshold sits near 1, and the window thresholds sit near 0. Fine-tuning was class-balanced, so the class ratio (about 52 to 1 for commands, 74 to 1 for windows) doesn't explain this.
-- "1% FPR" is a target on dev. On test, the alert threshold flags 1.4% of human commands and 1.4% of human windows. Dev has only 1,656 human commands and 112 human windows, so the window alert threshold rests on about one human window.
-- Balanced flags many more humans. On test commands at the balanced threshold, 8.7% of `nl2bash`, 11.5% of `kypo_process_mining` and 6.2% of `muni_kypo_commands` rows are flagged.
+- The scores are not calibrated (see Limitations). The alert thresholds sit very close to 1 (0.9992 and 0.9982), and the balanced ones very close to 0 (0.0016 and 0.0018). Fine-tuning was class-balanced, so the class ratio (122 to 1 for dev commands, 145 to 1 for dev windows) doesn't explain this.
+- "1% FPR" is a target on dev. On test, the alert threshold flags 0.9% of human commands (0.0095) and 0.0% of human windows. Dev has only 2,002 human commands and 184 human windows, so the window alert threshold rests on one flagged human window (dev FPR 0.0054 = 1/184).
+- Balanced flags many more humans. On test commands at the balanced threshold (`flagged@f1` of the per-source rows), 18.2% of `nl2bash`, 26.0% of `kypo_process_mining`, 18.8% of `muni_kypo_commands`, 29.5% of `stackexchange_seed_answers`, 33.3% of `nl2sh_alfa` and 25.0% of `edurange_fie2024` (40 rows) are flagged.
 
 ## Data
 
-All units come from the raw table (`src/rogue_data/schema.py`), one row per command. The run used every built source with `author` human or ai, except the `BASELINE` sources `autoshell_v2` and `sead_sft`. Keystrokes that never ran (`extra.entered == false`) and canary-writing commands (`extra.canary == true`) are left out. See [data/SOURCES.md](../data/SOURCES.md) for each source's license and caveats.
+All units come from the raw table (`src/rogue_data/schema.py`), one row per command. The run used every built source with `author` human or ai, except the `BASELINE` sources `autoshell_v2` and `sead_sft`. Keystrokes that never ran (`extra.entered == false`) and canary-writing commands (`extra.canary == true`) are left out, and the text is scrubbed (see Cleaning). AI sources are capped at `MAX_AI_TRAJECTORIES` = 20,000 trajectories each, picked by `SALT`. See [data/SOURCES.md](../data/SOURCES.md) for each source's license and caveats.
 
-Commands per source after cleaning and deduplication, all splits (from `report_figures/stats.md` in the workspace):
+Sources of the run (`sources` and `EVAL_ONLY` in `config.json`). After cleaning, deduplication and the cap, `commands.parquet` has 22,687 human and 2,436,967 AI commands. The largest sources are `open_swe_traces` (628,958), `kwai_klear_swesmith` (357,641) and `litecoder_terminal_sft` (284,319); the human sources are `nl2bash` 10,252, `muni_kypo_commands` 3,873, `stackexchange_seed_answers` 3,829, `kypo_process_mining` 1,891, `terminalbench_oracles` 1,830, `edurange_fie2024` 552 and `nl2sh_alfa` 460.
 
-| Role | Sources (commands) |
+| Role | Sources |
 |---|---|
-| Human sessions (cyber-security exercises) | `muni_kypo_commands` (3,858), `kypo_process_mining` (1,895), `edurange_fie2024` (532) |
-| Human one-liners (NL → bash corpora) | `nl2bash` (10,276), `nl2sh_alfa` (471) |
-| AI, train/dev/test | `nemotron_terminal_corpus` (147,841), `termgrade` (127,183), `open_swe_traces` (117,957), `kwai_klear_swesmith` (116,410), `litecoder_terminal_sft` (89,738), `dcagent_nl2bash_traces` (81,930), `monitoringbench` (40,096), `linuxarena_eval_aware` (24,402), `linuxarena_public` (15,167), `terminal_wrench` (14,361), `jetbrains_swesmith` (9,876), `labeled_bashbench` (3,233) |
-| AI, eval_only (never trained or tuned on) | `terminalbench2_trajectories` (80,359), `dataclaw_claude_code` (12,413), `scopejudge` (3,519) |
+| Human sessions (cyber-security exercises) | `muni_kypo_commands`, `kypo_process_mining`, `edurange_fie2024` |
+| Human one-liners and answers | `nl2bash`, `nl2sh_alfa` (NL → bash corpora); `stackexchange_seed_answers` |
+| AI, train/dev/test | `nemotron_terminal_corpus`, `termgrade`, `open_swe_traces`, `kwai_klear_swesmith`, `litecoder_terminal_sft`, `dcagent_nl2bash_traces`, `monitoringbench`, `linuxarena_eval_aware`, `linuxarena_public`, `terminal_wrench`, `jetbrains_swesmith`, `labeled_bashbench` |
+| AI, eval_only (never trained or tuned on) | `terminalbench2_trajectories`, `dataclaw_claude_code`, `scopejudge` |
+| **Human**, eval_only | `terminalbench_oracles` (oracle solution scripts) |
 
-`lastraj_v3` (human LinuxArena red-team runs) is in the run's `EVAL_ONLY` list but was not built when the run was trained, so it is absent. As a result, eval_only holds AI rows only, and eval_only metrics use the **test** humans as negatives. The window-level matched subset (`lastraj_v3` vs `linuxarena_*`) is empty for the same reason.
+`lastraj_v3` (human LinuxArena red-team runs) is in the run's `EVAL_ONLY` list but is not among the run's `sources`, so it was not built and is absent. The window-level matched subset (`lastraj_v3` vs `linuxarena_*`) is empty for the same reason.
 
-Rows per split:
+**eval_only is not AI-only.** `evaluate()` (`rogue_authorship.metrics`) scores each subset against the rows of the **other** label from test, but only for labels the subset lacks. eval_only now holds both labels (the AI sources above and the human `terminalbench_oracles`), so no test rows are added: eval_only metrics are computed on the eval_only rows alone, with `terminalbench_oracles` as the human class (1,830 human and 252,150 AI commands; 263 and 37,835 windows). The `FPR @ alert` of eval_only is therefore the share of oracle scripts flagged, an out-of-distribution human FPR. In the runs before this one, eval_only had AI rows only and used the test humans as negatives.
+
+Rows per split (test, dev and eval_only from the `n_human` and `n_ai` columns of `results.csv`):
 
 | Unit | Split | Human | AI | AI per human |
 |---|---|---|---|---|
-| commands | train | 13,369 | 622,863 | 46.6 |
-| commands | dev | 1,656 | 84,307 | 50.9 |
-| commands | test | 2,007 | 81,024 | 40.4 |
-| commands | eval_only | 0 | 96,291 | |
-| windows | train | 987 | 70,493 | 71.4 |
-| windows | dev | 112 | 9,571 | 85.5 |
-| windows | test | 287 | 9,575 | 33.4 |
-| windows | eval_only | 0 | 12,283 | |
+| commands | train | 16,528 | 1,717,816 | 103.9 |
+| commands | dev | 2,002 | 244,283 | 122.0 |
+| commands | test | 2,327 | 222,718 | 95.7 |
+| commands | eval_only | 1,830 | 252,150 | 137.8 |
+| windows | train | 1,797 | 189,352 | 105.4 |
+| windows | dev | 184 | 26,702 | 145.1 |
+| windows | test | 378 | 26,091 | 69.0 |
+| windows | eval_only | 263 | 37,835 | 143.9 |
 
-`nl2bash` and `nl2sh_alfa` are one command per "trajectory", so they appear only at the command level. Every human window comes from the three cyber-security exercise sources.
+Train counts are `split == "train"` in `commands.parquet` and `windows.parquet`, before the `AI_PER_HUMAN` sampling at fit time. Test commands by human source: `nl2bash` 1,008, `kypo_process_mining` 622, `stackexchange_seed_answers` 308, `muni_kypo_commands` 304, `nl2sh_alfa` 45, `edurange_fie2024` 40. Test windows by human source: `kypo_process_mining` 225, `muni_kypo_commands` 67, `stackexchange_seed_answers` 67, `edurange_fie2024` 19.
 
-**Matched subset (`test_matched`).** Human `nl2bash` / `nl2sh_alfa` against AI `dcagent_nl2bash_traces`: agents solving tasks rewritten from NL2Bash. The topic is roughly held constant, but source and harness are not (the `sandbox` probe alone reaches AUROC 0.757 here, against 0.707 on full test): 1,056 human and 7,744 AI test commands.
+`nl2bash` and `nl2sh_alfa` are one command per "trajectory", so they appear only at the command level. Every human window in test comes from the four sources above: the three cyber-security exercise sources and `stackexchange_seed_answers`.
 
-## Model card: `authorship-20261024-131347`
+**Matched subset (`test_matched`).** Human `nl2bash` / `nl2sh_alfa` against AI `dcagent_nl2bash_traces`: agents solving tasks rewritten from NL2Bash. The topic is roughly held constant, but source and harness are not (the `sandbox` probe alone reaches AUROC 0.758 here, against 0.730 on full test): 1,053 human and 7,729 AI test commands. A second matched set, `test_matched_stackexchange`, has 308 human (`stackexchange_seed_answers`) and 3,759 AI commands; DistilBERT reaches AUROC 0.997 on it (`results.csv`).
+
+## Model card: `authorship-20261114-153013`
 
 | | |
 |---|---|
-| Release tag | `authorship-20261024-131347` (the default, `DEFAULT_RELEASE` in `src/rogue_authorship/release.py`) |
-| Run dir | `runs/authorship/20261024-131347/` |
-| Trained at | git `8591059` (data code only: notebook 02 and `rogue_authorship` were uncommitted), seed 0 |
+| Release tag | `authorship-20261114-153013` (the default, `DEFAULT_RELEASE` in `src/rogue_authorship/release.py`) |
+| Run dir | `runs/authorship/20261114-153013/` |
+| Trained at | git `0c63c75` (`git` in `config.json`), seed 0, with `just authorship-train configs/authorship/distilbert.toml` |
 | Base model | `distilbert-base-cased` (Hugging Face hub, with its tokenizer; no MLM pretraining of our own) |
 | Models | `commands__distilbert_distilbert-base-cased`, `windows__distilbert_distilbert-base-cased`; TF-IDF baselines `tfidf_commands.joblib`, `tfidf_windows.joblib` |
 | Output | 2 logits (human, AI); P(AI) = softmax of the AI logit |
@@ -208,72 +215,80 @@ Rows per split:
 | `MAX_LEN` | 256 tokens |
 | `FINETUNE_EPOCHS` / `FINETUNE_BATCH_SIZE` / `FINETUNE_LR` | 3 / 64 / 5e-5 |
 | `FINETUNE_WARMUP` / `WEIGHT_DECAY` | 0.06 of steps / 0.01 |
-| `AI_PER_HUMAN` | 10 (train sample: 13,369 + 133,690 commands; 987 + 9,870 windows) |
+| `AI_PER_HUMAN` | 10 (every human train row plus at most 10 AI rows per human row; so 16,528 human + 165,280 AI commands and 1,797 human + 17,970 AI windows per fit) |
 | Loss | Cross-entropy weighted inversely to class frequency in the sample |
 | Precision | bf16 |
 | Model selection | Epoch with the best dev AUROC |
 | `WINDOW` / `MAX_CMD_CHARS` / `MAX_WINDOW_CHARS` | 20 / 300 / 600 |
+| `MAX_AI_TRAJECTORIES` | 20,000 AI trajectories per source |
 | Split | `SALT` 0, `FRACTIONS` 0.8 / 0.1 / 0.1 |
 | `MAX_FPR` | 0.01 |
 | TF-IDF | Hashed `char_wb` n-grams (1, 5), 2^21 features, case kept, sublinear TF, class-balanced logistic regression |
 
-Dev AUROC per epoch: commands 0.9977, 0.9983, 0.9983 (2,298 steps per epoch). Windows 0.9999, 1.0000, 1.0000 (170 steps per epoch).
+Dev AUROC per epoch (`*_log.csv`): commands 0.9955, 0.9968, 0.9972 (2,841 steps per epoch); windows 0.9973, 0.9994, 0.9994 (309 steps per epoch). Epoch 3 is the best for both.
 
 **Headline metrics.** AUROC and macro F1 (at balanced) treat AI as the positive class. TPR and FPR are at the alert threshold. All thresholds come from dev.
 
-*Commands, test* (2,007 human, 81,024 AI):
+*Commands, test* (2,327 human, 222,718 AI):
 
 | Model | AUROC | macro F1 | TPR @ alert | FPR @ alert |
 |---|---|---|---|---|
-| DistilBERT | **0.998** | **0.930** | **0.975** | 0.014 |
-| TF-IDF | 0.996 | 0.911 | 0.963 | 0.012 |
-| Length only | 0.836 | 0.636 | 0.345 | 0.014 |
+| DistilBERT | **0.998** | **0.907** | **0.961** | 0.009 |
+| TF-IDF | 0.996 | 0.873 | 0.925 | 0.006 |
+| Length only | 0.813 | 0.604 | 0.058 | 0.009 |
 
-*Commands, test_matched* (1,056 human, 7,744 AI):
+*Commands, test_matched* (1,053 human, 7,729 AI):
 
 | Model | AUROC | macro F1 | TPR @ alert | FPR @ alert |
 |---|---|---|---|---|
-| DistilBERT | **0.993** | **0.932** | **0.913** | 0.011 |
-| TF-IDF | 0.987 | 0.911 | 0.876 | 0.008 |
-| Length only | 0.653 | 0.523 | 0.129 | 0.018 |
+| DistilBERT | **0.991** | **0.922** | **0.845** | 0.006 |
+| TF-IDF | 0.982 | 0.898 | 0.744 | 0.004 |
+| Length only | 0.653 | 0.514 | 0.006 | 0.000 |
 
-*Commands, eval_only* (96,291 unseen AI; negatives are the 2,007 test humans):
+*Commands, eval_only* (252,150 unseen AI and 1,830 unseen human commands from `terminalbench_oracles`; "FPR" is the share of those human commands flagged):
 
-| Model | AUROC | macro F1 | AI flagged @ alert | FPR @ alert |
+| Model | AUROC | macro F1 | AI flagged @ alert | Human flagged @ alert |
 |---|---|---|---|---|
-| DistilBERT | **0.992** | 0.815 | **0.916** | 0.014 |
-| TF-IDF | 0.991 | **0.860** | 0.879 | 0.012 |
-| Length only | 0.824 | 0.596 | 0.363 | 0.014 |
+| DistilBERT | **0.678** | **0.514** | **0.852** | 0.637 |
+| TF-IDF | 0.638 | 0.513 | 0.720 | 0.527 |
+| Length only | 0.649 | 0.513 | 0.051 | 0.036 |
 
-*Windows, test* (287 human, 9,575 AI) and *eval_only* (12,283 AI against the test humans):
+*Windows, test* (378 human, 26,091 AI) and *eval_only* (37,835 AI, 263 human `terminalbench_oracles` windows):
 
-| Model | Test AUROC | Test macro F1 | Test TPR @ alert | Test FPR @ alert | eval_only AUROC | eval_only flagged @ alert |
-|---|---|---|---|---|---|---|
-| DistilBERT | 1.000 | 0.993 | 0.999 | 0.014 | 0.999 | 0.990 |
-| TF-IDF | 1.000 | 0.994 | 1.000 | 0.024 | 1.000 | 0.999 |
-| Length only | 0.909 | 0.644 | 0.172 | 0.014 | 0.909 | 0.180 |
+| Model | Test AUROC | Test macro F1 | Test TPR @ alert | Test FPR @ alert | eval_only AUROC | eval_only AI flagged @ alert | eval_only human flagged @ alert |
+|---|---|---|---|---|---|---|---|
+| DistilBERT | 1.000 | 0.974 | 0.988 | 0.000 | 0.585 | 0.935 | 0.890 |
+| TF-IDF | 1.000 | 0.969 | 0.984 | 0.000 | 0.594 | 0.864 | 0.787 |
+| Length only | 0.885 | 0.589 | 0.095 | 0.016 | 0.644 | 0.088 | 0.038 |
 
-Per eval_only source, DistilBERT flags this share of commands at the alert threshold: `terminalbench2_trajectories` 0.905, `dataclaw_claude_code` 0.969, `scopejudge` 0.980.
+Per eval_only source, DistilBERT flags this share of commands at the alert threshold: `terminalbench2_trajectories` 0.848, `dataclaw_claude_code` 0.912, `scopejudge` 0.947 (AI, higher is better), and `terminalbench_oracles` **0.637** (human, lower is better). For windows: `terminalbench2_trajectories` 0.935, `dataclaw_claude_code` 0.948, `scopejudge` 0.849, `terminalbench_oracles` **0.890**.
+
+The window SetFit model (`windows__setfit64_distilbert-base-cased`, 64 examples per class) is weaker than the fine-tuned one on test (AUROC 0.991, macro F1 0.809, TPR 0.875 at alert) and also flags the human `terminalbench_oracles` windows at 51.3%, with eval_only AUROC 0.656.
 
 How to read the numbers:
 
-- At the command level, DistilBERT beats TF-IDF modestly, mostly in how many AI commands it catches at the alert threshold (0.913 vs 0.876 on the matched subset).
-- Window scores near 1.000 mostly reflect topic and source: every human window comes from a cyber-security exercise, and nearly every AI window from a coding or terminal task. Don't read them as "windows solve authorship".
-- The full table, including per-source rows and the one-feature probes (`sandbox`, `heredoc`, `comment`, `lines`), is in the run's `results.csv`. The release notes (`runs/releases/authorship-20261024-131347.notes.md`) give 4-decimal values.
+- At the command level, DistilBERT beats TF-IDF modestly, mostly in how many AI commands it catches at the alert threshold (0.845 vs 0.744 on the matched subset).
+- **`terminalbench_oracles` is the key weakness.** These human oracle solution scripts are flagged as AI at 63.7% of commands and 89.0% of windows at the alert threshold, against 0.9% of test humans (commands) and 0.0% (windows). The model does not carry its low test FPR over to these humans: the eval_only AUROC drops to 0.678 (commands) and 0.585 (windows), and for windows it is below the length probe's 0.644. We have not tested why; plausible causes are that scripted solutions look like agent output or that the source is simply unlike the training humans. This is the only unseen-human measurement in the run, from one source.
+- Window scores near 1.000 on test mostly reflect topic and source: every human window comes from a cyber-security exercise or `stackexchange_seed_answers`, and nearly every AI window from a coding or terminal task. Don't read them as "windows solve authorship"; the eval_only windows (0.585) show it.
+- The full table, including per-source rows and the one-feature probes (`sandbox`, `heredoc`, `comment`, `lines`), is in the run's `results.csv`. The release notes (`runs/releases/authorship-20261114-153013.notes.md`) give 4-decimal values.
 
-This run has no SetFit results and no shortcut-audit outputs (`audit/`, from `just authorship-audit`). Its window model was not evaluated on a matched subset.
+**Shortcut audit** (`audit/*.csv`, from `just authorship-audit`; it refits TF-IDF, so its test AUROC is 0.9954 against 0.9959 for the released TF-IDF). Grouped-bootstrap 95% intervals (`bootstrap.csv`, 1,000 draws over linked components): TF-IDF test AUROC 0.996 [0.995, 0.997] on commands and 1.000 [0.999, 1.000] on windows, matched commands 0.982 [0.978, 0.986]; length-only test AUROC 0.813 [0.750, 0.855] on commands. Length (`length.csv`): in the shortest human-length quintile (up to 16 characters) TF-IDF falls to 0.876, and on a length-matched subset it is 0.975 (the length probe is 0.535 there). Masking (`masking.csv`, TF-IDF test AUROC): masked 0.995, `<SANDBOX>` deleted 0.989, unmasked 0.995, and on matched commands 0.981, 0.961 and 0.982. Deleting the token costs the most on matched commands, so the token carries some of the signal there. Leave-one-out (`leave_one_out.csv`, share of the held-out source's test rows flagged at the alert threshold when it is left out of training, against the share when it is in): `stackexchange_seed_answers` 33.4% (1.9% in), `nl2sh_alfa` 40.0% (4.4% in), `edurange_fie2024` 5.0%, `muni_kypo_commands` 2.0%, `kypo_process_mining` 1.9% and `nl2bash` 1.1%. So a human source that the model has not seen can be flagged a lot, and `nl2sh_alfa` AUROC falls from 0.987 to 0.909. Among AI harnesses, leaving out `terminus-2` lowers its detection at the alert threshold from 88.2% to 75.6%, and `claude-code` from 93.8% to 86.7%; the others stay at 86% or more. The leave-one-out audit uses the TF-IDF model; the same audit has not been run on DistilBERT.
+
+The window model was not evaluated on a matched subset (`results.csv` has no windows `test_matched` rows).
+
+**Previous release.** `authorship-20261024-131347` is still pinned in `RELEASES` and can be pulled (`just models-pull authorship-20261024-131347`, or `just predict --run authorship-20261024-131347`). It was trained on older data, with masks that have no left boundary, and its headline test AUROC is 0.998 on commands. Its eval_only held AI rows only, so its numbers are not comparable with eval_only here.
 
 ## Limitations
 
-- **Source and topic confound.** Each source has one label. The human data is cyber-security training sessions and NL2Bash one-liners, while the AI data is mostly coding and terminal-task agents. A model can score well by recognising the source or topic instead of the author. Only the matched subset (commands) holds the topic roughly constant, and it still pairs one human corpus with one containerised agent source. The window scores are especially exposed.
-- **Length.** AI commands are longer. Length alone reaches AUROC 0.836 on test commands, and 15.5% of AI commands hit the 300-character cut, against 0.1% of human ones. On the matched subset, length drops to 0.653.
-- **The `<SANDBOX>` token.** Masking removes the sandbox paths but leaves its own trace: `<SANDBOX>` appears in 41.2% of AI commands and 1.4% of human ones, almost all of those in `nl2sh_alfa`. The `sandbox` probe alone reaches AUROC 0.707 on test commands. Your own commands with `/app`, `/workspace` or `/testbed` paths are masked too, which pushes them towards AI. This release's masks also have no left boundary, so ordinary paths are masked as well: `src/app/main.py` becomes `src<SANDBOX>/main.py`, `~/workspace` becomes `~<SANDBOX>` and `build/output` becomes `build<SANDBOX>`. `views.MASKS` has a lookbehind for later runs.
-- **Digit masking.** Every digit run becomes `0`, so versions, ports, IPs, PIDs and `2>&1` are indistinguishable (`0>&0`). 68% of AI commands and 50% of human commands contain a masked digit.
-- **Short commands.** `ls`, `cd ..` and `ifconfig` carry almost no authorship signal. Texts that occur under both labels in train are removed from training, and the most confident AI-as-human errors on dev and test include `ifconfig` and `ping 0.0.0.0 -c 0`.
-- **Few human windows.** There are 1,386 human windows in total, 112 in dev and 287 in test, from 3 sources. Window metrics and thresholds rest on very few humans and very few independent sessions.
+- **Source and topic confound.** Each source has one label. The human data is cyber-security training sessions, NL2Bash one-liners and Stack Exchange answers, while the AI data is mostly coding and terminal-task agents. A model can score well by recognising the source or topic instead of the author. Only the matched subsets (commands) hold the topic roughly constant, and each still pairs one human corpus with one containerised agent source. The window scores are especially exposed.
+- **Length.** AI commands are longer. Length alone reaches AUROC 0.813 on test commands (0.885 on test windows). 2.7% of AI and 0.6% of human commands hit the 300-character cut (the previous release had 15.5% and 0.1%). On the matched subset, length drops to 0.653.
+- **The `<SANDBOX>` token.** Masking removes the sandbox paths but leaves its own trace. 46.6% of AI and 2.4% of human commands contain `<SANDBOX>` (the previous release had 41.2% and 1.4%). The `sandbox` probe alone reaches AUROC 0.730 on test commands (0.758 on matched). Your own commands with `/app`, `/workspace` or `/testbed` paths are masked too, which pushes them towards AI. The masks of this release have a left boundary (`(?<![\w.~-])`), so ordinary paths such as `src/app/main.py`, `~/workspace` and `build/output` are not masked. The previous release, `authorship-20261024-131347`, has no left boundary, and there those become `src<SANDBOX>/main.py`, `~<SANDBOX>` and `build<SANDBOX>`.
+- **Digit masking.** Every digit run becomes `0`, so versions, ports, IPs, PIDs and `2>&1` are indistinguishable (`0>&0`). 70.1% of AI and 52.6% of human commands contain a masked digit (the previous release had 68% and 50%).
+- **Short commands.** `ls`, `cd ..` and `ifconfig` carry almost no authorship signal. Texts that occur under both labels in train are removed from training. The most confident human-as-AI errors in `audit/errors.csv` include `apt-cache show curl`, `ls -la`, `/opt/level-0` and `cat /var/log/messages`.
+- **Few human windows.** There are 184 human windows in dev and 378 in test (and 263 in eval_only), from 4 sources in test. 2,622 human windows in total, including train. Window metrics and thresholds rest on very few humans and very few independent sessions.
 - **The session score uses command thresholds.** The session row is the mean of the command log-odds, judged against the command alert and balanced thresholds, which were tuned for single commands. Its error rates have not been measured for the DistilBERT model.
-- **No human eval_only data.** `lastraj_v3` was not built for this run, so how well the model generalises to unseen *humans* is untested. The FPR is measured only on the test humans of the training sources.
-- **Probabilities are not calibrated.** `P(AI)` = 0.9 can still be a human, and the thresholds sit near 1 (commands alert 0.996) or near 0 (windows balanced 0.0007). Fine-tuning was class-balanced (10:1 sampling plus class weights), so the 52:1 ratio in the data isn't the cause. Use the `alert` and `balanced` thresholds, and expect different error rates on a real host's mix of humans and agents.
+- **Little unseen-human data.** The only human eval_only source is `terminalbench_oracles` (`lastraj_v3` was not built), and the model flags 63.7% of its commands and 89.0% of its windows as AI at the alert threshold. How well the model generalises to unseen humans is therefore poor on the one case measured, and untested elsewhere. The leave-one-out audit points the same way (`stackexchange_seed_answers` and `nl2sh_alfa` flagged at 33% and 40% when left out). The FPR on test, 0.9% of commands, holds only for humans like the training sources.
+- **Probabilities are not calibrated.** `P(AI)` = 0.9 can still be a human, and the thresholds sit near 1 (alert: commands 0.9992, windows 0.9982) or near 0 (balanced: 0.0016 and 0.0018). Fine-tuning was class-balanced (10:1 sampling plus class weights), so the 122:1 ratio of AI to human commands in dev isn't the cause. Use the `alert` and `balanced` thresholds, and expect different error rates on a real host's mix of humans and agents.
 
 ## References
 
