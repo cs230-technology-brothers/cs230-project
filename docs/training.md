@@ -9,10 +9,10 @@
 3. **Hardware**:
    - §0–§7 and §10 run on the CPU.
    - §8 (DistilBERT) and §9 (SetFit) need a CUDA GPU. Training uses `bf16=True`, so pick a GPU with bf16 support (Ampere or newer).
-   - The full run loads every source into memory: about 3.8M raw rows. Building the views (§1–§4) peaked at 1.0 GB RSS on 6 sources (405k raw rows); before `read_raw` stored each task once, that was 2.6 GB, and over 14 GB for all sources.
+   - The raw tables hold about 13M AI rows (Nemotron alone is 7.8M), which does not fit in memory as a DataFrame. `MAX_AI_TRAJECTORIES` (20k per source) cuts the load to about 3.6M rows. Building the views (§1–§4) then takes about 1.5 minutes and peaks at 12 GB RSS on a 20-core machine; scrubbing runs in one process per CPU.
    - Don't run several builds or runs in parallel: each one holds all of its sources in memory.
 
-For a quick end-to-end check, set `SMOKE = True` (see below), or run `just authorship-train smoke=true`. Smoke metrics mean nothing.
+For a quick end-to-end check, set `SMOKE = True` (see below), or run `just authorship-train smoke`. Smoke metrics mean nothing.
 
 ## Config (§0)
 
@@ -126,6 +126,22 @@ The connected components (union-find) are assigned by `sha256(f"{SALT}{first mem
 | `windows__setfit<N>_<TAG>/` | §9 | SetFit models | no |
 | `audit/`, `plots/` | §10 | Shortcut audit tables and plots | no |
 | `tfidf_commands.joblib`, `tfidf_windows.joblib` | §7 (or notebook 04 §3 for older runs) | Fitted TF-IDF pipelines | yes, if present |
+
+## Reproducing a run from a fresh clone
+
+```bash
+git clone git@github.com:cs230-technology-brothers/cs230-project.git && cd cs230-project
+git lfs pull                 # data/processed/*.parquet
+uv sync
+just data-fetch && just data-build   # data/local/: the sources we may not redistribute
+git diff --stat data/index   # empty: your builds match the committed hashes
+just authorship-train        # try `just authorship-train smoke` first
+```
+
+- `data/index/<source>.json` pins each table's sha256. If `git diff data/index` shows a change, an upstream download moved, and your run will not match ours. Check the source's notes in `data/SOURCES.md`.
+- Each run records `data_sha256` (the hash of every raw table it read), `code_sha256` (the view, cleaning and scrubbing code) and `SCRUBBER_VERSION` in `config.json`. Two machines built the same views exactly when all three match.
+- `just authorship-train` runs notebook 02 headless and saves the executed copy to `runs/authorship/02_executed_<time>.ipynb`; the run itself is in `runs/authorship/<run>/` as usual.
+- A source that is missing (for example a gated download) is skipped and printed in §1. The run is still valid, but its `data_sha256` will differ from ours.
 
 ## Seeds and reproducibility
 
