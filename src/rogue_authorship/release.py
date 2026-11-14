@@ -43,7 +43,12 @@ RELEASES: dict[str, Release] = {
         # rogue_data.scrub has no SCRUBBER_VERSION yet, so scrub_load derives it from the module source; replace this
         # with the constant once the teammate's follow-up lands
         "scrubber_version": "scrub-1d306be4c3ac",
-    }
+    },
+    # main's sources (Kris's data), scrubbed training text, MAX_AI_TRAJECTORIES = 20k; not yet the default
+    "authorship-20261114-153013": {
+        "sha256": "e2ad8f40a0e955b475d14a2b8c590b6de18d81ee0b5398267caac8bec3124dd7",
+        "scrubber_version": "scrub-1d306be4c3ac",
+    },
 }
 DEFAULT_RELEASE = "authorship-20261024-131347"
 ROOT = Path(__file__).resolve().parents[2]
