@@ -47,6 +47,9 @@ class Tfidf(Model):
     def path(self, run_dir: Path) -> Path:
         return Path(run_dir) / f"tfidf_{self.unit}.joblib"
 
+    def files(self) -> list[str]:
+        return [self.path(Path()).name]
+
     def fit(self, train: pd.DataFrame, dev: pd.DataFrame, run_dir: Path) -> None:
         import joblib
 
@@ -62,7 +65,7 @@ class Tfidf(Model):
         self.model = joblib.load(self.path(run_dir))
         return self
 
-    def score(self, texts: Sequence[str]) -> np.ndarray:
+    def score(self, texts: Sequence[str], batch_size: int = 256) -> np.ndarray:
         return self.model.decision_function(list(texts))
 
     def proba(self, texts: Sequence[str]) -> np.ndarray:

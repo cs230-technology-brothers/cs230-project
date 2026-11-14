@@ -7,44 +7,47 @@ import numpy as np
 import pandas as pd
 import torch
 from scipy.special import expit, logit
-from transformers import AutoModelForSequenceClassification, AutoTokenizer
 
-from rogue_authorship import MODEL, UNITS, read_thresholds
+from rogue_authorship import UNITS, models, read_thresholds
 from rogue_authorship.text import clean, split_commands, windows_of
 
 COLUMNS = ["unit", "pasted", "seen", "P(AI)", "alert", "balanced", "tfidf"]
 
 
 class Predictor:
-    """Both fine-tuned models of a run dir (commands and windows), its config, thresholds and TF-IDF baselines.
+    """The serving models of a run dir (commands and windows), its config, thresholds and TF-IDF baselines.
 
-    The fine-tuned weights load from safetensors only (no pickle). The TF-IDF baselines are pickles (joblib) and are
+    The serving kind is the config's `MODELS_SERVE` (`[models] serve`), or `models.SERVING_KIND` for runs that predate
+    it (every release so far). `names` maps each unit to its model's name in results.csv (by default the kind's names in
+    this run, MODEL for the releases) and `model` is the commands one. Both units' models load through the registry
+    (`models.get(kind)(...).load(run_dir)`), so serving scores with the same code as training-time evaluation.
+    Fine-tuned weights load from safetensors only (no pickle). The TF-IDF baselines are pickles (joblib) and are
     loaded only with tfidf=True; the TF-IDF column is left out without them or if the run has no
-    `tfidf_<unit>.joblib` files. Serving never sets tfidf. Scoring runs under bf16 autocast as 02 did on a GPU with
-    native bf16 support; fp32 on CPU and other GPUs.
+    `tfidf_<unit>.joblib` files. Serving never sets tfidf. Transformers score under bf16 autocast on a GPU with native
+    bf16 support, as in training; fp32 on CPU and other GPUs.
     """
 
     def __init__(
-        self, run_dir: Path | str, device: str | None = None, *, tfidf: bool = False, model: str = MODEL
+        self, run_dir: Path | str, device: str | None = None, *, tfidf: bool = False, model: str | None = None
     ) -> None:
         self.run_dir = Path(run_dir)
-        self.model = model
         self.config = json.loads((self.run_dir / "config.json").read_text())
         if version := self.config.get("SCRUBBER_VERSION"):
             from rogue_data.scrub_load import load
 
             if (installed := load(allow_stub=False).version) != version:
                 raise ValueError(f"run was trained with scrubber {version}, but {installed} is installed")
+        self.kind = self.config.get("MODELS_SERVE", models.SERVING_KIND)
+        if self.kind is None:
+            raise ValueError(f"{self.run_dir} serves no model (its config has [models] serve = none)")
+        cls = models.get(self.kind)
+        self.names = {unit: model or name for unit, name in cls.names(self.config)}  # unit -> name in results.csv
+        self.model = self.names["commands"]
         self.thresholds = read_thresholds(self.run_dir)
-        self.device = torch.device(device or ("cuda" if torch.cuda.is_available() else "cpu"))
-        self.bf16 = self.device.type == "cuda" and torch.cuda.is_bf16_supported(including_emulation=False)
-        self.tokenizers, self.models = {}, {}
-        for unit in UNITS:
-            path = self.run_dir / f"{unit}__{model}"
-            self.tokenizers[unit] = AutoTokenizer.from_pretrained(path)
-            self.models[unit] = (
-                AutoModelForSequenceClassification.from_pretrained(path, use_safetensors=True).to(self.device).eval()
-            )
+        self.models = {unit: cls(self.config, unit, self.names[unit], device).load(self.run_dir) for unit in UNITS}
+        first = self.models["commands"]
+        self.device = getattr(first, "torch_device", torch.device("cpu"))
+        self.bf16 = getattr(first, "bf16", False)
         paths = {unit: self.run_dir / f"tfidf_{unit}.joblib" for unit in UNITS}
         self.tfidf = {}
         if tfidf and all(path.exists() for path in paths.values()):
@@ -52,22 +55,9 @@ class Predictor:
 
             self.tfidf = {unit: joblib.load(path) for unit, path in paths.items()}
 
-    @torch.inference_mode()
     def logodds(self, unit: str, texts: list[str], batch_size: int = 256) -> np.ndarray:
         """log P(AI) / P(human) of cleaned texts from the `unit` model; expit() of it is P(AI)."""
-        out = [np.zeros(0)]
-        for i in range(0, len(texts), batch_size):
-            batch = self.tokenizers[unit](
-                list(texts[i : i + batch_size]),
-                truncation=True,
-                max_length=self.config["MAX_LEN"],
-                padding=True,
-                return_tensors="pt",
-            ).to(self.device)
-            with torch.autocast(self.device.type, dtype=torch.bfloat16, enabled=self.bf16):
-                logits = self.models[unit](**batch).logits.float()
-            out.append((logits[:, 1] - logits[:, 0]).cpu().numpy())
-        return np.concatenate(out)
+        return np.asarray(self.models[unit].score(texts, batch_size=batch_size), dtype=np.float64)
 
     def _scored(self, unit: str, kind: str, pasted: list[str], seen: list[str | None]) -> pd.DataFrame:
         # one row per text; seen None = dropped by a mask
@@ -113,7 +103,7 @@ class Predictor:
         out["P(AI)"] = expit(out["logodds"])
         unit = out["unit"].map({"command": "commands", "session": "commands", "window": "windows"})
         for at in ["alert", "balanced"]:
-            t = unit.map(lambda u, at=at: self.thresholds[u, self.model][at])
+            t = unit.map(lambda u, at=at: self.thresholds[u, self.names[u]][at])
             out[at] = np.where(out["P(AI)"].isna(), "", np.where(out["P(AI)"] >= t, "AI", "human"))
         out["seen"] = out["seen"].fillna("dropped (agent marker)")
         return out[columns]

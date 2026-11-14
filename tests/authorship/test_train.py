@@ -113,3 +113,41 @@ def test_compare(run, config, capsys):
     windows.assign(split=windows["split"].iloc[::-1].to_numpy()).to_parquet(b.parent / "c" / "windows.parquet")
     with pytest.raises(ValueError, match="views"):
         pipeline.compare(str(a), str(b.parent / "c"))
+
+
+def test_a_run_serves_the_kind_its_config_names(run):
+    """Serving is registry-driven: config.json records the served models' names and files, release ships them and
+    Predictor scores with them (here TF-IDF, so no torch model is needed)."""
+    from rogue_authorship import release
+    from rogue_authorship.models.tfidf import Tfidf
+    from rogue_authorship.predict import Predictor
+
+    config = cfg.load(cfg.CONFIGS / "distilbert.toml", [*SETS, "models.serve=tfidf"])
+    run_dir = run(config, name="served")
+    flat = json.loads((run_dir / "config.json").read_text())
+    assert flat["SERVE_NAMES"] == {"commands": "tfidf", "windows": "tfidf"}
+    assert flat["SERVE_FILES"] == ["tfidf_commands.joblib", "tfidf_windows.joblib"]
+    assert release.required(run_dir) == ["config.json", "results.csv", *flat["SERVE_FILES"]]
+    assert release.complete(run_dir) and release.served(run_dir) == flat["SERVE_NAMES"]
+    files = release.bundle(run_dir)
+    assert "tfidf_windows.joblib" in files and not any(
+        f.endswith(("commands.parquet", "windows.parquet")) for f in files
+    )
+
+    predictor = Predictor(run_dir)
+    assert (predictor.kind, predictor.names) == ("tfidf", flat["SERVE_NAMES"])
+    texts = ["ls -la", "cd /tmp && ls 2>&1 | head"]
+    expected = Tfidf(flat, "commands", "tfidf").load(run_dir).score(texts)
+    assert predictor.logodds("commands", texts).tolist() == expected.tolist()
+    table = predictor.predict("ls -la\ncd /tmp\ngit status")
+    assert list(table["unit"]) == ["command"] * 3 + ["window", "session"]  # WINDOW = 2: no 1-command tail window
+    assert set(table["alert"]) <= {"AI", "human"}
+
+
+def test_runs_without_serve_files_need_the_release_model(tmp_path):
+    from rogue_authorship import MODEL, release
+
+    (tmp_path / "config.json").write_text(json.dumps({"WINDOW": 10}))
+    assert release.required(tmp_path) == release.REQUIRED
+    assert release.served(tmp_path) == {"commands": MODEL, "windows": MODEL}
+    assert not release.complete(tmp_path)

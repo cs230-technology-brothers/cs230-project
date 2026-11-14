@@ -217,7 +217,7 @@ class RealScorer:
 
 
 def load_real_scorer(settings: Settings) -> RealScorer:
-    from rogue_authorship import MODEL, UNITS, release
+    from rogue_authorship import UNITS, release
     from rogue_authorship.predict import Predictor
     from rogue_server.models import serving_dir
 
@@ -240,7 +240,7 @@ def load_real_scorer(settings: Settings) -> RealScorer:
         runtime = RUNTIME
     else:
         raise ValueError("this device has no bf16 support, and only cpu-fp32 and cuda-bf16 runtimes exist")
-    thresholds = {unit: predictor.thresholds[unit, MODEL] for unit in UNITS}
+    thresholds = {unit: predictor.thresholds[unit, predictor.names[unit]] for unit in UNITS}
     return RealScorer(
         tag=tag,
         runtime=runtime,

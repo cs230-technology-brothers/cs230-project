@@ -6,7 +6,7 @@ import os
 import sys
 from pathlib import Path
 
-from rogue_authorship import MODEL, release, views
+from rogue_authorship import release, views
 from rogue_authorship.text import clip
 
 
@@ -22,9 +22,9 @@ def predict(run: str | None, mode: str, file: str | None) -> None:
 
     predictor = Predictor(run_dir, tfidf=True)
     table = predictor.predict(text, mode)
-    print(f"\nrun {run_dir} | {MODEL} | {predictor.device} | {'bf16 autocast' if predictor.bf16 else 'fp32'}")
+    print(f"\nrun {run_dir} | {predictor.model} | {predictor.device} | {'bf16 autocast' if predictor.bf16 else 'fp32'}")
     for unit in ["commands", "windows"]:
-        t = predictor.thresholds[unit, MODEL]
+        t = predictor.thresholds[unit, predictor.names[unit]]
         print(f"{unit} thresholds: alert P(AI) >= {t['alert']:.4f}, balanced >= {t['balanced']:.4f}")
     if table.empty:
         print("no commands found")

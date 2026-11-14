@@ -71,7 +71,7 @@ FLAT = {
 NULLABLE = {"encoder.base_model", "data.max_ai_trajectories"}
 NOT_FLAT = {"data.scrub"}  # recorded in config.json as SCRUBBER_VERSION (None when off), as notebook 02 did
 # keys of a run's config.json that the pipeline computes, not the config; resuming also checks them
-COMPUTED = ["git", "code_sha256", "SCRUBBER_VERSION", "sources", "data_sha256", "masks"]
+COMPUTED = ["git", "code_sha256", "SCRUBBER_VERSION", "sources", "data_sha256", "masks", "SERVE_NAMES", "SERVE_FILES"]
 UNCHECKED = {"git", "code_sha256", "name", "description", "NAME"}  # may change when a run is resumed
 
 

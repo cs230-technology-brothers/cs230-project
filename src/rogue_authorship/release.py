@@ -29,6 +29,7 @@ from typing import Any, TypedDict
 import pandas as pd
 
 from rogue_authorship import MODEL, UNITS, read_thresholds
+from rogue_authorship.models.base import HF_FILES
 
 
 class Release(TypedDict):
@@ -60,7 +61,7 @@ SERVING_SKIP = re.compile(r"tfidf_[^/]+\.joblib")  # pickles that a server never
 MAX_ASSET_BYTES = 2 << 30
 API = "https://api.github.com"
 TIMEOUT = 60
-MODEL_FILES = ["config.json", "model.safetensors", "tokenizer.json", "tokenizer_config.json"]
+MODEL_FILES = HF_FILES
 REQUIRED = ["config.json", "results.csv", *(f"{unit}__{MODEL}/{name}" for unit in UNITS for name in MODEL_FILES)]
 SUBSETS = ["test", "test_matched", "eval_only"]
 COUNTS = ["n_human", "n_ai"]
@@ -75,22 +76,38 @@ def run_name(tag: str) -> str:
     return tag.removeprefix("authorship-")
 
 
+def served(run_dir: Path) -> dict[str, str]:
+    """unit -> name of the model Predictor serves: config.json's SERVE_NAMES, MODEL for runs without it."""
+    path = Path(run_dir) / "config.json"
+    config = json.loads(path.read_text()) if path.is_file() else {}
+    return config.get("SERVE_NAMES") or dict.fromkeys(UNITS, MODEL)
+
+
+def required(run_dir: Path) -> list[str]:
+    """The files Predictor needs: config, results and the served models' files (config.json's SERVE_FILES, written
+    by the pipeline), or REQUIRED (MODEL's files) for runs without it, such as every release so far."""
+    path = Path(run_dir) / "config.json"
+    files = json.loads(path.read_text()).get("SERVE_FILES") if path.is_file() else None
+    return REQUIRED if files is None else ["config.json", "results.csv", *files]
+
+
 def bundle(run_dir: Path) -> list[str]:
     """The allow-list: paths, relative to run_dir, of the files that go in a release.
 
-    The run config, results.csv, saved predictions, TF-IDF pipelines and both fine-tuned models without their
-    training_args.bin. Not the unit tables (they hold text from sources we may not redistribute), checkpoints,
-    logs, the pretraining corpus or the notebook copy.
+    The run config, results.csv, saved predictions, TF-IDF pipelines and the served models' files (required(): both
+    fine-tuned models without their training_args.bin). Not the unit tables (they hold text from sources we may not
+    redistribute), checkpoints, logs, the pretraining corpus or the notebook copy.
     """
     run_dir = Path(run_dir)
-    files = ["config.json", "results.csv"]
-    files += [path.name for path in run_dir.glob("tfidf_*.joblib")]
-    files += [f"predictions/{path.name}" for path in (run_dir / "predictions").glob("*.parquet")]
-    files += [f"{unit}__{MODEL}/{name}" for unit in UNITS for name in MODEL_FILES]
-    missing = [name for name in REQUIRED if not (run_dir / name).is_file()]
+    need = required(run_dir)
+    missing = [name for name in need if not (run_dir / name).is_file()]
     if missing:
         raise FileNotFoundError(f"{run_dir} is not a complete run, missing: {', '.join(missing)}")
-    return sorted(files)
+    if views := [name for name in need if name.endswith(".parquet") and not name.startswith("predictions/")]:
+        raise ValueError(f"{run_dir}: a release never holds training views, but SERVE_FILES lists {views}")
+    files = [*need, *(path.name for path in run_dir.glob("tfidf_*.joblib"))]
+    files += [f"predictions/{path.name}" for path in (run_dir / "predictions").glob("*.parquet")]
+    return sorted(set(files))
 
 
 def sha256(path: Path) -> str:
@@ -196,7 +213,7 @@ def _check(run_dir: Path, expected: dict[str, str]) -> None:
             elif not stat.S_ISDIR(mode):
                 problems.append(f"not a regular file: {name}")
     problems += [f"missing {name}" for name in sorted(expected.keys() - found)]
-    problems += [f"not in the manifest: {name}" for name in REQUIRED if name not in expected]
+    problems += [f"not in the manifest: {name}" for name in required(run_dir) if name not in expected]
     problems += [f"SHA256 mismatch {n}" for n in sorted(expected.keys() & found) if sha256(run_dir / n) != expected[n]]
     problems += [f"extra file {name}" for name in sorted(found - expected.keys())]
     if problems:
@@ -254,7 +271,8 @@ def _table(header: list[str], rows: list[list[str]]) -> list[str]:
 def _notes(run_dir: Path, tag: str, digest: str, files: list[str]) -> str:
     config = json.loads((run_dir / "config.json").read_text())
     results = pd.read_csv(run_dir / "results.csv")
-    headline = results[results["model"].isin([MODEL, "tfidf"]) & results["subset"].isin(SUBSETS)]
+    names = served(run_dir)
+    headline = results[results["model"].isin([*names.values(), "tfidf"]) & results["subset"].isin(SUBSETS)]
     metrics = [
         [
             row["unit"],
@@ -268,7 +286,7 @@ def _notes(run_dir: Path, tag: str, digest: str, files: list[str]) -> str:
     thresholds = [
         [unit, model, f"{t['alert']:.6f}", f"{t['balanced']:.6f}"]
         for (unit, model), t in sorted(read_thresholds(run_dir).items())
-        if model in [MODEL, "tfidf"]
+        if model in [names[unit], "tfidf"]
     ]
     contents = [[f"`{name}`", f"{(run_dir / name).stat().st_size / 1e6:.1f}"] for name in files]
     packed = _git("describe", "--always", "--dirty")
@@ -276,7 +294,7 @@ def _notes(run_dir: Path, tag: str, digest: str, files: list[str]) -> str:
     commits = f"Trained at commit `{config.get('git', 'unknown')}`" + (f", packed at `{packed}`" if packed else "")
     return "\n".join(
         [
-            f"Authorship models (label 0 = human, 1 = AI) of run `{run_dir.name}`, `{MODEL}` and TF-IDF.",
+            f"Authorship models (label 0 = human, 1 = AI) of run `{run_dir.name}`, `{names['commands']}` and TF-IDF.",
             "",
             f"{asset} `just models-pull {tag}` downloads, verifies and unpacks it.",
             "",
@@ -474,7 +492,7 @@ def download(tag: str, dest: Path | None = None) -> Path:
 
 def complete(run_dir: Path) -> bool:
     """Whether run_dir has every file Predictor needs."""
-    return all((Path(run_dir) / name).is_file() for name in REQUIRED)
+    return all((Path(run_dir) / name).is_file() for name in required(run_dir))
 
 
 _verify_file = verify  # ensure_run's `verify` argument shadows the function
@@ -492,7 +510,7 @@ def ensure_run(tag_or_path: str | Path | None = None, verify: bool = False) -> P
     spec = tag_or_path or DEFAULT_RELEASE
     if Path(spec).exists():
         run_dir = Path(spec)
-        missing = [name for name in REQUIRED if not (run_dir / name).is_file()]
+        missing = [name for name in required(run_dir) if not (run_dir / name).is_file()]
         if missing:
             raise FileNotFoundError(f"{spec} is not a complete run dir, missing: {', '.join(missing)}")
     else:

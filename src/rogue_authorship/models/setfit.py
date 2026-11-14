@@ -85,5 +85,5 @@ class SetFit(Model):
     def proba(self, texts: Sequence[str]) -> np.ndarray:
         return np.asarray(self.model.predict_proba(list(texts), batch_size=128, as_numpy=True))[:, 1]
 
-    def score(self, texts: Sequence[str]) -> np.ndarray:
+    def score(self, texts: Sequence[str], batch_size: int = 256) -> np.ndarray:
         return logit(np.clip(self.proba(texts).astype(np.float64), 1e-7, 1 - 1e-7))

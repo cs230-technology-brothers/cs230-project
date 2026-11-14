@@ -8,6 +8,8 @@ import numpy as np
 import pandas as pd
 from scipy.special import expit
 
+HF_FILES = ["config.json", "model.safetensors", "tokenizer.json", "tokenizer_config.json"]  # what a HF model loads
+
 
 class Model:
     """One trained model of a run: a kind (registry key), the unit it scores and its name in results.csv.
@@ -31,6 +33,10 @@ class Model:
         """Where the trained model is saved; None if nothing is (no fitting)."""
         return None
 
+    def files(self) -> list[str]:
+        """The paths, relative to the run dir, that load() reads: what a release of a run serving this kind ships."""
+        return []
+
     def trained(self, run_dir: Path) -> bool:
         path = self.path(run_dir)
         return path is None or path.exists()
@@ -42,8 +48,8 @@ class Model:
         """Load the saved model from run_dir; returns self."""
         return self
 
-    def score(self, texts: Sequence[str]) -> np.ndarray:
-        """log P(AI) / P(human) of cleaned texts (a raw feature for non-probabilistic kinds)."""
+    def score(self, texts: Sequence[str], batch_size: int = 256) -> np.ndarray:
+        """log P(AI) / P(human) of cleaned texts (a raw feature for non-probabilistic kinds), batch_size at a time."""
         raise NotImplementedError
 
     def proba(self, texts: Sequence[str]) -> np.ndarray:

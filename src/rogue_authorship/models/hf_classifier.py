@@ -35,7 +35,7 @@ from transformers import (
 from transformers.trainer_utils import get_last_checkpoint
 
 from rogue_authorship import UNITS
-from rogue_authorship.models.base import Model
+from rogue_authorship.models.base import HF_FILES, Model
 
 disable_progress_bars()
 torch.set_float32_matmul_precision("high")  # TF32 for SetFit's fp32 training
@@ -162,6 +162,9 @@ class HFClassifier(Model):
 
     def path(self, run_dir: Path) -> Path:
         return Path(run_dir) / f"{self.unit}__{self.name}"
+
+    def files(self) -> list[str]:
+        return [f"{self.unit}__{self.name}/{name}" for name in HF_FILES]
 
     def fit(self, train: pd.DataFrame, dev: pd.DataFrame, run_dir: Path) -> None:
         config, run_dir = self.config, Path(run_dir)

@@ -26,5 +26,5 @@ class Probe(Model):
     def names(cls, config: dict) -> list[tuple[str, str]]:
         return [(unit, name) for unit in UNITS for name in PROBES]
 
-    def score(self, texts: Sequence[str]) -> np.ndarray:
+    def score(self, texts: Sequence[str], batch_size: int = 256) -> np.ndarray:
         return PROBES[self.name](pd.Series(texts)).astype(float).to_numpy()
