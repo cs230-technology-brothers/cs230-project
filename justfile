@@ -66,6 +66,11 @@ predict *args:
 authorship-train config="configs/authorship/distilbert.toml" *args:
     uv run python -m rogue_authorship train "$@"
 
+# Liu & Buford replication (notebook 01's training) into runs/replication/<timestamp>/; same flags as authorship-train
+[positional-arguments]
+liu-buford-train config="configs/authorship/liu_buford.toml" *args:
+    uv run python -m rogue_authorship train "$@"
+
 # Run (or `--force` redo) the shortcut audit of a run dir (`--sections masking,length` for some)
 [positional-arguments]
 authorship-audit run *args:

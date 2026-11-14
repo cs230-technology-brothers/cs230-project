@@ -105,3 +105,57 @@ def session_length(curve: pd.DataFrame, path: Path | None = None):
         ax.set(xscale="log", xlabel="first k commands", ylabel=col, title=f"TF-IDF session {col} (mean log-odds)")
     axes[0].legend()
     return _save(fig, path)
+
+
+# ----- Liu & Buford replication (notebook 01)
+F1_COLORS = {"logreg": "tab:blue", "finetune": "tab:orange", "setfit": "tab:green", "length": "tab:gray"}
+
+
+def histogram(values, xlabel: str, max_line: float | None = None, label: str = "", ax=None):
+    """A log-count histogram (window lengths), with an optional dashed limit line."""
+    if ax is None:
+        _, ax = plt.subplots(figsize=(8, 3))
+    ax.hist(values, bins=60)
+    if max_line is not None:
+        ax.axvline(max_line, color="red", linestyle="--", label=label)
+        ax.legend()
+    ax.set(xlabel=xlabel, ylabel="windows", yscale="log")
+    return ax
+
+
+def mlm_loss(run_dir: Path, ax=None):
+    """Train and eval MLM loss over steps (mlm_log.csv); None if the run did not pretrain."""
+    path = Path(run_dir) / "mlm_log.csv"
+    if not path.exists():
+        return None
+    log = pd.read_csv(path)
+    if ax is None:
+        _, ax = plt.subplots(figsize=(8, 3))
+    train, evaluation = log.dropna(subset=["loss"]), log.dropna(subset=["eval_loss"])
+    ax.plot(train["step"], train["loss"], label="train")
+    ax.plot(evaluation["step"], evaluation["eval_loss"], marker="o", label="eval")
+    ax.set(xlabel="step", ylabel="MLM loss")
+    ax.legend()
+    return ax
+
+
+def f1_curve(table: pd.DataFrame, paper: dict | None = None, path: Path | None = None):
+    """F1 against samples per class: our runs (mean over seeds, band of +- one std; table indexed by (n, method) with
+    f1 and f1_std) solid, the paper's ({method: {n: (P, R, F1)}}) dashed in the same colour."""
+    fig, ax = plt.subplots(figsize=(8, 4.5))
+    for method, rows in table.groupby(level="method", sort=False):
+        n = rows.index.get_level_values("n")
+        color = F1_COLORS.get(str(method))
+        ax.plot(n, rows["f1"], marker="o", color=color, label=f"{method} (ours)")
+        ax.fill_between(n, rows["f1"] - rows["f1_std"], rows["f1"] + rows["f1_std"], color=color, alpha=0.2)
+    ticks = set(table.index.get_level_values("n"))
+    for method, by_n in (paper or {}).items():
+        f1 = [prf[2] for prf in by_n.values()]
+        ax.plot(list(by_n), f1, linestyle="--", marker="x", color=F1_COLORS.get(method), label=f"{method} (paper)")
+        ticks |= set(by_n)
+    ax.set_xscale("log", base=2)
+    ax.set_xticks(sorted(ticks), labels=[str(n) for n in sorted(ticks)])
+    ax.set(xlabel="samples per class", ylabel="F1 (abnormal)", ylim=(0, 1))
+    ax.grid(alpha=0.3)
+    ax.legend(ncol=2, fontsize="small")
+    return _save(fig, path)

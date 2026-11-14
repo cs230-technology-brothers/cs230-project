@@ -43,7 +43,9 @@ def main() -> None:
         "train", parents=[common], help="train a config's models into a run dir (resumable; see docs/training.md)"
     )
     p.add_argument("config", type=Path, help="TOML config, e.g. configs/authorship/distilbert.toml")
-    p.add_argument("--smoke", action="store_true", help="apply configs/authorship/smoke.toml's settings")
+    p.add_argument(
+        "--smoke", action="store_true", help="apply the pipeline's smoke settings (configs/authorship/*smoke.toml)"
+    )
     p.add_argument("--run", help="resume (or name) this run dir instead of a new timestamped one")
     p.add_argument("--stages", help="comma-separated stages to (re)do, e.g. evaluate,audit (default: all, resuming)")
     p.add_argument(

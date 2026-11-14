@@ -87,8 +87,10 @@ def data_hash(flat: dict) -> str | None:
     return sha256_json(flat["data_sha256"]) if "data_sha256" in flat else None
 
 
-def meta_of(run_dir: Path, flat: dict, session: dict) -> dict:
-    """meta.json (rogue_eval's META conventions): what ran, at which git sha and data, where, and every session."""
+def meta_of(run_dir: Path, flat: dict, session: dict, kind: str = "authorship", split_hash: str | None = None) -> dict:
+    """meta.json (rogue_eval's META conventions): what ran, at which git sha and data, where, and every session.
+
+    split_hash defaults to views_sha256(run_dir), the authorship views' hash."""
     path = Path(run_dir) / "meta.json"
     old = json.loads(path.read_text()) if path.exists() else {}
     lock = ROOT / "uv.lock"
@@ -96,14 +98,14 @@ def meta_of(run_dir: Path, flat: dict, session: dict) -> dict:
     meta = {
         "exp_id": Path(run_dir).name,
         "recipe": flat.get("NAME"),
-        "kind": "authorship",
+        "kind": kind,
         "seed": flat["SEED"],
         "git_sha": git("rev-parse", "HEAD"),
         "git_dirty": None if status is None else bool(status),
         "uv_lock_sha": hashlib.sha256(lock.read_bytes()).hexdigest() if lock.exists() else None,
         "code_sha256": flat.get("code_sha256"),
         "examples_hash": data_hash(flat),  # the raw tables read
-        "split_hash": views_sha256(run_dir),  # the views built from them
+        "split_hash": split_hash or views_sha256(run_dir),  # the views built from them
         "host": platform.node() or None,
         "created": old.get("created", session["started"]),
         "updated": now(),
@@ -112,8 +114,8 @@ def meta_of(run_dir: Path, flat: dict, session: dict) -> dict:
     return meta
 
 
-def write_meta(run_dir: Path, flat: dict, session: dict) -> dict:
-    meta = meta_of(run_dir, flat, session)
+def write_meta(run_dir: Path, flat: dict, session: dict, **kwargs) -> dict:
+    meta = meta_of(run_dir, flat, session, **kwargs)
     (Path(run_dir) / "meta.json").write_text(json.dumps(meta, indent=2) + "\n")
     return meta
 
@@ -296,8 +298,12 @@ def run_dir_of(run: str | None, runs: Path = RUNS) -> Path:
 
 
 def train(path: Path, run: str | None = None, stages: list[str] | None = None, sets=(), smoke: bool = False) -> Path:
-    """`python -m rogue_authorship train`: resolve the config, then run its pipeline."""
+    """`python -m rogue_authorship train`: resolve the config, then run its pipeline (its top-level `pipeline`)."""
     config = configs.load(path, sets, smoke)
+    if config["pipeline"] == "liu_buford":
+        from rogue_authorship.replication import liu_buford
+
+        return liu_buford.train(config, run, stages)
     return Pipeline(config, run_dir_of(run)).run(stages)
 
 

@@ -1,0 +1,33 @@
+name = "liu_buford"
+description = """Replication of Liu & Buford (2023), arXiv:2310.13247: MITRE ATT&CK keyword labels on 20-command \
+windows, a WordPiece tokenizer and DistilBERT pretrained from scratch with MLM, then logistic regression on frozen \
+embeddings, fine-tuning and SetFit on 16 to 2048 samples per class (5 seeds). Notebook 01 shows the results."""
+pipeline = "liu_buford"
+seed = 0
+
+[data]
+smoke = false
+smoke_frac = 0.01            # smoke: share of each source's trajectories kept
+window = 20                  # commands per window
+min_commands = 2             # drop shorter trajectories
+max_cmd_chars = 300
+max_window_chars = 600       # ~95% of windows fit in max_len tokens, so labels use the text the model sees
+test_frac = 0.1
+test_cap = 10_000
+eval_only = ["dataclaw_claude_code", "lastraj_v3", "scopejudge", "terminalbench2_trajectories"]
+baseline = ["autoshell_v2", "sead_sft"]
+
+[encoder]
+vocab_size = 30_000
+max_len = 256
+base_model = "none"          # "none": pretrain from scratch; a hub id (e.g. "distilbert-base-cased"): use it as is
+
+[pretrain]
+eval_frac = 0.02             # share of pretraining groups held out for MLM eval loss
+epochs = 20
+batch_size = 128
+lr = 5e-4
+
+[few_shot]
+samples_per_class = [16, 32, 64, 128, 256, 512, 1024, 2048]
+seeds = [0, 1, 2, 3, 4]      # samples_per_class and seeds may change when a run is resumed

@@ -26,7 +26,8 @@ ROOT = Path(__file__).resolve().parents[2]
 CONFIGS = ROOT / "configs" / "authorship"
 SMOKE = CONFIGS / "smoke.toml"
 TOP = ["name", "description", "pipeline", "seed"]  # top-level keys; everything else is a table
-PIPELINES = ["authorship"]
+PIPELINES = ["authorship", "liu_buford"]
+SMOKES = {"authorship": SMOKE, "liu_buford": CONFIGS / "liu_buford_smoke.toml"}  # what --smoke merges in
 # dotted key -> config.json key, in the order notebook 02 wrote them (releases read this file)
 FLAT = {
     "seed": "SEED",
@@ -127,9 +128,9 @@ def apply_set(config: dict, assignment: str) -> dict:
     return out
 
 
-def smoke_overrides() -> dict:
-    """smoke.toml's own settings (without its extends, name and description)."""
-    with SMOKE.open("rb") as f:
+def smoke_overrides(pipeline: str = "authorship") -> dict:
+    """The pipeline's smoke config's own settings (without its extends, name and description)."""
+    with SMOKES[pipeline].open("rb") as f:
         smoke = tomllib.load(f)
     return {k: v for k, v in smoke.items() if k not in ("extends", "name", "description")}
 
@@ -138,7 +139,7 @@ def load(path: Path, sets: Sequence[str] = (), smoke: bool = False) -> dict:
     """The resolved, validated config of a TOML file, with --smoke and then --set applied."""
     config = read(path)
     if smoke:
-        config = merge(config, smoke_overrides())
+        config = merge(config, smoke_overrides(config.get("pipeline", "authorship")))
         config["name"] = f"{config.get('name', Path(path).stem).removesuffix('-smoke')}-smoke"
     for assignment in sets:
         config = apply_set(config, assignment)
@@ -179,8 +180,10 @@ def validate(config: dict) -> dict:
     stray = [k for k, v in config.items() if k not in TOP and not isinstance(v, dict)]
     if stray:
         raise ConfigError(f"top-level keys other than {', '.join(TOP)} must be tables: {', '.join(stray)}")
-    if config["pipeline"] != "authorship":
-        return config
+    if config["pipeline"] == "liu_buford":
+        from rogue_authorship.replication import liu_buford
+
+        return liu_buford.validate(config)
     unknown = sorted(set(config) - set(TOP) - known_sections())
     if unknown:
         raise ConfigError(f"unknown sections {', '.join(unknown)} (a new model kind needs its KINDS entry first)")
