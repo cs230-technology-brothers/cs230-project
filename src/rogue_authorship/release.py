@@ -563,6 +563,9 @@ def publish(tag: str) -> None:
     commit = _git("rev-parse", "HEAD")
     if commit is None:
         raise RuntimeError("cannot find the current git commit")
+    if not _git("branch", "-r", "--contains", commit):
+        # GitHub rejects a --target it doesn't have ("Release.target_commitish is invalid")
+        raise RuntimeError(f"push the current commit {commit[:7]} first (e.g. git push -u origin HEAD)")
     title = f"Authorship models {run_name(tag)}"
     _gh(
         "release",

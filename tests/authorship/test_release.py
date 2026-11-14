@@ -219,6 +219,22 @@ def test_publish_needs_committed_pin(run_dir, tmp_path, monkeypatch):
     assert calls == [["git", "status", "--porcelain", "--", "src/rogue_authorship/release.py"]]
 
 
+def test_publish_needs_pushed_commit(run_dir, tmp_path, monkeypatch):
+    monkeypatch.setattr(release, "CACHE_DIR", tmp_path)
+    monkeypatch.setitem(release.RELEASES, TAG, pin(release.sha256(release.pack(run_dir, tmp_path))))
+    calls = []
+
+    def run(cmd, *args, **kwargs):
+        calls.append(cmd)
+        stdout = "0123456789abcdef\n" if cmd[1] == "rev-parse" else ""
+        return subprocess.CompletedProcess(cmd, 0, stdout=stdout, stderr="")
+
+    monkeypatch.setattr(release.subprocess, "run", run)
+    with pytest.raises(RuntimeError, match="push the current commit 0123456"):
+        release.publish(TAG)
+    assert not any(cmd[0] == "gh" for cmd in calls)
+
+
 def test_ensure_run_existing(run_dir, tmp_path, monkeypatch):
     monkeypatch.setattr(release, "download", lambda *args: pytest.fail("downloaded"))
     assert release.ensure_run(run_dir) == run_dir
