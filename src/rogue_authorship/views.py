@@ -36,6 +36,20 @@ CANARY = (
 TITLE_LINKED = {"nemotron_terminal_corpus": "skill_based"}  # tasks linked by title where `group` has this prefix
 HELP = "run `just data` (or `just data-fetch <id>` and `just data-build <id>` per source; see data/SOURCES.md)"
 
+SANDBOX = "<SANDBOX>"
+# v1: v0 with left boundaries (review #50)
+PATHS = re.compile(r"(?<![\w.~-])(?:/testbed\b|/workspace\b|/app/[0-9a-f]{8,}\b|/tmp/tmp[a-z0-9_]{8}\b)")
+MASKS = [  # (regex, replacement), applied in order; None drops the command. A run records them as config["masks"]
+    (r"/home/nonroot/testbed\b", SANDBOX),  # jetbrains_swesmith checkout; before PATHS takes its tail
+    (PATHS.pattern, SANDBOX),
+    (r"(?<![\w.~-])/app\b(?![.\-])", SANDBOX),  # task dir of Terminus, LinuxArena, BashArena and TermGrade containers
+    (r"(?<![\w.~-])/output(?:/command_capture\.txt)?\b", SANDBOX),  # capture file every dcagent task asks for
+    (r"\b(?:MINI_SWE_AGENT|COMPLETE_TASK_AND_SUBMIT)_FINAL_OUTPUT\b", None),  # mini-swe-agent submit call
+    (r"^\s*[CM]-[A-Za-z\\]\s*$", None),  # bare tmux key names (C-c, C-d) sent by Terminus
+]
+SEQUENCES = "sequences.parquet"  # held-out commands in trajectory order before dedupe (audit's session length)
+SEQUENCE_COLUMNS = ["source", "trajectory_id", "command", "label", "split", "component"]
+
 
 def check_restrictions(config: dict) -> dict[str, str]:
     """How the run keeps each source with a publisher `use_restriction` out of training: {source: how}.
@@ -381,6 +395,19 @@ def save(out_dir: Path, views: dict[str, pd.DataFrame]) -> None:
             continue
         frame.to_parquet(path, index=False)
         print(f"{path}: {len(frame):,} rows")
+
+
+def save_sequences(out_dir: Path, rows: pd.DataFrame) -> None:
+    """Write the dev, test and eval-only rows of build()'s split rows, in order (SEQUENCES)."""
+    held = rows.loc[rows["split"].isin(["dev", "test", "eval_only"]), SEQUENCE_COLUMNS]
+    held.to_parquet(Path(out_dir) / SEQUENCES, index=False)
+
+
+def save_pretrain_corpus(out_dir: Path, views: dict[str, pd.DataFrame]) -> pd.Series:
+    """The unique train texts of windows then commands, for MLM pretraining (`pretrain_corpus.parquet`)."""
+    corpus = pd.concat([views["windows"], views["commands"]]).query("split == 'train'")["text"].drop_duplicates()
+    corpus.to_frame().to_parquet(Path(out_dir) / "pretrain_corpus.parquet", index=False)
+    return corpus
 
 
 def write_views(run_dir: Path, data_dir: Path, out_dir: Path | None = None) -> dict[str, pd.DataFrame]:
