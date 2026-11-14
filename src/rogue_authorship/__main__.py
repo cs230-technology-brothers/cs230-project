@@ -1,4 +1,5 @@
-"""Use and share the authorship models: `python -m rogue_authorship {predict,pull,manifest,views,pack,publish}`."""
+"""Train, use and share the authorship models:
+`python -m rogue_authorship {train,audit,compare,predict,pull,manifest,views,pack,publish}`."""
 
 import argparse
 import os
@@ -38,6 +39,25 @@ def main() -> None:
     common.add_argument("--debug", action="store_true", help="show the traceback on errors (or set ROGUE_DEBUG=1)")
     parser = argparse.ArgumentParser(prog="python -m rogue_authorship", description=__doc__)
     commands = parser.add_subparsers(dest="command", required=True)
+    p = commands.add_parser(
+        "train", parents=[common], help="train a config's models into a run dir (resumable; see docs/training.md)"
+    )
+    p.add_argument("config", type=Path, help="TOML config, e.g. configs/authorship/distilbert.toml")
+    p.add_argument("--smoke", action="store_true", help="apply configs/authorship/smoke.toml's settings")
+    p.add_argument("--run", help="resume (or name) this run dir instead of a new timestamped one")
+    p.add_argument("--stages", help="comma-separated stages to (re)do, e.g. evaluate,audit (default: all, resuming)")
+    p.add_argument(
+        "--set", action="append", default=[], metavar="SECTION.KEY=VALUE", help="override a config value (repeatable)"
+    )
+    p = commands.add_parser("audit", parents=[common], help="run (or redo) the shortcut audit of a run")
+    p.add_argument("run", help="run dir or its name under runs/authorship/")
+    p.add_argument("--sections", help="comma-separated audit sections (default: all)")
+    p.add_argument("--force", action="store_true", help="redo sections whose tables exist")
+    p = commands.add_parser(
+        "compare", parents=[common], help="two runs' metrics side by side (refused if their data or views differ)"
+    )
+    p.add_argument("run_a")
+    p.add_argument("run_b")
     p = commands.add_parser("predict", parents=[common], help="score shell commands from a file or stdin")
     p.add_argument("--run", help=f"release tag or run dir (default {release.DEFAULT_RELEASE})")
     p.add_argument("--mode", choices=["auto", "one"], default="auto", help="split into commands, or one command")
@@ -77,8 +97,21 @@ def main() -> None:
         sys.exit(f"error: {e} (traceback: --debug or ROGUE_DEBUG=1)")
 
 
+def _list(text: str | None) -> list[str] | None:
+    return [part.strip() for part in text.split(",") if part.strip()] if text else None
+
+
 def run(args: argparse.Namespace) -> None:
-    if args.command == "predict":
+    if args.command in ("train", "audit", "compare"):
+        from rogue_authorship import pipeline  # imports pandas and sklearn, so only on demand
+
+        if args.command == "train":
+            pipeline.train(args.config, args.run, _list(args.stages), args.set, args.smoke)
+        elif args.command == "audit":
+            pipeline.run_audit(args.run, _list(args.sections), args.force)
+        else:
+            pipeline.compare(args.run_a, args.run_b)
+    elif args.command == "predict":
         predict(args.run, args.mode, args.file)
     elif args.command == "pull":
         print(release.ensure_run(args.tag))

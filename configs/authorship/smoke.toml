@@ -1,0 +1,23 @@
+# `just authorship-train configs/authorship/smoke.toml`: every stage in a few minutes, to check the code, not the
+# model. `--smoke` applies these settings to any config.
+extends = "distilbert.toml"
+name = "distilbert-smoke"
+description = "Smoke test of distilbert.toml: 2% of each source's trajectories, one epoch of at most 20 steps."
+
+[data]
+smoke = true
+
+[pretrain]
+epochs = 1
+
+[finetune]
+epochs = 1
+
+[train]
+max_steps = 20
+
+[setfit]
+n = [16]
+
+[audit]
+n_boot = 100

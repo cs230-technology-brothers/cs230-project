@@ -60,32 +60,20 @@ models-manifest tag="":
 predict *args:
     uv run python -m rogue_authorship predict "$@"
 
-# Run notebook 02 headless (`smoke`: 2% of the data, a few steps; `full <run>`: resume a run); the executed copy goes to runs/authorship/
-authorship-train mode="full" run="":
-    #!/usr/bin/env bash
-    set -euo pipefail
-    mkdir -p runs/authorship
-    out="runs/authorship/02_executed_$(date -u +%Y%m%d-%H%M%S).ipynb"
-    case "{{mode}}" in full|smoke) ;; *) echo "usage: just authorship-train [full|smoke] [run]" >&2; exit 2 ;; esac
-    uv run python - "$out" "{{mode}}" "{{run}}" <<'PY'
-    import re
-    import sys
+# Train a config's models into runs/authorship/<timestamp>/ (`--smoke`: a few minutes; `--run <name>`: resume a run;
+# `--stages evaluate,audit`: redo stages; `--set section.key=value`); see docs/training.md
+[positional-arguments]
+authorship-train config="configs/authorship/distilbert.toml" *args:
+    uv run python -m rogue_authorship train "$@"
 
-    import nbformat
-    from nbclient import NotebookClient
+# Run (or `--force` redo) the shortcut audit of a run dir (`--sections masking,length` for some)
+[positional-arguments]
+authorship-audit run *args:
+    uv run python -m rogue_authorship audit "$@"
 
-    out, smoke, run = sys.argv[1], sys.argv[2] == "smoke", sys.argv[3]
-    nb = nbformat.read("notebooks/02_authorship.ipynb", as_version=4)
-    config = next(c for c in nb.cells if c.cell_type == "code" and "\nSMOKE = " in c.source)
-    config.source = re.sub(r"^SMOKE = \w+", f"SMOKE = {smoke}", config.source, count=1, flags=re.M)
-    if run:  # resume: trained models are loaded, not retrained
-        config.source = re.sub(r"^RUN_NAME: .*$", f"RUN_NAME = {run!r}", config.source, count=1, flags=re.M)
-    try:
-        NotebookClient(nb, timeout=None, kernel_name="python3", resources={"metadata": {"path": "notebooks"}}).execute()
-    finally:
-        nbformat.write(nb, out)
-        print(f"executed notebook: {out}")
-    PY
+# Two runs' metrics side by side; refused unless both were built from the same data and views
+authorship-compare run_a run_b:
+    uv run python -m rogue_authorship compare {{run_a}} {{run_b}}
 
 # Rebuild a run's training views (commands.parquet, windows.parquet) from the raw tables of `just data`
 authorship-views run="":
