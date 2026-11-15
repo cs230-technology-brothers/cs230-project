@@ -89,6 +89,7 @@ Limitations:
 - **Command output is not detected.** Paste commands only, or prompts plus commands. Output lines would be scored as commands.
 - A multi-line `for ...; do` / `done` without trailing `\` is split line by line.
 - Agent tool calls often hold a whole multi-line script as one command. Score those with `--mode one`.
+- **Long or adversarial pastes.** Quotes are not tracked in a command longer than 64 KB, or once 5M characters of a paste have been re-parsed for quotes (`QUOTE_MAX_CHARS`, `QUOTE_BUDGET`); there a quote counts as closed. `predict()` refuses text over 1M characters (`MAX_PASTE_CHARS`).
 
 `tests/authorship/test_text.py` has examples of each rule.
 
