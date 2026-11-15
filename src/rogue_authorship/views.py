@@ -108,12 +108,22 @@ def data_sha256(config: dict, data_dir: Path) -> dict[str, str]:
 
 
 def code_sha256() -> dict[str, str]:
-    """sha256 of the modules that turn raw rows into model text (views.py, text.py, rogue_data/scrub.py)."""
+    """What turns raw rows into model text: the sha256 of views.py and text.py, and the scrubber's version (the
+    version stands for its rules, which tests/test_scrub.py pins, so formatting scrub.py changes nothing here)."""
     import rogue_authorship.text
-    import rogue_data.scrub
+    from rogue_data.scrub_load import load
 
-    modules = {"views": __file__, "text": rogue_authorship.text.__file__, "scrub": rogue_data.scrub.__file__}
-    return {name: _sha256(Path(path)) for name, path in modules.items() if path}
+    modules = {"views": __file__, "text": rogue_authorship.text.__file__}
+    return {name: _sha256(Path(path)) for name, path in modules.items()} | {"scrub": load(allow_stub=True).version}
+
+
+def code_changed(built: dict[str, str], code: dict[str, str]) -> list[str]:
+    """The keys of code_sha256() that differ from a run's. Runs before the scrubber had a version recorded the
+    sha256 of scrub.py; the version derived from those bytes (rogue_data.scrub_load) is compared instead."""
+    built = dict(built)
+    if re.fullmatch(r"[0-9a-f]{64}", built.get("scrub") or ""):
+        built["scrub"] = f"scrub-{built['scrub'][:12]}"
+    return sorted(k for k in code if built.get(k) != code[k])
 
 
 def read_raw(

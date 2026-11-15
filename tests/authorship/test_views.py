@@ -1,5 +1,6 @@
 import json
 import string
+from pathlib import Path
 from types import SimpleNamespace
 
 import pandas as pd
@@ -8,6 +9,7 @@ import pyarrow.parquet as pq
 import pytest
 
 from rogue_authorship import views
+from rogue_data import scrub_load
 
 # The raw-table columns (rogue_data/schema.py on the data branches), so the test needs no data sources
 SCHEMA = pa.schema(
@@ -271,3 +273,14 @@ def test_check_links():
         views.check_links(links, {"a/1": "train", "b/1": "eval_only", "c/1": "train"})
     with pytest.raises(ValueError, match="no rows to split"):
         views.check_links([], {})
+
+
+def test_code_sha256_records_the_scrubber_version():
+    code = views.code_sha256()
+    assert code["scrub"] == scrub_load.load(allow_stub=True).version and set(code) == {"views", "text", "scrub"}
+    assert views.code_changed(code, code) == []
+    # the release's config.json recorded scrub.py's sha256; its version is derived from the same bytes
+    legacy = json.loads((Path(__file__).parent / "data" / "authorship-20261114-153013.config.json").read_text())
+    assert legacy["SCRUBBER_VERSION"] == code["scrub"]
+    assert "scrub" not in views.code_changed(legacy["code_sha256"], code)
+    assert views.code_changed(code | {"scrub": "0" * 64}, code) == ["scrub"]

@@ -146,7 +146,7 @@ Runs trained by the old training notebook (`notebooks/02_authorship.ipynb`, sinc
 
 - `seed` seeds Python, NumPy and PyTorch at the start of every stage and right before every transformer fit, and is the `random_state` of the smoke subsample, the AI downsampling of fine-tuning, the logistic regressions, the Trainer, SetFit and the bootstrap.
 - The split does not depend on `seed`: it is a hash of `salt` and each linked component's first member, so it is stable across seeds and machines as long as the raw tables are the same.
-- `config.json` and `meta.json` record `data_sha256` (every raw table read), `code_sha256` (views, cleaning and scrubbing code) and `SCRUBBER_VERSION`; two machines build the same views exactly when all three match. `config.json`'s `git` (`git describe --always --dirty`) is the commit that created the run; `meta.json` records every session's.
+- `config.json` and `meta.json` record `data_sha256` (every raw table read), `code_sha256` (the sha256 of `views.py` and `text.py`, and the scrubber's version) and `SCRUBBER_VERSION`; two machines build the same views exactly when all three match. `config.json`'s `git` (`git describe --always --dirty`) is the commit that created the run; `meta.json` records every session's.
 - The views, probes and TF-IDF reproduce exactly. GPU training (fine-tuning, SetFit, MLM) in bf16 is close but not bit for bit, even on one machine (scores within about 1e-3 in our smoke reruns).
 
 ## Rebuilding views for an existing run

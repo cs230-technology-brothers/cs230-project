@@ -210,8 +210,7 @@ class Pipeline:
     def views(self, force: bool) -> None:
         if not force and all((self.run_dir / f).exists() for f in VIEW_FILES) and "data_sha256" in self.flat:
             print("views: saved, skipped")
-            if (built := self.flat.get("code_sha256")) and built != (code := views.code_sha256()):
-                changed = sorted(k for k in code if built.get(k) != code[k])
+            if (built := self.flat.get("code_sha256")) and (changed := views.code_changed(built, views.code_sha256())):
                 print(
                     f"WARNING: the saved views were built by other code ({', '.join(changed)} changed since); "
                     "they are reused as they are. `--stages views` rebuilds and checks them.",
