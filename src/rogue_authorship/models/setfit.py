@@ -36,6 +36,11 @@ class SetFit(Model):
     def path(self, run_dir: Path) -> Path:
         return Path(run_dir) / f"{self.unit}__{self.name}"
 
+    def resume_state(self, run_dir: Path) -> list[Path]:
+        from rogue_authorship.models.hf_classifier import encoder_state
+
+        return encoder_state(self.config, run_dir)
+
     def fit(self, train: pd.DataFrame, dev: pd.DataFrame, run_dir: Path) -> None:
         import setfit.logging
         from datasets import Dataset

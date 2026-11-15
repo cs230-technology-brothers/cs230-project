@@ -89,6 +89,12 @@ def tokenized(tokenizer, texts, max_len: int, labels=None) -> Dataset:
     )
 
 
+def encoder_state(config: dict, run_dir: Path) -> list[Path]:
+    """What encoder() reuses once built: with no hub model, the tokenizer and MLM trained on the run's train texts."""
+    run_dir = Path(run_dir)
+    return [] if config["BASE_MODEL"] is not None else [run_dir / d for d in ("tokenizer", "mlm_checkpoints", "mlm")]
+
+
 def encoder(config: dict, run_dir: Path) -> tuple[PreTrainedTokenizerFast, str]:
     """(tokenizer, the encoder to fine-tune): the hub model, or `mlm/` after MLM pretraining (done once per run)."""
     run_dir = Path(run_dir)
@@ -208,6 +214,9 @@ class HFClassifier(Model):
 
     def files(self) -> list[str]:
         return [f"{self.unit}__{self.name}/{name}" for name in HF_FILES]
+
+    def resume_state(self, run_dir: Path) -> list[Path]:
+        return [*encoder_state(self.config, run_dir), Path(run_dir) / f"{self.unit}__{self.name}_checkpoints"]
 
     def fit(self, train: pd.DataFrame, dev: pd.DataFrame, run_dir: Path) -> None:
         config, run_dir = self.config, Path(run_dir)

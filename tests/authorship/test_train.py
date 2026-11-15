@@ -116,6 +116,39 @@ def test_a_resume_refuses_models_fit_on_other_views(run, config, capsys):
     assert json.loads((run_dir / pipeline.VIEWS_USED).read_text())["scored"]["commands__length"] != current
 
 
+def test_a_fit_refuses_state_started_on_other_views(run, config, monkeypatch):
+    """Checkpoints of an interrupted fit (and mlm/, tokenizer/) are refused once the views change."""
+    from rogue_authorship import models
+
+    def state(self, run_dir):
+        return [run_dir / f"{self.unit}__{self.name}_checkpoints"]
+
+    monkeypatch.setattr(models.get("tfidf"), "resume_state", state)
+    run_dir = run(config)
+    recorded = json.loads((run_dir / pipeline.VIEWS_USED).read_text())["state"]
+    assert recorded["commands__tfidf_checkpoints"] == pipeline.views_sha256(run_dir)
+    (run_dir / "commands__tfidf_checkpoints").mkdir()  # as if a fit was interrupted
+    run(config, ["baselines"])  # same views: reused
+    commands = pd.read_parquet(run_dir / "commands.parquet")
+    commands.loc[commands.index[0], "text"] += " changed"
+    commands.to_parquet(run_dir / "commands.parquet", index=False)
+    with pytest.raises(ValueError, match="commands__tfidf_checkpoints/ .* other views.*delete it or start a new run"):
+        run(config, ["baselines"])
+    (run_dir / "commands__tfidf_checkpoints").rmdir()
+    run(config, ["baselines"])  # deleted: refit and recorded with the new views
+    recorded = json.loads((run_dir / pipeline.VIEWS_USED).read_text())["state"]
+    assert recorded["commands__tfidf_checkpoints"] == pipeline.views_sha256(run_dir)
+
+
+def test_encoder_state_is_reused_only_without_a_hub_model(tmp_path):
+    from rogue_authorship.models.hf_classifier import HFClassifier
+
+    hub = {"BASE_MODEL": "distilbert-base-cased"}
+    assert HFClassifier(hub, "commands", "x").resume_state(tmp_path) == [tmp_path / "commands__x_checkpoints"]
+    scratch = HFClassifier({"BASE_MODEL": None}, "windows", "x").resume_state(tmp_path)
+    assert [p.name for p in scratch] == ["tokenizer", "mlm_checkpoints", "mlm", "windows__x_checkpoints"]
+
+
 def test_config_names_its_sources(run, config, capsys):
     """data.sources restricts the tables read and is recorded; an EVAL_ONLY source left out is only printed."""
     named = cfg.apply_set(config, 'data.sources=["hum", "bot"]')

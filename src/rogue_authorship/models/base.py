@@ -40,6 +40,11 @@ class Model:
         """The paths, relative to the run dir, that load() reads: what a release of a run serving this kind ships."""
         return []
 
+    def resume_state(self, run_dir: Path) -> list[Path]:
+        """Paths an interrupted or earlier fit leaves that fit() reuses (checkpoints, a pretrained encoder): built from
+        the views, so the pipeline refuses them when the views changed since they were started."""
+        return []
+
     def trained(self, run_dir: Path) -> bool:
         path = self.path(run_dir)
         return path is None or path.exists()
