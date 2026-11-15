@@ -214,6 +214,14 @@ def test_values_out_of_range_are_refused(assignment, error):
         cfg.load(DISTILBERT, [assignment])
 
 
+@pytest.mark.parametrize("assignment", ["data.max_ai_trajectories=none", "models.serve=none", "data.sources=none"])
+def test_range_checks_accept_a_resolved_config_without_nulls(tmp_path, assignment):
+    """config.resolved.toml drops null keys; loading it back must not trip over the missing ones."""
+    config = cfg.load(DISTILBERT, [assignment])
+    cfg.write_resolved(tmp_path, config)
+    assert cfg.load(tmp_path / "config.resolved.toml", []) == cfg.normalized(config)
+
+
 def test_type_check_allows_numbers_none_and_new_keys():
     config = cfg.load(
         DISTILBERT,
