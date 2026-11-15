@@ -41,11 +41,10 @@ REPO = "cs230-technology-brothers/cs230-project"
 RELEASES: dict[str, Release] = {
     "authorship-20261024-131347": {
         "sha256": "a8f317a01dc2ea0b40603e6b0c72e13063a3caffdc944afcabe0b4280a1df292",
-        # rogue_data.scrub has no SCRUBBER_VERSION yet, so scrub_load derives it from the module source; replace this
-        # with the constant once the teammate's follow-up lands
+        # rogue_data.scrub.SCRUBBER_VERSION (a constant; tests/test_scrub.py pins the rules it stands for)
         "scrubber_version": "scrub-1d306be4c3ac",
     },
-    # main's sources (Kris's data), scrubbed training text, MAX_AI_TRAJECTORIES = 20k; not yet the default
+    # the default: main's sources (Kris's data), scrubbed training text, MAX_AI_TRAJECTORIES = 20k
     "authorship-20261114-153013": {
         "sha256": "e2ad8f40a0e955b475d14a2b8c590b6de18d81ee0b5398267caac8bec3124dd7",
         "scrubber_version": "scrub-1d306be4c3ac",
@@ -518,7 +517,8 @@ def ensure_run(tag_or_path: str | Path | None = None, verify: bool = False) -> P
     (unless runs/releases/ has it), verified against its pinned SHA256 in RELEASES and unpacked with a manifest.
     Concurrent pulls of one tag wait on the lock file runs/releases/<tag>.lock, so only the first downloads and
     unpacks. With verify=True the run dir is also checked against its MANIFEST.sha256 (verify_run()) before it is
-    returned; serving always sets it.
+    returned. The CLI and notebooks do not set it; a server should check with verify_run_against_release() instead,
+    since a manifest inside the dir proves nothing against someone who can write the dir.
     """
     spec = tag_or_path or DEFAULT_RELEASE
     if Path(spec).exists():
