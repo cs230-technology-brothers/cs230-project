@@ -143,6 +143,25 @@ def test_resume_of_a_notebook_run_compares_flat_keys(tmp_path):
         cfg.check_computed(tmp_path, {"masks": [["x", None]], "git": "new"})
 
 
+def test_resume_reads_a_missing_scrubber_or_cap_as_off(tmp_path):
+    config = cfg.load(cfg.SMOKE)
+    old = cfg.flat(config) | {"masks": []}
+    del old["MAX_AI_TRAJECTORIES"]
+    (tmp_path / "config.json").write_text(json.dumps(old))
+    with pytest.raises(cfg.ConfigError, match="MAX_AI_TRAJECTORIES"):
+        cfg.check_resume(tmp_path, config)
+    cfg.check_resume(tmp_path, cfg.apply_set(config, "data.max_ai_trajectories=none"))
+    with pytest.raises(cfg.ConfigError, match="SCRUBBER_VERSION"):
+        cfg.check_computed(tmp_path, {"SCRUBBER_VERSION": "scrub-1d306be4c3ac", "masks": []})
+    cfg.check_computed(tmp_path, {"SCRUBBER_VERSION": None, "masks": []})
+
+
+def test_flat_reads_an_absent_serve_as_none():
+    config = cfg.load(cfg.SMOKE)
+    del config["models"]["serve"]
+    assert cfg.flat(config)["MODELS_SERVE"] is None
+
+
 def test_registry():
     assert set(models.KINDS) == {"probes", "tfidf", "hf_classifier", "setfit"}
     for kind in models.KINDS:

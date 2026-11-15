@@ -78,6 +78,8 @@ NOT_FLAT = {"data.scrub", "data.sources"}
 COMPUTED = ["git", "code_sha256", "SCRUBBER_VERSION", "sources", "data_sha256", "masks", "SERVE_NAMES", "SERVE_FILES"]
 UNCHECKED = {"git", "code_sha256", "name", "description", "NAME"}  # may change when a run is resumed
 PROVENANCE = ["git", "code_sha256"]  # config.json keeps the values of the session that created the run
+# data keys an older config.json may lack; their absence meant no scrubbing and no cap, so a resume compares with that
+ABSENT_MEANS = {"SCRUBBER_VERSION": None, "MAX_AI_TRAJECTORIES": None}
 
 
 class ConfigError(ValueError):
@@ -313,6 +315,7 @@ def flat(config: dict) -> dict:
             for key, value in table.items():
                 if f"{section}.{key}" not in done:
                     out[f"{section}_{key}".upper()] = _null(value)
+    out.setdefault("MODELS_SERVE", None)  # nullable: config.resolved.toml omits [models] serve when it is none
     return out
 
 
@@ -381,8 +384,7 @@ def check_resume(run_dir: Path, config: dict) -> None:
         differ = differences(old, normalized(config))
     elif (Path(run_dir) / "config.json").exists():  # runs of the old training notebook: compare the flat keys it saved
         old = json.loads((Path(run_dir) / "config.json").read_text())
-        new = json.loads(json.dumps(flat(config)))
-        differ = sorted(k for k in new if k in old and k not in UNCHECKED and old[k] != new[k])
+        differ = _differ(old, flat(config))
     else:
         return
     if differ:
@@ -392,14 +394,19 @@ def check_resume(run_dir: Path, config: dict) -> None:
         )
 
 
+def _differ(old: dict, new: dict) -> list[str]:
+    """The keys of `new` that differ from an old config.json's (a key it lacks: ABSENT_MEANS, or not compared)."""
+    new = json.loads(json.dumps(new))
+    old = ABSENT_MEANS | old
+    return sorted(k for k in new if k in old and k not in UNCHECKED and old[k] != new[k])
+
+
 def check_computed(run_dir: Path, computed: dict) -> None:
     """Refuse to resume a run whose recorded data, scrubber or masks differ from this checkout's."""
     path = Path(run_dir) / "config.json"
     if not path.exists():
         return
-    old = json.loads(path.read_text())
-    new = json.loads(json.dumps(computed))
-    differ = sorted(k for k in new if k not in UNCHECKED and k in old and old[k] != new[k])
+    differ = _differ(json.loads(path.read_text()), computed)
     if differ:
         raise ConfigError(f"{path} differs from this checkout in {', '.join(differ)}; start a new run")
 

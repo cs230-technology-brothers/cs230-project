@@ -24,12 +24,14 @@ REPORT = {
     "test": ["auroc", "ap", "macro_f1", "tpr@fpr"],
     "test_matched": ["auroc", "ap", "macro_f1", "tpr@fpr"],
     "test_matched_stackexchange": ["auroc", "ap", "macro_f1", "tpr@fpr"],
-    "eval_only": ["auroc", "flagged@f1", "flagged@fpr"],
+    "eval_only": ["auroc", "tpr@fpr", "fpr@fpr"],  # it holds both labels: a pooled flagged share hides the humans
 }
 
 
 def dev_thresholds(y, score, max_fpr: float) -> dict[str, float]:
     """{"f1": the dev macro-F1 threshold, "fpr": the lowest threshold flagging at most max_fpr of dev's humans}."""
+    if len(np.unique(y)) < 2:
+        raise ValueError("dev needs human and AI rows to set the thresholds")
     fpr, tpr, t = roc_curve(y, score, drop_intermediate=False)
     pos = np.sum(y)
     neg = len(y) - pos
