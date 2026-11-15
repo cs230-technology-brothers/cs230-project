@@ -10,7 +10,7 @@ from rogue_authorship import release, views
 from rogue_authorship.text import clip
 
 
-def predict(run: str | None, mode: str, file: str | None) -> None:
+def predict(run: str | None, mode: str, file: str | None, tfidf: bool = False) -> None:
     run_dir = release.ensure_run(run)
     if file:
         text = Path(file).read_text()
@@ -20,7 +20,7 @@ def predict(run: str | None, mode: str, file: str | None) -> None:
         text = sys.stdin.read()
     from rogue_authorship.predict import Predictor  # imports torch, so only on demand
 
-    predictor = Predictor(run_dir, tfidf=True)
+    predictor = Predictor(run_dir, tfidf=tfidf)  # joblib is pickle: only when asked (the run dir is not verified)
     table = predictor.predict(text, mode)
     print(f"\nrun {run_dir} | {predictor.model} | {predictor.device} | {'bf16 autocast' if predictor.bf16 else 'fp32'}")
     for unit in ["commands", "windows"]:
@@ -64,6 +64,11 @@ def main() -> None:
     p.add_argument("--run", help=f"release tag or run dir (default {release.DEFAULT_RELEASE})")
     p.add_argument("--mode", choices=["auto", "one"], default="auto", help="split into commands, or one command")
     p.add_argument("--file", help="read commands from this file instead of stdin")
+    p.add_argument(
+        "--tfidf",
+        action="store_true",
+        help="add the TF-IDF baseline's column (unpickles its joblib files: trusted runs only)",
+    )
     p = commands.add_parser(
         "pull", parents=[common], help="download, verify and unpack a release into runs/authorship/"
     )
@@ -117,7 +122,7 @@ def run(args: argparse.Namespace) -> None:
         else:
             pipeline.compare(args.run_a, args.run_b)
     elif args.command == "predict":
-        predict(args.run, args.mode, args.file)
+        predict(args.run, args.mode, args.file, args.tfidf)
     elif args.command == "pull":
         print(release.ensure_run(args.tag))
     elif args.command == "manifest":

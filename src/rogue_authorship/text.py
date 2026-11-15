@@ -30,8 +30,9 @@ def clean(command: str, config: dict) -> str | None:
     config's `masks` in order, then normalize() to `MAX_CMD_CHARS`.
 
     None if a mask with a null replacement matches (the command is dropped) or nothing is left. Scrubbing first
-    matches serving, where the sensor and server scrub before the model sees the text; runs without the key (older
-    releases) were trained on unscrubbed text and are left as they were.
+    matches serving, where the sensor and server scrub before the model sees the text. Runs without the key are not
+    scrubbed here. For the previous release (authorship-20261024-131347) that is a mismatch: its tables were scrubbed
+    when built, but its config.json has no key, so predicting with it outside the server sees raw text.
     """
     if config.get("SCRUBBER_VERSION"):
         from rogue_data.scrub import scrub

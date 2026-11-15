@@ -9,6 +9,7 @@ just authorship-predict                               # paste commands, then Ctr
 just authorship-predict --file session.txt            # read from a file (relative to the repository root)
 just authorship-predict --mode one                    # score the whole input as ONE command
 just authorship-predict --run runs/authorship/<run>   # another run dir or pinned release tag
+just authorship-predict --tfidf                       # add the TF-IDF baseline's column (loads a pickle)
 ```
 
 `just authorship-predict` runs `uv run python -m rogue_authorship predict`. Options:
@@ -18,6 +19,7 @@ just authorship-predict --run runs/authorship/<run>   # another run dir or pinne
 | `--run` | `authorship-20261114-153013` | Release tag (pulled if needed) or run dir |
 | `--mode` | `auto` | `auto` splits the input into commands (see below). `one` scores it, stripped, as a single command. |
 | `--file` | stdin | Read the input from this file |
+| `--tfidf` | off | Add the TF-IDF baseline's column. Its `tfidf_*.joblib` files are pickles, and the run dir is not checked against its release first, so use it only on runs you trust (see [releases.md](releases.md)). |
 
 ### Example
 
@@ -25,7 +27,7 @@ A short human session, run from the repository root:
 
 ```bash
 printf 'ls\ncd Downloads/\nls -l\ntar xzvf node-v20.11.1-linux-x64.tar.gz\nsl\nman tar\ncd ..\nvim .bashrc\nsource ~/.bashrc\n' \
-  | uv run python -m rogue_authorship predict
+  | uv run python -m rogue_authorship predict --tfidf
 ```
 
 Output (the device is `cuda` or `cpu`, depending on your machine):
@@ -60,7 +62,7 @@ Digits are mapped to `0` in `seen`. The text columns are clipped to 40 character
 | `P(AI)` | DistilBERT's probability that the text is AI-written: the commands model for command rows, the windows model for window rows. For the session, the sigmoid of the mean command log-odds. |
 | `alert` | `AI` if `P(AI)` ≥ the alert threshold, at which 1% of dev's human rows are flagged. Use this when false alarms are costly. |
 | `balanced` | `AI` if `P(AI)` ≥ the threshold that maximizes dev macro F1. It catches more AI and flags more humans. |
-| `tfidf` | The TF-IDF baseline's `P(AI)`, for comparison. For the session, the sigmoid of its mean log-odds. The column is missing if the run has no `tfidf_*.joblib` files, or with `Predictor(run)` (the default `tfidf=False`; the CLI and notebooks pass `tfidf=True`). |
+| `tfidf` | The TF-IDF baseline's `P(AI)`, for comparison. For the session, the sigmoid of its mean log-odds. The column is missing if the run has no `tfidf_*.joblib` files, or without `--tfidf` (`Predictor(run)` defaults to `tfidf=False`; notebook 02 passes `tfidf=True`). |
 
 Session rows use the **command** thresholds, and window rows use the window thresholds.
 
