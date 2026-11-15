@@ -251,6 +251,7 @@ def test_a_table_in_both_data_dirs_is_refused(data_dir):
     write_source(data_dir / "local" / "hum.parquet", "hum", [("h", 0, "ls", "human", {})])
     with pytest.raises(ValueError, match="more than one of .*: hum"):
         views.raw_files(CONFIG, data_dir)
+    assert [f.stem for f in views.raw_files(CONFIG | {"sources": ["bot"]}, data_dir)] == ["bot"]  # hum not read
 
 
 def test_missing_source(run_dir, data_dir):
