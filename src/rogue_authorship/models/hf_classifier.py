@@ -11,7 +11,7 @@ checkpoint.
 
 The model is saved as `<unit>__<name>/` (safetensors, tokenizer), which Predictor loads; score() is the one scoring
 loop of training-time evaluation and serving. The fine-tuning recipe's parts (finetune_sample, class_weights,
-weighted_loss, training_args, dev_auroc) are public so that notebook 02 trains with the same code as fit().
+weighted_loss, training_args, dev_auroc) are public so that a notebook can train with the same code as fit().
 """
 
 from collections.abc import Sequence

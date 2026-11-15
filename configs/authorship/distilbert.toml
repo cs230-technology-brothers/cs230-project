@@ -1,5 +1,6 @@
 # `just authorship-train configs/authorship/distilbert.toml`: the released authorship model. Values identical to run
-# 20261114-153013 (release authorship-20261114-153013), which notebook 02 trained before this config existed.
+# 20261114-153013 (release authorship-20261114-153013), which the old training notebook
+# (notebooks/02_authorship.ipynb, since removed) trained before this config existed.
 name = "distilbert"
 description = """Human (0) vs AI (1) shell commands and 20-command windows: distilbert-base-cased fine-tuned per unit \
 on every human train row and at most 10 AI rows per human row, with probes, hashed TF-IDF and SetFit for comparison, \

@@ -2,8 +2,8 @@
 `commands` and `windows` tables.
 
 Driven by a run's config.json (sources, BASELINE, EVAL_ONLY, NAMESPACES, SALT, FRACTIONS, masks, WINDOW, the
-character limits, and SEED / SMOKE / SMOKE_FRAC). Notebook 02's constants that its config did not record are here: the
-raw table filters, the data dirs, the view columns, the matched sources and the dedupe rules.
+character limits, and SEED / SMOKE / SMOKE_FRAC). The old training notebook's constants that its config did not
+record are here: the raw table filters, the data dirs, the view columns, the matched sources and the dedupe rules.
 """
 
 import hashlib

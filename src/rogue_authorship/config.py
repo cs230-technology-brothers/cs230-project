@@ -8,9 +8,9 @@ value's type against the pipeline's reference config (REFERENCES), so `--set dat
 refused. TOML has no null, so a nullable key (NULLABLE) is null when absent or set to "none".
 
 A run writes the resolved config twice: `config.resolved.toml` (the nested config, for people and for resuming) and
-`config.json` (the flat UPPER_CASE keys that the old notebook 02 wrote and that releases, views.py, Predictor and the
-server read; see FLAT). Settings of a section that FLAT does not list become `SECTION_KEY`, so a new model kind's
-table reaches its code without changes here.
+`config.json` (the flat UPPER_CASE keys that the old training notebook wrote and that releases, views.py, Predictor
+and the server read; see FLAT). Settings of a section that FLAT does not list become `SECTION_KEY`, so a new model
+kind's table reaches its code without changes here.
 """
 
 import copy
@@ -30,7 +30,7 @@ TOP = ["name", "description", "pipeline", "seed"]  # top-level keys; everything 
 PIPELINES = ["authorship", "liu_buford"]
 SMOKES = {"authorship": SMOKE, "liu_buford": CONFIGS / "liu_buford_smoke.toml"}  # what --smoke merges in
 REFERENCES = {"authorship": CONFIGS / "distilbert.toml", "liu_buford": CONFIGS / "liu_buford.toml"}  # value types
-# dotted key -> config.json key, in the order the old notebook 02 wrote them (releases read this file)
+# dotted key -> config.json key, in the order the old training notebook wrote them (releases read this file)
 FLAT = {
     "seed": "SEED",
     "data.smoke": "SMOKE",
@@ -72,7 +72,9 @@ FLAT = {
     "audit.k": "K",
 }
 NULLABLE = {"encoder.base_model", "data.max_ai_trajectories"}
-NOT_FLAT = {"data.scrub"}  # recorded in config.json as SCRUBBER_VERSION (None when off), as the old notebook 02 did
+NOT_FLAT = {
+    "data.scrub"
+}  # recorded in config.json as SCRUBBER_VERSION (None when off), as the old training notebook did
 # keys of a run's config.json that the pipeline computes, not the config; resuming also checks them
 COMPUTED = ["git", "code_sha256", "SCRUBBER_VERSION", "sources", "data_sha256", "masks", "SERVE_NAMES", "SERVE_FILES"]
 UNCHECKED = {"git", "code_sha256", "name", "description", "NAME"}  # may change when a run is resumed
@@ -366,7 +368,7 @@ def check_resume(run_dir: Path, config: dict) -> None:
     if resolved.exists():
         old = tomllib.loads(resolved.read_text())
         differ = differences(old, normalized(config))
-    elif (Path(run_dir) / "config.json").exists():  # runs of the old notebook 02: compare the flat keys it saved
+    elif (Path(run_dir) / "config.json").exists():  # runs of the old training notebook: compare the flat keys it saved
         old = json.loads((Path(run_dir) / "config.json").read_text())
         new = json.loads(json.dumps(flat(config)))
         differ = sorted(k for k in new if k in old and k not in UNCHECKED and old[k] != new[k])
@@ -392,8 +394,8 @@ def check_computed(run_dir: Path, computed: dict) -> None:
 
 
 def write_flat(run_dir: Path, config: dict, computed: dict) -> dict:
-    """Write config.json: the flat config, then the computed keys in the old notebook 02's order; keeps older keys,
-    and the PROVENANCE of the session that created the run (meta.json records every session's)."""
+    """Write config.json: the flat config, then the computed keys in the old training notebook's order; keeps older
+    keys, and the PROVENANCE of the session that created the run (meta.json records every session's)."""
     path = Path(run_dir) / "config.json"
     new = json.loads(json.dumps(flat(config) | {k: computed[k] for k in COMPUTED if k in computed}))
     old = json.loads(path.read_text()) if path.exists() else {}
