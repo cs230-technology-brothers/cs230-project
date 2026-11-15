@@ -111,7 +111,7 @@ def test_write_views(run_dir, data_dir, tmp_path, capsys):
     texts = "\n".join(commands["text"])
     assert "/testbed" not in texts and "<SANDBOX>/a" in texts  # masked
     assert "FINAL_OUTPUT" not in texts and "canary" not in texts and "rm -rf" not in texts  # dropped
-    assert not any("dee0" in t for t in texts)
+    assert "dee0" not in texts  # the canary row
     assert "yes-to-prompt" not in texts and "C-c" not in texts  # program input and key presses
     assert commands["id"].str.fullmatch(r"(hum/h|bot/a|held/e)[a-z]/[01]").all()
     assert (windows["n_commands"] == 2).all() and windows["id"].str.endswith("/w0").all()
@@ -120,6 +120,23 @@ def test_write_views(run_dir, data_dir, tmp_path, capsys):
     capsys.readouterr()
     views.write_views(run_dir, data_dir, out)  # same views again: kept as they are
     assert capsys.readouterr().out.count("unchanged") == 2
+
+
+def test_dedupe():
+    rows = [
+        ("t/1", "train", "ls", 0),
+        ("t/2", "train", "ls", 0),  # within-split duplicate: the first id is kept
+        ("t/3", "train", "cd", 0),
+        ("t/4", "train", "cd", 1),  # cross-label train text: both dropped
+        ("t/5", "train", "make", 1),
+        ("d/1", "dev", "ls", 0),  # in train: dropped
+        ("d/2", "test", "make", 0),  # in train under the other label: dropped too (the release's rule)
+        ("d/3", "test", "cd", 0),  # its train rows are gone, so it stays
+        ("d/4", "test", "pwd", 1),
+    ]
+    units = pd.DataFrame(rows, columns=["id", "split", "text", "label"])
+    kept = views.dedupe(units.sample(frac=1, random_state=0), "test")
+    assert sorted(kept["id"]) == ["d/3", "d/4", "t/1", "t/5"]
 
 
 def test_refuses_to_overwrite(run_dir, data_dir, tmp_path):
