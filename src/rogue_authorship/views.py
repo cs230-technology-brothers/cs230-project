@@ -174,27 +174,30 @@ def read_raw(
     return rows
 
 
-def check_eval_only(config: dict, files: list[Path]) -> None:
-    """An EVAL_ONLY source without a table is an error: its sessions would no longer pull their linked components
-    into test, so tasks it shares with trained sources would be split by hash. A config that lists `sources` (the
-    config's data.sources, or a run's config.json) may leave it out on purpose; then it is only printed."""
-    absent = sorted(set(config["EVAL_ONLY"]) - {f.stem for f in files})
+def check_eval_only(config: dict, files: list[Path], rows: pd.DataFrame) -> None:
+    """An EVAL_ONLY source without usable rows (no table, or every row filtered out) is an error: its sessions would
+    no longer pull their linked components into test, so tasks it shares with trained sources would be split by hash.
+    A config that lists `sources` (the config's data.sources, or a run's config.json) may leave it out on purpose;
+    then it is only printed."""
+    absent = sorted(set(config["EVAL_ONLY"]) - set(rows["source"]))
     if not absent:
         return
     if "sources" in config:
         print(f"EVAL_ONLY source(s) not in the run's sources, left out: {', '.join(absent)}", flush=True)
         return
+    tables = {f.stem for f in files}
+    named = ", ".join(s if s in tables else f"{s} (no raw table)" for s in absent)
     raise FileNotFoundError(
-        f"no raw table for EVAL_ONLY source(s) {', '.join(absent)}; {HELP}. To leave them out on purpose, list the "
-        "sources to read in the config's data.sources"
+        f"no usable rows for EVAL_ONLY source(s) {named}; {HELP}. To leave them out on purpose, list the sources to "
+        "read in the config's data.sources"
     )
 
 
 def load_rows(config: dict, data_dir: Path) -> pd.DataFrame:
     """Step 1: every usable row of raw_files(), at most MAX_AI_TRAJECTORIES per AI source (by SALT, not SEED); with
-    SMOKE, SMOKE_FRAC of each source's trajectories (seeded). check_eval_only() first."""
+    SMOKE, SMOKE_FRAC of each source's trajectories (seeded). A source the config lists must have usable rows, and
+    so must an EVAL_ONLY one (check_eval_only())."""
     files = raw_files(config, data_dir)
-    check_eval_only(config, files)
     rows = read_raw(files, None, config.get("MAX_AI_TRAJECTORIES"), config["SALT"])
     if rows.groupby("trajectory_id")["source"].nunique().max() != 1:
         raise ValueError("trajectory ids collide across sources")
@@ -202,7 +205,8 @@ def load_rows(config: dict, data_dir: Path) -> pd.DataFrame:
         raise ValueError("mixed-author trajectory")
     empty = sorted(set(config.get("sources", [])) - set(rows["source"]))
     if empty:
-        raise ValueError(f"no usable rows for source(s) the run used: {', '.join(empty)}; {HELP}")
+        raise ValueError(f"listed source(s) {', '.join(empty)} have no usable rows (see read_raw's filters)")
+    check_eval_only(config, files, rows)
     if config["SMOKE"]:
         trajectories = rows[["source", "trajectory_id"]].drop_duplicates()
         keep = trajectories.groupby("source").sample(frac=config["SMOKE_FRAC"], random_state=config["SEED"])

@@ -5,7 +5,7 @@ import shutil
 
 import pandas as pd
 import pytest
-from test_views import data_dir  # noqa: F401 (a fixture)
+from test_views import data_dir, write_source  # noqa: F401 (a fixture)
 
 from rogue_authorship import config as cfg
 from rogue_authorship import pipeline, views
@@ -162,8 +162,20 @@ def test_config_names_its_sources(run, config, capsys):
 
 def test_a_missing_eval_only_table_is_an_error(run, config, data_dir):  # noqa: F811
     (data_dir / "processed" / "held.parquet").unlink()
-    with pytest.raises(FileNotFoundError, match="no raw table for EVAL_ONLY source.s. held"):
+    with pytest.raises(FileNotFoundError, match=r"no usable rows for EVAL_ONLY source\(s\) held \(no raw table\)"):
         run(config, ["views"])
+
+
+def test_an_eval_only_table_without_usable_rows_is_an_error(run, config, data_dir):  # noqa: F811
+    write_source(data_dir / "processed" / "held.parquet", "held", [("x", 0, "ls", "unknown", {})])
+    with pytest.raises(FileNotFoundError, match=r"no usable rows for EVAL_ONLY source\(s\) held;"):
+        run(config, ["views"])
+
+
+def test_a_listed_source_without_usable_rows_is_an_error(run, config, data_dir):  # noqa: F811
+    write_source(data_dir / "local" / "bot.parquet", "bot", [("x", 0, "ls", "ai", {"entered": False})])
+    with pytest.raises(ValueError, match="listed source.s. bot have no usable rows"):
+        run(cfg.apply_set(config, 'data.sources=["hum", "bot", "held"]'), ["views"])
 
 
 def test_resume_refuses_a_different_config(run, config):
