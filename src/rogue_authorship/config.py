@@ -310,7 +310,7 @@ def check_ranges(config: dict) -> None:
         raise ConfigError(f"data.fractions must sum to 1, not {sum(fractions.values())}")
     least = {"window": 2, "max_cmd_chars": 1, "max_window_chars": 1, "max_ai_trajectories": 1}
     for key, low in least.items():
-        if (value := _null(data[key])) is not None and value < low:
+        if (value := _null(data.get(key))) is not None and value < low:
             raise ConfigError(f"data.{key} must be at least {low}, not {value}")
     if not 0 < data["smoke_frac"] <= 1:
         raise ConfigError(f"data.smoke_frac must be in (0, 1], not {data['smoke_frac']}")
