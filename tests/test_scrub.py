@@ -5,7 +5,6 @@ import pytest
 
 from rogue_data import scrub as scrub_module
 from rogue_data.scrub import scrub
-from rogue_data.scrub_load import load
 
 JWT = "eyJhbGciOiJIUzI1NiJ9.eyJzdWIiOiIxMjM0NTY3ODkwIn0.dozjgNryP4J3jVmNHl0w5N_XgL0n3I9PlFUP0THsR8U"
 
@@ -145,4 +144,4 @@ def test_the_version_changes_with_the_rules():
         "the scrub rules changed: set a new SCRUBBER_VERSION (it unpins the model releases), then update RULES_SHA256; "
         "if only comments inside scrub() changed, update RULES_SHA256 alone"
     )
-    assert load(allow_stub=False).version == scrub_module.SCRUBBER_VERSION == "scrub-1d306be4c3ac"
+    assert scrub_module.SCRUBBER_VERSION == "scrub-1d306be4c3ac"

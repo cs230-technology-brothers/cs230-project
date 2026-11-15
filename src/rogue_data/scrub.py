@@ -1,6 +1,6 @@
 """Replace secret-looking strings and personal identifiers in shell commands with typed `<REDACTED:kind>` placeholders.
 
-Training scrubs the text it reads, and the server and sensor scrub what they capture, all through `scrub_load`.
+Training scrubs the text it reads, and the server and sensor scrub what they capture, all with this module.
 """
 
 import re
