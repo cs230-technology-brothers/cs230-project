@@ -50,9 +50,6 @@ torch = [{ index = "pytorch-cu130", marker = "sys_platform != 'darwin'" }]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]
-# `model` tests load the real release (torch, the cached tarball); opt in with `pytest -m model`
-addopts = ["-m", "not model"]
-markers = ["model: loads the pinned release model (opt-in)"]
 
 [tool.ruff]
 line-length = 120

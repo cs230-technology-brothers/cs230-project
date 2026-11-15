@@ -100,6 +100,7 @@ def test_tiny_run_refuses_another_scrubber(tiny_run, tmp_path):
 
 
 def release_run() -> Path:
+    """The default release's run dir; the tests that need it skip where it is not pulled (CI)."""
     if not release.complete(RUN):
         pytest.skip(f"{release.DEFAULT_RELEASE} is not in {RUN} (just models-pull)")
     return RUN
