@@ -14,7 +14,7 @@ just authorship-train configs/authorship/smoke.toml        # every stage in a fe
 # no GPU? the same smoke with the CPU models only:
 #   CUDA_VISIBLE_DEVICES= just authorship-train configs/authorship/smoke.toml --set 'models.kinds=["probes", "tfidf"]' --set models.serve=none
 just authorship-train configs/authorship/distilbert.toml   # the released model (GPU, about an hour)
-just models-pack <run>             # then see releases.md
+just models-pack <run>             # a run name or dir; then see releases.md
 ```
 
 - `data/index/<source>.json` pins each raw table's sha256. If `git diff data/index` shows a change, an upstream download moved and your run will not match ours; check the source's notes in `data/SOURCES.md`.
@@ -53,7 +53,7 @@ All are `uv run python -m rogue_authorship <command>` wrapped by just recipes (`
 | `just authorship-train <config.toml> [--smoke] [--run <name>] [--stages a,b] [--set section.key=value ...]` | Train a config into `runs/authorship/<timestamp>/` (or `--run <name>`) |
 | `just authorship-audit <run> [--sections masking,length] [--force]` | Run (or redo) the shortcut audit of a run, old notebook runs included |
 | `just authorship-compare <runA> <runB>` | Two runs' metrics side by side; refused unless both read the same data and built the same views |
-| `just authorship-views [<run>]` | Rebuild a run's (or a release's) training views from your raw tables ([below](#rebuilding-views-for-an-existing-run)) |
+| `just authorship-views [<run>] [--out <dir>]` | Rebuild a run's (or a release's) training views from your raw tables ([below](#rebuilding-views-for-an-existing-run)) |
 | `just liu-buford-train <config.toml> [same flags]` | The Liu & Buford replication ([below](#the-liu--buford-replication)) |
 | `just models-pack <run>`, `just models-publish <tag>`, `just authorship-predict` | Releases and scoring ([releases.md](releases.md), [usage.md](usage.md)) |
 
@@ -154,6 +154,7 @@ Releases don't ship the views. To browse a pulled run's held-out rows (or calibr
 just data                                    # raw tables for every source in config["sources"]
 just authorship-views                        # the default release
 just authorship-views authorship-<run>       # or a release tag, or a run dir
+just authorship-views --out /tmp/views       # into another dir: a release's MANIFEST.sha256 does not list the views
 ```
 
 `views.write_views` replays the views stage with the run's `config.json`. It fails with a `just data` hint if a source the run used is missing, checks that the rebuilt held-out `(id, split, label)` rows equal those of every file in `predictions/` (a mismatch lists the differing sources), and writes the views into the run dir, refusing to overwrite a different file. Build the raw tables at the run's commit (`config["git"]`) if the sources have changed since.

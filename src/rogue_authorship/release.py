@@ -318,12 +318,21 @@ def _notes(run_dir: Path, tag: str, digest: str, files: list[str]) -> str:
     )
 
 
-def pack(run_dir: Path, out_dir: Path | None = None) -> Path:
+def run_path(run: str | Path) -> Path:
+    """A run dir from a path, or from a bare run name under RUNS_DIR (as `--run` accepts), made absolute."""
+    path = Path(run)
+    if path.parent == Path(".") and not path.exists() and (RUNS_DIR / path).is_dir():
+        path = RUNS_DIR / path
+    return path.resolve()
+
+
+def pack(run_dir: Path | str, out_dir: Path | None = None) -> Path:
     """Pack run_dir's bundle() into `<out_dir>/<tag>.tar.gz`, with `<tag>.sha256` and `<tag>.notes.md` beside it.
 
     Deterministic: sorted members, fixed modes, mtime 0, uid/gid 0, no owner names, gzip mtime 0 and no name.
+    run_dir may be a bare run name (run_path()).
     """
-    run_dir = Path(run_dir)
+    run_dir = run_path(run_dir)
     out_dir = Path(out_dir or CACHE_DIR)
     out_dir.mkdir(parents=True, exist_ok=True)
     tag, files = tag_of(run_dir), bundle(run_dir)
@@ -331,22 +340,26 @@ def pack(run_dir: Path, out_dir: Path | None = None) -> Path:
     members = sorted([*(str(d) for d in dirs | {PurePosixPath(run_dir.name)}), *(f"{run_dir.name}/{n}" for n in files)])
     out = out_dir / f"{tag}.tar.gz"
     partial = out.with_name(out.name + ".partial")
-    with (
-        open(partial, "wb") as raw,
-        gzip.GzipFile("", "wb", compresslevel=6, fileobj=raw, mtime=0) as gz,
-        tarfile.open(fileobj=gz, mode="w", format=tarfile.PAX_FORMAT) as tar,
-    ):
-        for member in members:
-            path = run_dir.parent / member
-            info = tarfile.TarInfo(member)
-            info.mtime, info.uid, info.gid, info.uname, info.gname = 0, 0, 0, "", ""
-            if path.is_dir():
-                info.type, info.mode = tarfile.DIRTYPE, 0o755
-                tar.addfile(info)
-            else:
-                info.size, info.mode = path.stat().st_size, 0o644
-                with open(path, "rb") as f:
-                    tar.addfile(info, f)
+    try:
+        with (
+            open(partial, "wb") as raw,
+            gzip.GzipFile("", "wb", compresslevel=6, fileobj=raw, mtime=0) as gz,
+            tarfile.open(fileobj=gz, mode="w", format=tarfile.PAX_FORMAT) as tar,
+        ):
+            for member in members:
+                path = run_dir.parent / member
+                info = tarfile.TarInfo(member)
+                info.mtime, info.uid, info.gid, info.uname, info.gname = 0, 0, 0, "", ""
+                if path.is_dir():
+                    info.type, info.mode = tarfile.DIRTYPE, 0o755
+                    tar.addfile(info)
+                else:
+                    info.size, info.mode = path.stat().st_size, 0o644
+                    with open(path, "rb") as f:
+                        tar.addfile(info, f)
+    except BaseException:
+        partial.unlink(missing_ok=True)
+        raise
     partial.replace(out)
     digest = sha256(out)
     (out_dir / f"{tag}.sha256").write_text(f"{digest}  {out.name}\n")
