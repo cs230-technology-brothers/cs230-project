@@ -1,22 +1,116 @@
+import json
+import shutil
+from pathlib import Path
+
+import pandas as pd
 import pytest
 
-from rogue_authorship import release
+from rogue_authorship import UNITS, release
 
 pytest.importorskip("torch")
-RUN = release.RUNS_DIR / release.run_name(release.DEFAULT_RELEASE)
-if not release.complete(RUN):
-    pytest.skip(f"{release.DEFAULT_RELEASE} is not in {RUN} (just models-pull)", allow_module_level=True)
 
+from rogue_authorship import models  # noqa: E402
+from rogue_authorship.models.hf_classifier import HFClassifier  # noqa: E402
 from rogue_authorship.predict import COLUMNS, Predictor  # noqa: E402
+
+RUN = release.RUNS_DIR / release.run_name(release.DEFAULT_RELEASE)
+# the default release's config.json as packed: update it with DEFAULT_RELEASE
+RELEASE_CONFIG = Path(__file__).parent / "data" / f"{release.DEFAULT_RELEASE}.config.json"
+RELEASE_MODEL_DIRS = ["commands__distilbert_distilbert-base-cased", "windows__distilbert_distilbert-base-cased"]
+
+
+@pytest.fixture(scope="module")
+def tiny_run(tmp_path_factory) -> Path:
+    """A run dir laid out like the default release, with its config.json, but tiny randomly initialised weights.
+
+    CI has no release, so this is the Predictor coverage that runs there: loading the release's config keys, the
+    serving kind's names and files, the thresholds and the scrubber version.
+    """
+    from tokenizers.implementations import BertWordPieceTokenizer
+    from tokenizers.processors import BertProcessing
+    from transformers import DistilBertConfig, DistilBertForSequenceClassification, PreTrainedTokenizerFast
+
+    run = tmp_path_factory.mktemp("tiny") / release.run_name(release.DEFAULT_RELEASE)
+    run.mkdir()
+    shutil.copy(RELEASE_CONFIG, run / "config.json")
+    config = json.loads(RELEASE_CONFIG.read_text())
+    wordpiece = BertWordPieceTokenizer(lowercase=False, strip_accents=False)
+    special = ["[PAD]", "[UNK]", "[CLS]", "[SEP]", "[MASK]"]
+    wordpiece.train_from_iterator(iter(["ls -la", "git status", "cd /tmp && make"]), vocab_size=100)  # BERT specials
+    vocab = wordpiece.get_vocab()
+    wordpiece.post_processor = BertProcessing(("[SEP]", vocab["[SEP]"]), ("[CLS]", vocab["[CLS]"]))
+    tokenizer = PreTrainedTokenizerFast(
+        tokenizer_object=wordpiece._tokenizer,
+        **dict(zip(["pad_token", "unk_token", "cls_token", "sep_token", "mask_token"], special, strict=True)),
+        model_max_length=config["MAX_LEN"],
+    )
+    small = DistilBertConfig(vocab_size=len(vocab), dim=16, n_layers=1, n_heads=2, hidden_dim=32)
+    small.num_labels = 2
+    assert config.get("MODELS_SERVE", models.SERVING_KIND) == HFClassifier.kind
+    cls = HFClassifier
+    rows = []
+    for unit, name in cls.names(config):
+        model = cls(config, unit, name)
+        DistilBertForSequenceClassification(small).save_pretrained(model.path(run))
+        tokenizer.save_pretrained(model.path(run))
+        assert all((run / file).exists() for file in model.files())
+        rows.append({"unit": unit, "model": name, "t_fpr": 0.9, "t_f1": 0.5})
+    pd.DataFrame(rows).to_csv(run / "results.csv", index=False)
+    assert {row["unit"] for row in rows} == set(UNITS)
+    assert sorted(cls(config, unit, name).path(run).name for unit, name in cls.names(config)) == RELEASE_MODEL_DIRS
+    return run
+
+
+def test_tiny_run_is_the_default_release():
+    """The config fixture must follow DEFAULT_RELEASE (copy the new release's config.json when it changes)."""
+    assert RELEASE_CONFIG.exists(), f"copy {release.DEFAULT_RELEASE}'s config.json to {RELEASE_CONFIG}"
+
+
+def test_tiny_run_serves(tiny_run, monkeypatch):
+    """Serving loads the release's layout without unpickling, and scores and masks pasted text."""
+    import pickle
+
+    import joblib
+    import torch
+
+    def refuse(*args, **kwargs):
+        raise AssertionError("unpickled while loading the models")
+
+    for module, name in [(torch, "load"), (joblib, "load"), (pickle, "load"), (pickle, "loads")]:
+        monkeypatch.setattr(module, name, refuse)
+    served = Predictor(tiny_run, device="cpu", serving=True)
+    out = served.predict("$ ls -la\ncd /testbed && make\necho MINI_SWE_AGENT_FINAL_OUTPUT\ngit status")
+    assert list(out.columns) == [column for column in COLUMNS if column != "tfidf"]
+    assert out["unit"].tolist() == ["command"] * 4 + ["window", "session"]
+    assert out.loc[1, "seen"] == "cd <SANDBOX> && make"
+    assert out.loc[2, "seen"] == "dropped (agent marker)"
+    assert out["P(AI)"].drop(2).between(0, 1).all() and set(out["alert"].drop(2)) <= {"AI", "human"}
+    assert served.predict("", "one").empty
+
+
+def test_tiny_run_refuses_another_scrubber(tiny_run, tmp_path):
+    run = tmp_path / tiny_run.name
+    shutil.copytree(tiny_run, run)
+    config = json.loads((run / "config.json").read_text())
+    (run / "config.json").write_text(json.dumps(config | {"SCRUBBER_VERSION": "scrub-000000000000"}))
+    with pytest.raises(ValueError, match="trained with scrubber scrub-000000000000"):
+        Predictor(run, device="cpu")
+
+
+def release_run() -> Path:
+    if not release.complete(RUN):
+        pytest.skip(f"{release.DEFAULT_RELEASE} is not in {RUN} (just models-pull)")
+    return RUN
 
 
 @pytest.fixture(scope="module")
 def predictor():
-    return Predictor(RUN, device="cpu", tfidf=True)
+    return Predictor(release_run(), device="cpu", tfidf=True)
 
 
 def test_serving_never_unpickles(monkeypatch):
     """tfidf=False (the default, as the worker uses it) loads the weights from safetensors without any pickle."""
+    release_run()
     import pickle
 
     import joblib
