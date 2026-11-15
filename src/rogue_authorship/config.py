@@ -286,6 +286,7 @@ def validate(config: dict) -> dict:
     bad = [k for k in kinds if k not in KINDS]
     if bad:
         raise ConfigError(f"unknown model kinds {', '.join(bad)}; known: {', '.join(KINDS)}")
+    check_ranges(config)
     sources = _null(_get(config, "data.sources", None))
     if sources is not None:
         if not sources or len(set(sources)) != len(sources):
@@ -297,6 +298,24 @@ def validate(config: dict) -> dict:
         raise ConfigError(f"[models] serve = {serve!r} is not in kinds")
     check_served(config)
     return config
+
+
+def check_ranges(config: dict) -> None:
+    """Values of the right type that no run can use: fractions, sizes, shares."""
+    data = config["data"]
+    fractions = data["fractions"]
+    if set(fractions) != {"train", "dev", "test"} or min(fractions.values()) < 0:
+        raise ConfigError("data.fractions must give train, dev and test, none below 0")
+    if abs(sum(fractions.values()) - 1) > 1e-9:
+        raise ConfigError(f"data.fractions must sum to 1, not {sum(fractions.values())}")
+    least = {"window": 2, "max_cmd_chars": 1, "max_window_chars": 1, "max_ai_trajectories": 1}
+    for key, low in least.items():
+        if (value := _null(data[key])) is not None and value < low:
+            raise ConfigError(f"data.{key} must be at least {low}, not {value}")
+    if not 0 < data["smoke_frac"] <= 1:
+        raise ConfigError(f"data.smoke_frac must be in (0, 1], not {data['smoke_frac']}")
+    if not 0 < config["eval"]["max_fpr"] < 1:
+        raise ConfigError(f"eval.max_fpr must be in (0, 1), not {config['eval']['max_fpr']}")
 
 
 def sources(config: dict) -> list[str] | None:

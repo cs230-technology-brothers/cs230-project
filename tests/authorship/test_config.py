@@ -196,6 +196,24 @@ def test_set_values_are_type_checked(assignment, error):
         cfg.load(DISTILBERT, [assignment])
 
 
+@pytest.mark.parametrize(
+    ("assignment", "error"),
+    [
+        ("data.fractions.train=0.9", r"data\.fractions must sum to 1, not 1\.1"),
+        ("data.fractions={train = 0.9, test = 0.1}", r"must give train, dev and test"),
+        ("data.fractions={train = 1.2, dev = -0.1, test = -0.1}", r"none below 0"),
+        ("data.window=1", r"data\.window must be at least 2"),
+        ("data.max_ai_trajectories=-5", r"data\.max_ai_trajectories must be at least 1"),
+        ("data.max_cmd_chars=0", r"data\.max_cmd_chars must be at least 1"),
+        ("data.smoke_frac=7", r"data\.smoke_frac must be in"),
+        ("eval.max_fpr=5", r"eval\.max_fpr must be in"),
+    ],
+)
+def test_values_out_of_range_are_refused(assignment, error):
+    with pytest.raises(cfg.ConfigError, match=error):
+        cfg.load(DISTILBERT, [assignment])
+
+
 def test_type_check_allows_numbers_none_and_new_keys():
     config = cfg.load(
         DISTILBERT,
