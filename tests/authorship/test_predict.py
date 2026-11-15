@@ -11,7 +11,7 @@ pytest.importorskip("torch")
 
 from rogue_authorship import models  # noqa: E402
 from rogue_authorship.models.hf_classifier import HFClassifier  # noqa: E402
-from rogue_authorship.predict import COLUMNS, Predictor  # noqa: E402
+from rogue_authorship.predict import COLUMNS, MAX_PASTE_CHARS, Predictor  # noqa: E402
 
 RUN = release.RUNS_DIR / release.run_name(release.DEFAULT_RELEASE)
 # the default release's config.json as packed: update it with DEFAULT_RELEASE
@@ -86,6 +86,8 @@ def test_tiny_run_serves(tiny_run, monkeypatch):
     assert out.loc[2, "seen"] == "dropped (agent marker)"
     assert out["P(AI)"].drop(2).between(0, 1).all() and set(out["alert"].drop(2)) <= {"AI", "human"}
     assert served.predict("", "one").empty
+    with pytest.raises(ValueError, match="1,000,001 characters is over the 1,000,000"):
+        served.predict("x" * (MAX_PASTE_CHARS + 1))
 
 
 def test_tiny_run_refuses_another_scrubber(tiny_run, tmp_path):

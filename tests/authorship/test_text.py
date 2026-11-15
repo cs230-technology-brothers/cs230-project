@@ -67,7 +67,22 @@ def test_split_commands_bounds_its_quote_work(monkeypatch):
     parsed, real = [], text_module.quotes_closed
     monkeypatch.setattr(text_module, "quotes_closed", lambda shell: parsed.append(len(shell)) or real(shell))
     split_commands("echo a\\\n" * 2000)
-    assert sum(parsed) <= text_module.QUOTE_BUDGET + max(parsed)
+    assert sum(parsed) <= text_module.QUOTE_BUDGET
+
+
+def test_split_commands_skips_quotes_in_a_long_command(monkeypatch):
+    """shlex is quadratic in a token's length (a 2 MB open-quote line took 30 s): longer commands are not parsed."""
+    parsed, real = [], text_module.quotes_closed
+    monkeypatch.setattr(text_module, "quotes_closed", lambda shell: parsed.append(len(shell)) or real(shell))
+    long = "echo '" + "a" * text_module.QUOTE_MAX_CHARS
+    assert split_commands(f"{long}\nls") == [long, "ls"]  # the quote counts as closed
+    assert split_commands("echo 'a\nb'") == ["echo 'a\nb'"]  # short ones are still tracked
+    assert max(parsed) <= text_module.QUOTE_MAX_CHARS
+
+
+def test_split_commands_heredoc_terminator_must_follow():
+    assert split_commands("cat <<A\nA\n" * 3) == ["cat <<A\nA"] * 3
+    assert split_commands("A\necho $((1 <<A))\nls") == ["A", "echo $((1 <<A))", "ls"]  # no A after it
 
 
 def test_truncate():

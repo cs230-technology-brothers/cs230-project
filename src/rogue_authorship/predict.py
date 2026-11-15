@@ -12,6 +12,7 @@ from rogue_authorship import UNITS, models, read_thresholds
 from rogue_authorship.text import clean, split_commands, windows_of
 
 COLUMNS = ["unit", "pasted", "seen", "P(AI)", "alert", "balanced", "tfidf"]
+MAX_PASTE_CHARS = 1_000_000  # predict() refuses longer text: splitting and scoring stay within seconds
 
 
 class Predictor:
@@ -89,10 +90,12 @@ class Predictor:
         the text as pasted and as the model saw it after clean(), P(AI), "AI"/"human" at the alert and balanced
         thresholds, and TF-IDF's P(AI). With 2 or more kept commands, the window model scores each `WINDOW`-command
         window, and a session row holds the mean log-odds of the command scores, judged by the command thresholds.
-        Empty input gives an empty table.
+        Empty input gives an empty table; text longer than `MAX_PASTE_CHARS` raises ValueError.
         """
         if mode not in ("auto", "one"):
             raise ValueError(f"mode must be 'auto' or 'one', not {mode!r}")
+        if len(text) > MAX_PASTE_CHARS:
+            raise ValueError(f"{len(text):,} characters is over the {MAX_PASTE_CHARS:,} a paste may have")
         columns = [column for column in COLUMNS if column != "tfidf" or self.tfidf]
         text = text.replace("\r\n", "\n")
         pasted = split_commands(text) if mode == "auto" else [text.strip()] if text.strip() else []
