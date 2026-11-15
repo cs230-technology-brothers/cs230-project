@@ -51,6 +51,24 @@ def test_distilbert_matches_the_release_run_config():
     assert flat["FRACTIONS"] == {"train": 0.8, "dev": 0.1, "test": 0.1} and flat["NGRAMS"] == [1, 5]
     assert flat["K"] == [*range(1, 21), 30, 50, 100, 200] and flat["SETFIT_N"] == [64]
     assert flat["MODELS_KINDS"] == ["probes", "tfidf", "hf_classifier", "setfit"]
+    assert "sources" not in flat and "DATA_SOURCES" not in flat  # config.json's `sources` is computed (COMPUTED)
+    assert cfg.sources(cfg.load(DISTILBERT)) == RELEASE_SOURCES  # the release's views on a clone with more tables
+    assert cfg.sources(cfg.load(cfg.SMOKE)) == RELEASE_SOURCES
+
+
+RELEASE_SOURCES = [  # run 20261114-153013's config.json `sources`
+    *[
+        "dataclaw_claude_code",
+        "dcagent_nl2bash_traces",
+        "edurange_fie2024",
+        "jetbrains_swesmith",
+        "kwai_klear_swesmith",
+    ],
+    *["kypo_process_mining", "labeled_bashbench", "linuxarena_eval_aware", "linuxarena_public"],
+    *["litecoder_terminal_sft", "monitoringbench", "muni_kypo_commands", "nemotron_terminal_corpus", "nl2bash"],
+    *["nl2sh_alfa", "open_swe_traces", "scopejudge", "stackexchange_seed_answers", "termgrade", "terminal_wrench"],
+    *["terminalbench2_trajectories", "terminalbench_oracles"],
+]
 
 
 def test_smoke_flag_equals_smoke_config():
@@ -64,9 +82,9 @@ def test_smoke_flag_equals_smoke_config():
 
 
 def test_nullable_and_new_sections():
-    config = cfg.load(DISTILBERT, ["encoder.base_model=none", "data.max_ai_trajectories=none"])
+    config = cfg.load(DISTILBERT, ["encoder.base_model=none", "data.max_ai_trajectories=none", "data.sources=none"])
     flat = cfg.flat(config)
-    assert flat["BASE_MODEL"] is None and flat["MAX_AI_TRAJECTORIES"] is None
+    assert flat["BASE_MODEL"] is None and flat["MAX_AI_TRAJECTORIES"] is None and cfg.sources(config) is None
     assert "base_model" not in cfg.normalized(config)["encoder"]  # TOML has no null
     config = cfg.load(DISTILBERT, ["probes.cutoff=3"])  # a kind's own table becomes SECTION_KEY
     assert cfg.flat(config)["PROBES_CUTOFF"] == 3
@@ -81,6 +99,9 @@ def test_nullable_and_new_sections():
         (['models.serve="setfit"', 'models.kinds=["tfidf"]'], "serve"),
         (["seed=1.5"], "seed must be an integer"),
         (['pipeline="other"'], "pipeline must be"),
+        (['data.sources=["nl2bash", "nl2bash"]'], "distinct sources"),
+        (["data.sources=[]"], "distinct sources"),
+        (['data.sources=["nl2bash", "sead_sft"]'], "baseline sources, which are never read: sead_sft"),
     ],
 )
 def test_validation_errors(sets, error):

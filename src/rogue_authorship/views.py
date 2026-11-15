@@ -73,9 +73,14 @@ def raw_files(config: dict, data_dir: Path) -> list[Path]:
     """The built raw tables in data_dir/{processed,local}/, except BASELINE sources.
 
     If the config lists the run's `sources`, only theirs, and FileNotFoundError names any that are missing.
+    ValueError if a source has a table in both dirs (which one a run read would be unclear).
     """
     data_dir = Path(data_dir)
     files = [f for d in DATA_DIRS for f in sorted((data_dir / d).glob("*.parquet")) if f.stem not in config["BASELINE"]]
+    stems = pd.Series([f.stem for f in files])
+    if stems.duplicated().any():
+        both = sorted(set(stems[stems.duplicated()]))
+        raise ValueError(f"tables in more than one of {data_dir}/{{{','.join(DATA_DIRS)}}}/: {', '.join(both)}")
     if "sources" in config:
         missing = sorted(set(config["sources"]) - {f.stem for f in files})
         if missing:
@@ -169,10 +174,28 @@ def read_raw(
     return rows
 
 
+def check_eval_only(config: dict, files: list[Path]) -> None:
+    """An EVAL_ONLY source without a table is an error: its sessions would no longer pull their linked components
+    into test, so tasks it shares with trained sources would be split by hash. A config that lists `sources` (the
+    config's data.sources, or a run's config.json) may leave it out on purpose; then it is only printed."""
+    absent = sorted(set(config["EVAL_ONLY"]) - {f.stem for f in files})
+    if not absent:
+        return
+    if "sources" in config:
+        print(f"EVAL_ONLY source(s) not in the run's sources, left out: {', '.join(absent)}", flush=True)
+        return
+    raise FileNotFoundError(
+        f"no raw table for EVAL_ONLY source(s) {', '.join(absent)}; {HELP}. To leave them out on purpose, list the "
+        "sources to read in the config's data.sources"
+    )
+
+
 def load_rows(config: dict, data_dir: Path) -> pd.DataFrame:
     """Step 1: every usable row of raw_files(), at most MAX_AI_TRAJECTORIES per AI source (by SALT, not SEED); with
-    SMOKE, SMOKE_FRAC of each source's trajectories (seeded)."""
-    rows = read_raw(raw_files(config, data_dir), None, config.get("MAX_AI_TRAJECTORIES"), config["SALT"])
+    SMOKE, SMOKE_FRAC of each source's trajectories (seeded). check_eval_only() first."""
+    files = raw_files(config, data_dir)
+    check_eval_only(config, files)
+    rows = read_raw(files, None, config.get("MAX_AI_TRAJECTORIES"), config["SALT"])
     if rows.groupby("trajectory_id")["source"].nunique().max() != 1:
         raise ValueError("trajectory ids collide across sources")
     if rows.groupby(["source", "trajectory_id"])["author"].nunique().max() != 1:

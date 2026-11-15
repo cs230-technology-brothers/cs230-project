@@ -230,6 +230,12 @@ def test_matched_set(data_dir, monkeypatch):
     assert windows["matched_set"].isna().all()
 
 
+def test_a_table_in_both_data_dirs_is_refused(data_dir):
+    write_source(data_dir / "local" / "hum.parquet", "hum", [("h", 0, "ls", "human", {})])
+    with pytest.raises(ValueError, match="more than one of .*: hum"):
+        views.raw_files(CONFIG, data_dir)
+
+
 def test_missing_source(run_dir, data_dir):
     config = CONFIG | {"sources": [*CONFIG["sources"], "gone"]}
     (run_dir / "config.json").write_text(json.dumps(config))

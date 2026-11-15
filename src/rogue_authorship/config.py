@@ -71,10 +71,9 @@ FLAT = {
     "audit.n_boot": "N_BOOT",
     "audit.k": "K",
 }
-NULLABLE = {"encoder.base_model", "data.max_ai_trajectories"}
-NOT_FLAT = {
-    "data.scrub"
-}  # recorded in config.json as SCRUBBER_VERSION (None when off), as the old training notebook did
+NULLABLE = {"encoder.base_model", "data.max_ai_trajectories", "data.sources"}
+# recorded in config.json as SCRUBBER_VERSION (None when off), as the old training notebook did, and as `sources`
+NOT_FLAT = {"data.scrub", "data.sources"}
 # keys of a run's config.json that the pipeline computes, not the config; resuming also checks them
 COMPUTED = ["git", "code_sha256", "SCRUBBER_VERSION", "sources", "data_sha256", "masks", "SERVE_NAMES", "SERVE_FILES"]
 UNCHECKED = {"git", "code_sha256", "name", "description", "NAME"}  # may change when a run is resumed
@@ -285,11 +284,23 @@ def validate(config: dict) -> dict:
     bad = [k for k in kinds if k not in KINDS]
     if bad:
         raise ConfigError(f"unknown model kinds {', '.join(bad)}; known: {', '.join(KINDS)}")
+    sources = _null(_get(config, "data.sources", None))
+    if sources is not None:
+        if not sources or len(set(sources)) != len(sources):
+            raise ConfigError('data.sources must list distinct sources, or be "none" (every table found)')
+        if both := sorted(set(sources) & set(config["data"]["baseline"])):
+            raise ConfigError(f"data.sources lists baseline sources, which are never read: {', '.join(both)}")
     serve = _null(_get(config, "models.serve", None))
     if serve is not None and serve not in kinds:
         raise ConfigError(f"[models] serve = {serve!r} is not in kinds")
     check_served(config)
     return config
+
+
+def sources(config: dict) -> list[str] | None:
+    """The sources an authorship config names (data.sources, sorted), or None: every table found."""
+    listed = _null(_get(config, "data.sources", None))
+    return None if listed is None else sorted(listed)
 
 
 def flat(config: dict) -> dict:

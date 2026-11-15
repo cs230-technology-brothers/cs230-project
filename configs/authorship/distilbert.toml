@@ -29,6 +29,32 @@ eval_only = [
   "terminalbench_oracles",
 ]
 baseline = ["autoshell_v2", "sead_sft"] # prior art, never trained on; left out
+# the tables read ("none": every table in data/processed and data/local but baseline's): the release's 22 sources, so
+# the views are its views on a fresh clone with more tables (eval-only lastraj_v3 had no table then)
+sources = [
+  "dataclaw_claude_code",
+  "dcagent_nl2bash_traces",
+  "edurange_fie2024",
+  "jetbrains_swesmith",
+  "kwai_klear_swesmith",
+  "kypo_process_mining",
+  "labeled_bashbench",
+  "linuxarena_eval_aware",
+  "linuxarena_public",
+  "litecoder_terminal_sft",
+  "monitoringbench",
+  "muni_kypo_commands",
+  "nemotron_terminal_corpus",
+  "nl2bash",
+  "nl2sh_alfa",
+  "open_swe_traces",
+  "scopejudge",
+  "stackexchange_seed_answers",
+  "termgrade",
+  "terminal_wrench",
+  "terminalbench2_trajectories",
+  "terminalbench_oracles",
+]
 
 [data.fractions]
 train = 0.8
