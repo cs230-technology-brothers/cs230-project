@@ -1,0 +1,13 @@
+name = "liu_buford-smoke"
+description = "Notebook 01's SMOKE mode: ~1% of trajectories, 3 pretraining epochs, n in {16, 32}, seeds {0, 1}."
+extends = "liu_buford.toml"
+
+[data]
+smoke = true
+
+[pretrain]
+epochs = 3
+
+[few_shot]
+samples_per_class = [16, 32]
+seeds = [0, 1]
