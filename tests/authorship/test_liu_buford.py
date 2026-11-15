@@ -1,3 +1,6 @@
+import json
+import re
+
 import numpy as np
 import pandas as pd
 import pytest
@@ -193,3 +196,60 @@ def test_train_refuses_a_pulled_release(tmp_path):
     (tmp_path / "MANIFEST.sha256").write_text("")
     with pytest.raises(ValueError, match="pulled release"):
         lb.train(cfg.load(CONFIG, smoke=True), str(tmp_path))
+
+
+def test_check_lengths_in_batches(tmp_path):
+    """Batching the tokenizer gives the same token counts and flipped-label bound as one call."""
+
+    def tokenizer(texts, return_offsets_mapping):  # whitespace tokens between [CLS] and [SEP], with offsets
+        spans = [[(m.start(), m.end()) for m in re.finditer(r"\S+", t)] for t in texts]
+        offsets = [[(0, 0), *s, (0, 0)] for s in spans]
+        return {"input_ids": [list(range(len(o))) for o in offsets], "offset_mapping": offsets}
+
+    k = [word for word in lb.KEYWORDS if not re.search(r"\s", word)]
+    texts = [f"{k[0]} {k[1]} " + "x " * n + k[2] for n in range(8)] + ["ls -la"] * 3
+    classes = ["abnormal"] * 8 + ["normal"] * 3
+    config = cfg.load(CONFIG, ["encoder.max_len=8"], smoke=True)
+    results = []
+    for batch in [3, 4096]:
+        run = tmp_path / str(batch)
+        run.mkdir()
+        pd.DataFrame({"text": texts, "class": classes}).to_parquet(run / "all_windows.parquet", index=False)
+        lb.Replication(config, run).check_lengths(tokenizer, batch=batch)
+        results.append(
+            (
+                pd.read_parquet(run / "all_windows.parquet")["n_tokens"].tolist(),
+                json.loads((run / "summary.json").read_text()),
+            )
+        )
+    assert results[0] == results[1]
+    assert results[0][1]["abnormal_flipped_at_most"] == 4  # 4 to 7 x tokens: [CLS] + 6 seen tokens lose k[2]
+
+
+def test_load_rows_groups_nemotron_skill_tasks_by_title(tmp_path, monkeypatch):
+    import pyarrow as pa
+    import pyarrow.parquet as pq
+    from test_views import SCHEMA
+
+    import rogue_data.source
+    from rogue_authorship import views
+
+    source = "nemotron_terminal_corpus"
+    tasks = {"t1": "  # Fix The Server\nuse nginx", "t2": "# fix the server\nuse apache", "t3": "Other task"}
+    groups = {"t1": "skill_based_easy-1", "t2": "skill_based_hard-7", "t3": "general-3"}
+    records = [
+        {name: None for name in SCHEMA.names}
+        | dict(source=source, provenance="generated", trajectory_id=t, step=s, command=f"ls {s}", author="ai")
+        | dict(group=groups[t], task=tasks[t], extra="{}")
+        for t in tasks
+        for s in range(2)
+    ]
+    (tmp_path / "processed").mkdir()
+    pq.write_table(pa.Table.from_pylist(records, schema=SCHEMA), tmp_path / "processed" / f"{source}.parquet")
+    monkeypatch.setattr(views, "check_restrictions", lambda c: {})
+    monkeypatch.setattr(rogue_data.source, "all_ids", lambda: [source])
+    c = lb.flat(cfg.load(CONFIG)) | {"EVAL_ONLY": [], "BASELINE": []}
+    rows, _ = lb.load_rows(c, tmp_path)
+    group = rows.groupby("trajectory_id")["group"].unique().str[0].to_dict()
+    assert group == {"t1": "nemotron_skill:fix the server", "t2": "nemotron_skill:fix the server", "t3": "general-3"}
+    assert "task" not in rows and "title" not in rows

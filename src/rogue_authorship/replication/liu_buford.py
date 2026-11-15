@@ -214,22 +214,29 @@ def load_rows(c: dict, data_dir: Path) -> tuple[pd.DataFrame, pd.DataFrame]:
     not_built = sorted(s for s, u in use.items() if u == "train" and s not in set(sources["source"]))
     print("train sources with no built file here (skipped):", not_built)
 
+    db = duckdb.connect()
+    db.read_parquet(sources.loc[sources["kept"], "path"].tolist(), union_by_name=True).create_view("raw")
+    # the task text repeats on every row of a trajectory (GBs over nemotron's rows): titles of the distinct ones only
+    tasks = db.execute("select distinct task from raw where source = 'nemotron_terminal_corpus' and task is not null")
+    tasks = tasks.df()["task"]
+    title = tasks.str.strip().str.split("\n").str[0].str.strip("# ").str.lower()
+    db.register("titles", pd.DataFrame({"task": tasks, "code": range(len(tasks))}))
     query = """
-    select source, trajectory_id, step, command, author, model, harness, "group",
-           case when source = 'nemotron_terminal_corpus' then task end as task,
-           coalesce(json_extract_string(extra, '$.entered'), '') = 'false' as not_entered
-    from read_parquet($files, union_by_name = true)
-    where coalesce(json_extract_string(extra, '$.canary'), '') != 'true' and not regexp_matches(command, $canary)
+    select r.source, r.trajectory_id, r.step, r.command, r.author, r.model, r.harness, r."group", t.code as title,
+           coalesce(json_extract_string(r.extra, '$.entered'), '') = 'false' as not_entered
+    from raw r left join titles t on r.task = t.task
+    where coalesce(json_extract_string(r.extra, '$.canary'), '') != 'true' and not regexp_matches(r.command, $canary)
+    order by r.source, r.trajectory_id, r.step
     """
-    rows = duckdb.execute(query, {"files": sources.loc[sources["kept"], "path"].tolist(), "canary": views.CANARY}).df()
+    rows = db.execute(query, {"canary": views.CANARY}).df()
     print(f"dropping {rows['not_entered'].sum():,} keystroke rows that never ran")
     rows = rows[~rows["not_entered"]].drop(columns="not_entered")
     assert rows["source"].map(use).eq("train").all()
     skill = rows["source"].eq("nemotron_terminal_corpus") & rows["group"].str.startswith("skill_based_")
-    title = rows.loc[skill, "task"].str.strip().str.split("\n").str[0].str.strip("# ").str.lower()
-    rows.loc[skill, "group"] = "nemotron_skill:" + title
-    print(f"{len(rows):,} commands; nemotron skill tasks: {title.nunique():,} titles")
-    return rows.drop(columns="task"), sources.drop(columns="path")
+    titles = rows.loc[skill, "title"].map(title).astype(object)  # code -> title; NaN without task text, as before
+    rows.loc[skill, "group"] = "nemotron_skill:" + titles
+    print(f"{len(rows):,} commands; nemotron skill tasks: {titles.nunique():,} titles")
+    return rows.drop(columns="title"), sources.drop(columns="path")
 
 
 def make_windows(rows: pd.DataFrame, c: dict) -> pd.DataFrame:
@@ -473,19 +480,22 @@ class Replication:
         tokenizer.save_pretrained(mlm_dir)
         pd.DataFrame(trainer.state.log_history).to_csv(self.run_dir / "mlm_log.csv", index=False)
 
-    def check_lengths(self, tokenizer) -> None:
+    def check_lengths(self, tokenizer, batch: int = 4096) -> None:
         """Token lengths of every window (`n_tokens` in all_windows.parquet), and an upper bound on the abnormal
         labels that truncation to MAX_LEN tokens could change (summary.json)."""
         path = self.run_dir / "all_windows.parquet"
         windows = pd.read_parquet(path)
         max_len = self.c["MAX_LEN"]
-        encoded = tokenizer(windows["text"].tolist(), return_offsets_mapping=True)
-        n_tokens = pd.Series([len(ids) for ids in encoded["input_ids"]])
-        abnormal = (windows["class"] == "abnormal").to_numpy()
-        flipped = 0
-        for i in np.flatnonzero(abnormal & (n_tokens > max_len).to_numpy()):
-            seen_end = encoded["offset_mapping"][i][max_len - 2][1]  # end of the last text token the model sees
-            flipped += len(keywords_in(truncate(windows["text"].iloc[i], seen_end))) < 3
+        texts, abnormal = windows["text"].tolist(), (windows["class"] == "abnormal").to_numpy()
+        n_tokens, flipped = [], 0
+        for start in range(0, len(texts), batch):  # in batches: every window's ids and offsets at once take tens of GB
+            encoded = tokenizer(texts[start : start + batch], return_offsets_mapping=True)
+            lengths = [len(ids) for ids in encoded["input_ids"]]
+            for j in np.flatnonzero(abnormal[start : start + batch] & (np.array(lengths) > max_len)):
+                seen_end = encoded["offset_mapping"][j][max_len - 2][1]  # end of the last text token the model sees
+                flipped += len(keywords_in(truncate(texts[start + j], seen_end))) < 3
+            n_tokens += lengths
+        n_tokens = pd.Series(n_tokens)
         windows["n_tokens"] = n_tokens.to_numpy()
         windows.to_parquet(path, index=False)
         over = float((n_tokens > max_len).mean())
