@@ -15,7 +15,7 @@ import pandas as pd
 import pytest
 
 from rogue_authorship import MODEL, release
-from rogue_data import scrub_load
+from rogue_data.scrub import SCRUBBER_VERSION
 
 RUN = "20991231-000000"
 TAG = f"authorship-{RUN}"
@@ -336,7 +336,7 @@ def test_releases_are_records():
 @pytest.mark.parametrize("tag", list(release.RELEASES))
 def test_releases_were_scrubbed_by_this_scrubber(tag):
     """A pinned release's scrubber is the one in this tree: its training text is what serving's scrub produces."""
-    assert release.RELEASES[tag]["scrubber_version"] == scrub_load.load(allow_stub=False).version
+    assert release.RELEASES[tag]["scrubber_version"] == SCRUBBER_VERSION
 
 
 def test_runs_dir_from_env(tmp_path):

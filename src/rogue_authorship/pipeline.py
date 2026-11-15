@@ -183,9 +183,9 @@ class Pipeline:
         served models' names and files."""
         out = {"git": git("describe", "--always", "--dirty"), "code_sha256": views.code_sha256()}
         if self.config["data"].get("scrub", True):
-            from rogue_data.scrub_load import load as load_scrubber
+            from rogue_data.scrub import SCRUBBER_VERSION
 
-            out["SCRUBBER_VERSION"] = load_scrubber(allow_stub=False).version
+            out["SCRUBBER_VERSION"] = SCRUBBER_VERSION
         else:
             out["SCRUBBER_VERSION"] = None
         if (sources := configs.sources(self.config)) is not None:

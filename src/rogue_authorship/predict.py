@@ -41,10 +41,10 @@ class Predictor:
         self.run_dir = Path(run_dir)
         self.config = json.loads((self.run_dir / "config.json").read_text())
         if version := self.config.get("SCRUBBER_VERSION"):
-            from rogue_data.scrub_load import load
+            from rogue_data.scrub import SCRUBBER_VERSION
 
-            if (installed := load(allow_stub=False).version) != version:
-                raise ValueError(f"run was trained with scrubber {version}, but {installed} is installed")
+            if version != SCRUBBER_VERSION:
+                raise ValueError(f"run was trained with scrubber {version}, but {SCRUBBER_VERSION} is installed")
         self.kind = self.config.get("MODELS_SERVE", models.SERVING_KIND)
         if self.kind is None:
             raise ValueError(f"{self.run_dir} serves no model (its config has [models] serve = none)")
