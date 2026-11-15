@@ -13,12 +13,13 @@ git diff --stat data/index         # empty: your builds match the committed hash
 just authorship-train configs/authorship/smoke.toml        # every stage in a few minutes; metrics mean nothing
 # no GPU? the same smoke with the CPU models only:
 #   CUDA_VISIBLE_DEVICES= just authorship-train configs/authorship/smoke.toml --set 'models.kinds=["probes", "tfidf"]' --set models.serve=none
-just authorship-train configs/authorship/distilbert.toml   # the released model (GPU, about an hour)
+just authorship-train configs/authorship/distilbert.toml   # a new run with the release's settings (GPU, about an hour)
+just authorship-train configs/authorship/release-20261114-153013.toml   # the release itself, on its 22 tables
 just models-pack <run>             # a run name or dir; then see releases.md
 ```
 
 - `data/index/<source>.json` pins each raw table's sha256. If `git diff data/index` shows a change, an upstream download moved and your run will not match ours; check the source's notes in `data/SOURCES.md`.
-- **Which tables a run reads.** `distilbert.toml` names the release's 22 sources in `data.sources`, so a fresh clone rebuilds the release's views even when it has built more tables (such as eval-only `lastraj_v3`); a listed source without a table is an error with a `just data` hint. With `data.sources = "none"` a run reads every table in `data/processed/` and `data/local/` except `baseline`'s, and records what it found in `config.json`'s `sources`; a missing source is then skipped, except an `eval_only` one, which is an error: its sessions pull the components they link to into test, so without it the split changes. A config that names its sources may leave an `eval_only` source out on purpose; that is printed.
+- **Which tables a run reads.** `distilbert.toml` and `smoke.toml` have `data.sources = "none"`: a run reads every table in `data/processed/` and `data/local/` except `baseline`'s, and records what it found in `config.json`'s `sources`; a missing source is then skipped, except an `eval_only` one, which is an error: its sessions pull the components they link to into test, so without it the split changes. So on a clone without a `lastraj_v3` table they stop until `just data` builds it. `release-20261114-153013.toml` names the release's 22 sources in `data.sources`, so it rebuilds the release's views even when more tables exist (views_sha256 `7929ae125b7b1f05`); a listed source without a table is an error with a `just data` hint. A config that names its sources may leave an `eval_only` source out on purpose, as that one leaves out `lastraj_v3`; that is printed. Use it to rebuild or resume the release, not for new runs: without `lastraj_v3` the split keeps LinuxArena sessions linked to it in train and dev ([model.md](model.md), Limitations).
 - **Hardware.** Views, probes, TF-IDF and the audit run on the CPU. `hf_classifier` and `setfit` need a CUDA GPU with bf16 (Ampere or newer). Building the views loads about 3.6M rows (`max_ai_trajectories` = 20k per AI source) and peaks at about 14 GB RSS (13.8 GB measured on the release's config). The `baselines` stage peaks higher, at about 21 GB, because TF-IDF is fit on all 1.73M train commands, not on a sample (measured: 21.2 GB, 3 min for commands and 1 min for windows). Plan for 24 GB of RAM, and don't run several builds or runs in parallel.
 
 ## Walkthrough: what a run does
@@ -68,7 +69,8 @@ All are `uv run python -m rogue_authorship <command>` wrapped by just recipes (`
 
 | Config | What |
 |---|---|
-| `distilbert.toml` | The released model; values identical to run `20261114-153013` |
+| `distilbert.toml` | The template for new runs: the release's settings, reading every table found |
+| `release-20261114-153013.toml` | `extends = "distilbert.toml"` with the 22 sources run `20261114-153013` read: rebuilds the default release |
 | `smoke.toml` | `extends = "distilbert.toml"` with the smoke settings |
 | `liu_buford.toml`, `liu_buford_smoke.toml` | The Liu & Buford replication |
 
@@ -138,7 +140,7 @@ One module, one registry entry, one config: subclass `models.base.Model` (`names
 | `tfidf_commands.joblib`, `tfidf_windows.joblib` | Fitted TF-IDF pipelines | yes |
 | `audit/`, `plots/` | Shortcut audit tables and plots | no |
 
-Runs trained by the old training notebook (`notebooks/02_authorship.ipynb`, since removed; it trained the default release) have `config.json` but no `config.resolved.toml` or `meta.json`; they still load, pack, audit and resume (`--run` compares their flat keys). If one lacks the TF-IDF joblibs, `just authorship-train <its config> --run <run> --stages baselines` fits them, building the views first if the run dir lacks them (`configs/authorship/distilbert.toml` matches run 20261114-153013; for other runs `--set` the values that differ from its `config.json`); the next plain resume re-scores them. A pulled release cannot be refit (it is read-only); both pinned releases ship their TF-IDF baselines.
+Runs trained by the old training notebook (`notebooks/02_authorship.ipynb`, since removed; it trained the default release) have `config.json` but no `config.resolved.toml` or `meta.json`; they still load, pack, audit and resume (`--run` compares their flat keys). If one lacks the TF-IDF joblibs, `just authorship-train <its config> --run <run> --stages baselines` fits them, building the views first if the run dir lacks them (`configs/authorship/release-20261114-153013.toml` matches run 20261114-153013; for other runs `--set` the values that differ from its `config.json`); the next plain resume re-scores them. A pulled release cannot be refit (it is read-only); both pinned releases ship their TF-IDF baselines.
 
 ## Seeds and reproducibility
 
