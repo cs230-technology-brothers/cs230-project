@@ -265,3 +265,11 @@ def test_serving_refuses_pickled_kinds(run):
     assert Predictor(run_dir).kind == "tfidf"  # analysis may load pickles
     with pytest.raises(ValueError, match="whose files are pickles: a server loads only pickle-free kinds"):
         Predictor(run_dir, serving=True)
+
+
+def test_dev_thresholds_need_both_labels():
+    from rogue_authorship.metrics import dev_thresholds
+
+    assert set(dev_thresholds([0, 1, 1], [0.1, 0.8, 0.9], 0.5)) == {"f1", "fpr"}
+    with pytest.raises(ValueError, match="human and AI"):
+        dev_thresholds([1, 1], [0.8, 0.9], 0.01)
