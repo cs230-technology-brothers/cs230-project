@@ -16,7 +16,7 @@ A release `authorship-<run>` has a single asset, `authorship-<run>.tar.gz`, whic
 |---|---|
 | `config.json` | Cleaning settings (masks, limits, `WINDOW`), `MAX_LEN`, sources, seed, git commit |
 | `results.csv` | Metrics and the dev thresholds that `Predictor` reads |
-| `predictions/*.parquet` | Held-out scores (`id, split, source, label, score`, no text) for the scorecard in notebook 02 |
+| `predictions/*.parquet` | Held-out scores (`id, split, source, label, score`, no text) for the scorecard in notebook 02. `id` is `source/trajectory_id/step` for every dev, test and eval_only row, including local-only sources such as `dataclaw_claude_code` (`redistribute = false`): the asset holds their session ids, steps, splits and scores. Whether to drop or hash those ids before packing is the data owner's call (a re-pack needs a new tag) |
 | `tfidf_commands.joblib`, `tfidf_windows.joblib` | TF-IDF baselines, if the run dir has them (the `baselines` stage saves them; `--stages baselines` fits them for older local runs) |
 | `<unit>__distilbert_distilbert-base-cased/{config.json, model.safetensors, tokenizer.json, tokenizer_config.json}` | Both fine-tuned models |
 
