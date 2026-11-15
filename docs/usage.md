@@ -1,17 +1,17 @@
 # Using the models
 
-Score shell commands with the released models from the command line, the notebooks or Python. All commands run from `project/` and need the project environment (`uv sync`) and access to the release (`gh auth login`; see [releases.md](releases.md)). The first use downloads the default release, `authorship-20261114-153013`.
+Score shell commands with the released models from the command line, the notebooks or Python. All commands run from the repository root and need the project environment (`uv sync`) and access to the release (`gh auth login`; see [releases.md](releases.md)). The first use downloads the default release, `authorship-20261114-153013`.
 
 ## Command line
 
 ```bash
-just predict                          # paste commands, then Ctrl-D on an empty line
-just predict --file session.txt       # read from a file (relative to project/)
-just predict --mode one               # score the whole input as ONE command
-just predict --run runs/authorship/<run>   # another run dir or pinned release tag
+just authorship-predict                               # paste commands, then Ctrl-D on an empty line
+just authorship-predict --file session.txt            # read from a file (relative to the repository root)
+just authorship-predict --mode one                    # score the whole input as ONE command
+just authorship-predict --run runs/authorship/<run>   # another run dir or pinned release tag
 ```
 
-`just predict` runs `uv run python -m rogue_authorship predict`. Options:
+`just authorship-predict` runs `uv run python -m rogue_authorship predict`. Options:
 
 | Option | Default | Meaning |
 |---|---|---|
@@ -21,7 +21,7 @@ just predict --run runs/authorship/<run>   # another run dir or pinned release t
 
 ### Example
 
-A short human session, run from `project/`:
+A short human session, run from the repository root:
 
 ```bash
 printf 'ls\ncd Downloads/\nls -l\ntar xzvf node-v20.11.1-linux-x64.tar.gz\nsl\nman tar\ncd ..\nvim .bashrc\nsource ~/.bashrc\n' \
@@ -92,7 +92,7 @@ Limitations:
 
 ## Notebooks
 
-### `03_test_authorship.ipynb`: test a run (no data needed)
+### `02_test_authorship.ipynb`: test a run (no data needed)
 
 It needs only the release (`RUN = None` in §1 is the default release; set `RUN` to a tag or a run dir to test another run).
 
@@ -104,11 +104,11 @@ It needs only the release (`RUN = None` in §1 is the default release; set `RUN`
 | 4 Try it | `predict(text, mode)` on example pastes (use raw strings, `r"""..."""`) and an interactive widget with an "auto split" / "one command" toggle |
 | 5 Robustness | Minimal pairs (`2>&1`, sandbox path, typo, quoting, `\| head`, comment) and whether each edit flips the alert verdict |
 
-`02_train_authorship.ipynb` shows how the commands model is trained; see [training.md](training.md).
+To train a run, see [training.md](training.md).
 
 ## Python
 
-Run from `project/` (for example `uv run python`, or a notebook on the project kernel):
+Run from the repository root (for example `uv run python`, or a notebook on the project kernel):
 
 ```python
 from rogue_authorship import MODEL, read_thresholds, verdict

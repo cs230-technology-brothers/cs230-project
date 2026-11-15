@@ -16,7 +16,7 @@ A release `authorship-<run>` has a single asset, `authorship-<run>.tar.gz`, whic
 |---|---|
 | `config.json` | Cleaning settings (masks, limits, `WINDOW`), `MAX_LEN`, sources, seed, git commit |
 | `results.csv` | Metrics and the dev thresholds that `Predictor` reads |
-| `predictions/*.parquet` | Held-out scores (`id, split, source, label, score`, no text) for the scorecard in notebook 03 |
+| `predictions/*.parquet` | Held-out scores (`id, split, source, label, score`, no text) for the scorecard in notebook 02 |
 | `tfidf_commands.joblib`, `tfidf_windows.joblib` | TF-IDF baselines, if the run dir has them (the `baselines` stage saves them; `--stages baselines` fits them for older local runs) |
 | `<unit>__distilbert_distilbert-base-cased/{config.json, model.safetensors, tokenizer.json, tokenizer_config.json}` | Both fine-tuned models |
 
@@ -59,7 +59,7 @@ flowchart TD
 ```
 
 - The tarball is cached in `runs/releases/` and the run lands in `runs/authorship/<run>/`. Both are under `runs/`, which is gitignored. `ROGUE_RUNS_DIR` moves that root (the server's models volume).
-- `just predict`, `just authorship-views` and notebook 03 call `ensure_run()` themselves. A plain `just predict` pulls the default release on first use.
+- `just authorship-predict`, `just authorship-views` and notebook 02 call `ensure_run()` themselves. A plain `just authorship-predict` pulls the default release on first use.
 - In Python or a notebook:
 
   ```python
@@ -90,7 +90,7 @@ Train the run (see [training.md](training.md)) from a config with `encoder.base_
    uv run python -c "from rogue_authorship.release import extract; print(extract('runs/releases/authorship-<run>.tar.gz', '/tmp/release-test'))"
    ```
 
-   Then run `notebooks/03_test_authorship.ipynb` with `RUN = "/tmp/release-test/<run>"`, or `just predict --run /tmp/release-test/<run>`.
+   Then run `notebooks/02_test_authorship.ipynb` with `RUN = "/tmp/release-test/<run>"`, or `just authorship-predict --run /tmp/release-test/<run>`.
 
 3. **Pin.** In `src/rogue_authorship/release.py`, add `"authorship-<run>": {"sha256": "<sha256>", "scrubber_version": "<SCRUBBER_VERSION of the training scrubber>"}` to `RELEASES`. Set `DEFAULT_RELEASE` to the new tag if it should become the default. For the server, also add the release's unwrap table `src/rogue_server/unwrap/<tag>.json` (an empty `rules` list is valid) and run `just server-calibrate <tag>` to write `src/rogue_server/calibration/<tag>.json` (needs the local run dir with `commands.parquet`).
 
@@ -104,14 +104,14 @@ Train the run (see [training.md](training.md)) from a config with `encoder.base_
 
    This verifies the local asset against the pinned SHA256, then runs `gh release create authorship-<run> <asset> --repo cs230-technology-brothers/cs230-project --title "Authorship models <run>" --notes-file <notes> --target <HEAD>`.
 
-Teammates then pull the new commit and run `just models-pull` (or just `just predict`).
+Teammates then pull the new commit and run `just models-pull` (or just `just authorship-predict`).
 
 ## Integrity
 
 - **Pinned SHA256.** `ensure_run()` only accepts tags listed in `RELEASES`, and verifies the tarball against the pinned digest before extracting. If a cached tarball has the wrong digest, the release is downloaded again. If the fresh download is also wrong, it raises `ValueError`. `publish()` refuses to upload an asset that doesn't match its pin.
 - **Safe extraction.** `extract()` requires exactly one top-level directory that doesn't exist yet, and extracts with tarfile's `"data"` filter (no absolute paths, no `..`, no links that leave the destination) into a temporary directory, then renames it into place. An interrupted extraction never leaves a half-filled run dir.
 - **Manifest.** Extraction writes `MANIFEST.sha256` (the SHA256 of every file, read from the verified tarball) into the run dir. `verify_run(run_dir)`, or `ensure_run(tag, verify=True)`, checks the run dir against it and raises `IntegrityError` on a missing manifest, a missing, extra, symlinked or non-regular file, or a SHA256 mismatch. The server always verifies. For a release unpacked before manifests existed, `just models-manifest <tag>` checks the run dir file for file against the pinned tarball in `runs/releases/` and writes the manifest; a training run dir (with views, checkpoints and logs) is refused, so pull the release into a clean `ROGUE_RUNS_DIR` instead.
-- **joblib is pickle.** `tfidf_*.joblib` files are loaded with `joblib.load`, which can run arbitrary code, so `Predictor` loads them only with `tfidf=True` (the CLI and notebooks; never the server). The server builds `Predictor(..., serving=True)`, which refuses TF-IDF and any model kind that is not pickle-free (`Model.pickle_free`; only `hf_classifier`, so a SetFit or TF-IDF `serve` kind can be packed and used with `just predict` but not served). Load them only from pinned releases or runs you trained yourself, so don't point `--run` at a directory from an untrusted source. The DistilBERT weights load from `safetensors` only (`use_safetensors=True`) and the tokenizers are JSON, neither of which runs code.
+- **joblib is pickle.** `tfidf_*.joblib` files are loaded with `joblib.load`, which can run arbitrary code, so `Predictor` loads them only with `tfidf=True` (the CLI and notebooks; never the server). The server builds `Predictor(..., serving=True)`, which refuses TF-IDF and any model kind that is not pickle-free (`Model.pickle_free`; only `hf_classifier`, so a SetFit or TF-IDF `serve` kind can be packed and used with `just authorship-predict` but not served). Load them only from pinned releases or runs you trained yourself, so don't point `--run` at a directory from an untrusted source. The DistilBERT weights load from `safetensors` only (`use_safetensors=True`) and the tokenizers are JSON, neither of which runs code.
 
 ## Troubleshooting
 

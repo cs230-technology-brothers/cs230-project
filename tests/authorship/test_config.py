@@ -35,7 +35,7 @@ def test_set_parses_toml_values():
 
 
 def test_distilbert_matches_the_release_run_config():
-    """configs/authorship/distilbert.toml is run 20261114-153013's config (notebook 02's config.json keys)."""
+    """configs/authorship/distilbert.toml is run 20261114-153013's config (the old notebook's config.json keys)."""
     flat = json.loads(json.dumps(cfg.flat(cfg.load(DISTILBERT))))
     legacy = list(cfg.FLAT.values())
     assert list(flat)[: len(legacy)] == legacy

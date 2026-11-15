@@ -71,7 +71,7 @@ flowchart TB
     BB --> H2["Head: author label<br/>human / AI<br/>(distilbert.toml, released)"]
 ```
 
-| | Liu & Buford replication (01) | Authorship (02, released run) |
+| | Liu & Buford replication (notebook 01) | Authorship (released run) |
 |---|---|---|
 | Label | Keyword count, 0 vs ≥ 3 | `author`: 0 = human, 1 = AI |
 | Rows | All `use=train` sources | Rows with `author` human or ai; `eval_only` sources only scored, never trained on |
@@ -276,7 +276,7 @@ How to read the numbers:
 
 The window model was not evaluated on a matched subset (`results.csv` has no windows `test_matched` rows).
 
-**Previous release.** `authorship-20261024-131347` is still pinned in `RELEASES` and can be pulled (`just models-pull authorship-20261024-131347`, or `just predict --run authorship-20261024-131347`). It was trained on older data, with masks that have no left boundary, and its headline test AUROC is 0.998 on commands. Its eval_only held AI rows only, so its numbers are not comparable with eval_only here.
+**Previous release.** `authorship-20261024-131347` is still pinned in `RELEASES` and can be pulled (`just models-pull authorship-20261024-131347`, or `just authorship-predict --run authorship-20261024-131347`). It was trained on older data, with masks that have no left boundary, and its headline test AUROC is 0.998 on commands. Its eval_only held AI rows only, so its numbers are not comparable with eval_only here.
 
 ## Limitations
 

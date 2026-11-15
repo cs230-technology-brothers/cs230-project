@@ -1,6 +1,6 @@
 # Training a run
 
-Training lives in the `rogue_authorship` package and is driven by a TOML config. `just authorship-train <config>` builds the training views, fits the baselines, fine-tunes the transformers, scores everything and runs the shortcut audit. Each run writes one directory, `runs/authorship/<run>/`. The notebooks write no run dir: `02_train_authorship.ipynb` walks through how the commands model is trained (the same package code, smoke-size by default), and `03_test_authorship.ipynb` tests a run or release and scores your own commands. To only *use* trained models, see [usage.md](usage.md). To share a run, see [releases.md](releases.md).
+Training lives in the `rogue_authorship` package and is driven by a TOML config. `just authorship-train <config>` builds the training views, fits the baselines, fine-tunes the transformers, scores everything and runs the shortcut audit. Each run writes one directory, `runs/authorship/<run>/`. [Walkthrough](#walkthrough-what-a-run-does) below follows one run step by step, and `notebooks/02_test_authorship.ipynb` tests a finished run or release and scores your own commands. To only *use* trained models, see [usage.md](usage.md). To share a run, see [releases.md](releases.md).
 
 ## From a fresh clone
 
@@ -20,6 +20,29 @@ just models-pack <run>             # then see releases.md
 - `data/index/<source>.json` pins each raw table's sha256. If `git diff data/index` shows a change, an upstream download moved and your run will not match ours; check the source's notes in `data/SOURCES.md`. A missing source (for example a gated download) is skipped and printed; the run is still valid, but its `data_sha256` differs from ours.
 - **Hardware.** Views, probes, TF-IDF and the audit run on the CPU. `hf_classifier` and `setfit` need a CUDA GPU with bf16 (Ampere or newer). Building the views loads about 3.6M rows (`max_ai_trajectories` = 20k per AI source) and peaks at about 12 GB RSS; don't run several builds or runs in parallel.
 
+## Walkthrough: what a run does
+
+`just authorship-train configs/authorship/smoke.toml` goes through every step below in a few minutes (it needs the raw tables of `just data`, and a GPU for the transformers; the CPU-only variant is above). Each step names the code it runs, the same code the full config runs.
+
+1. **Config** (`rogue_authorship.config`). `config.load` resolves the TOML file (`extends`, `--smoke`, then `--set`) and checks every value's type against `distilbert.toml`. `config.flat` gives the UPPER_CASE keys the code reads, and `Pipeline.computed()` adds what the checkout decides: the masks, the scrubber version, the served models' files and, if the config names them (`data.sources`), the sources. All of it goes to the run's `config.json`, the resolved config to `config.resolved.toml`.
+2. **Load** (`views.load_rows`, stage `views`). `check_restrictions` first refuses a config that would train on a source whose publisher restricts its use. Then every table of `data.sources` (all built tables if the config names none, except `baseline`) is read: one row per command typed into a terminal, labelled by `author`, without benchmark canaries, keystrokes that never ran, input to a running program or key presses, and with at most `max_ai_trajectories` AI trajectories per source. An `eval_only` source without a table is an error, unless `data.sources` leaves it out on purpose (then it is printed).
+3. **Clean and split** (`views.clean_rows`, `views.split_rows`). `text.clean` scrubs secrets, masks sandbox paths and harness giveaways, replaces digit runs with `0` and truncates; serving cleans with the same function. Trajectories that share a group, a task, a task title (Nemotron skill tasks), a one-command text or a SWE instance are linked, and each linked component goes to train, dev or test by a hash of `salt` and its first member, so near-duplicate tasks never straddle train and test. A component with an `eval_only` session goes to test, and the `eval_only` rows to their own split.
+4. **Units** (`views.make_units`). The `commands` view (one row per command) and the `windows` view (20 consecutive commands), each deduplicated: duplicates within a split, train texts found under both labels, and held-out texts already in train are dropped. They are saved as `commands.parquet` and `windows.parquet`; the rest of the run reads only these.
+5. **Baselines** (stage `baselines`): the one-feature probes and hashed TF-IDF + logistic regression, per unit.
+6. **Fine-tuning** (stage `models`, `models/hf_classifier.py`). `distilbert-base-cased` gets a new 2-label head. `finetune_sample` keeps every human train row and at most `ai_per_human` AI rows per human row; `class_weights` and `weighted_loss` weight the cross-entropy inversely to class frequency; dev is scored after each epoch (`dev_auroc`) and the epoch with the best dev AUROC is kept (`training_args`). The commands and windows models are trained the same way, one after the other; SetFit adds a few-shot windows model for comparison.
+7. **Evaluate** (stage `evaluate`, `metrics.py`). Every model scores dev, test and eval-only. P(AI) is the softmax of the logits. Both thresholds come from dev (alert: at most `max_fpr` of dev's humans flagged; balanced: best dev macro F1) and are applied unchanged to test, the matched subsets, eval-only and each held-out source: `results.csv`, `predictions/`. For reference, the full config gives test AUROC 0.998 and TPR 0.961 at FPR 0.009 on commands (release `authorship-20261114-153013`); smoke numbers only check the code.
+8. **Audit** (stage `audit`): the shortcut checks of [the table below](#stages).
+
+Then test the run: open `notebooks/02_test_authorship.ipynb` with `RUN = "runs/authorship/<run>"`, or `just authorship-predict --run runs/authorship/<run>`. To look at what the model was trained on:
+
+```python
+import pandas as pd
+
+commands = pd.read_parquet("runs/authorship/<run>/commands.parquet")
+print(pd.crosstab(commands["split"], commands["label"]))  # label 0 = human, 1 = AI
+print(commands.sample(5, random_state=0)[["source", "text", "label", "split"]])
+```
+
 ## Commands
 
 All are `uv run python -m rogue_authorship <command>` wrapped by just recipes (`--help` on each):
@@ -31,7 +54,7 @@ All are `uv run python -m rogue_authorship <command>` wrapped by just recipes (`
 | `just authorship-compare <runA> <runB>` | Two runs' metrics side by side; refused unless both read the same data and built the same views |
 | `just authorship-views [<run>]` | Rebuild a run's (or a release's) training views from your raw tables ([below](#rebuilding-views-for-an-existing-run)) |
 | `just liu-buford-train <config.toml> [same flags]` | The Liu & Buford replication ([below](#the-liu--buford-replication)) |
-| `just models-pack <run>`, `just models-publish <tag>`, `just predict` | Releases and scoring ([releases.md](releases.md), [usage.md](usage.md)) |
+| `just models-pack <run>`, `just models-publish <tag>`, `just authorship-predict` | Releases and scoring ([releases.md](releases.md), [usage.md](usage.md)) |
 
 - `--smoke` applies the pipeline's smoke config (`configs/authorship/smoke.toml`: 2% of each source's trajectories, 1 epoch of at most 20 steps, `setfit.n = [16]`, 100 bootstrap resamples) to any config, and appends `-smoke` to its name.
 - The config path comes first: `just authorship-train --smoke` is refused with a usage line.
@@ -63,7 +86,7 @@ The tables of `distilbert.toml`; each key is commented there:
 | `[setfit]` | `n` (windows per class), `batch_size`, `body_lr`, `iterations` |
 | `[audit]` | `n_boot`, `k` (session prefix lengths) |
 
-> **The served model name.** `rogue_authorship.MODEL` is `"distilbert_distilbert-base-cased"`, the name of `hf_classifier` on that hub model. Releases record their served models (`SERVE_NAMES`, `SERVE_FILES` in `config.json`) and `Predictor` loads those, but the server's calibration still looks up `MODEL`; a run with another encoder or `serve` kind can be packed and used with `just predict`, not yet served. `serve` must name a kind with one model per unit that has files to ship (`hf_classifier` or `tfidf`, not `probes` or `setfit`), and the server (`Predictor(serving=True)`) loads only pickle-free kinds (`Model.pickle_free`: `hf_classifier`), never joblib or SetFit pickles.
+> **The served model name.** `rogue_authorship.MODEL` is `"distilbert_distilbert-base-cased"`, the name of `hf_classifier` on that hub model. Releases record their served models (`SERVE_NAMES`, `SERVE_FILES` in `config.json`) and `Predictor` loads those, but the server's calibration still looks up `MODEL`; a run with another encoder or `serve` kind can be packed and used with `just authorship-predict`, not yet served. `serve` must name a kind with one model per unit that has files to ship (`hf_classifier` or `tfidf`, not `probes` or `setfit`), and the server (`Predictor(serving=True)`) loads only pickle-free kinds (`Model.pickle_free`: `hf_classifier`), never joblib or SetFit pickles.
 
 ## Stages
 
@@ -99,7 +122,7 @@ One module, one registry entry, one config: subclass `models.base.Model` (`names
 | Path | What | In a release? |
 |---|---|---|
 | `config.resolved.toml` | The config as run (extends, `--smoke` and `--set` applied) | no |
-| `config.json` | Its flat UPPER_CASE keys (as the old notebook 02 wrote them; releases, `Predictor` and the server read them), plus `git` and `code_sha256` (of the session that created the run; resuming keeps them), `SCRUBBER_VERSION`, `sources`, `data_sha256`, `masks`, `SERVE_NAMES`, `SERVE_FILES` | yes |
+| `config.json` | Its flat UPPER_CASE keys (as the old training notebook wrote them; releases, `Predictor` and the server read them), plus `git` and `code_sha256` (of the session that created the run; resuming keeps them), `SCRUBBER_VERSION`, `sources`, `data_sha256`, `masks`, `SERVE_NAMES`, `SERVE_FILES` | yes |
 | `meta.json` | git sha, code and data hashes (the first session's), the views' hash, seed, host, and every session's argv, stages, start and end time, git sha, dirty flag and code hash | no |
 | `commands.parquet`, `windows.parquet`, `sequences.parquet`, `pretrain_corpus.parquet` | Training views | no (text from sources we may not redistribute) |
 | `results.csv` | One row per (unit, model, subset): metrics and the dev thresholds `t_f1`, `t_fpr` | yes |
@@ -113,7 +136,7 @@ One module, one registry entry, one config: subclass `models.base.Model` (`names
 | `tfidf_commands.joblib`, `tfidf_windows.joblib` | Fitted TF-IDF pipelines | yes |
 | `audit/`, `plots/` | Shortcut audit tables and plots | no |
 
-Runs trained by the old notebook 02 have `config.json` but no `config.resolved.toml` or `meta.json`; they still load, pack, audit and resume (`--run` compares their flat keys). If one lacks the TF-IDF joblibs, `just authorship-train <its config> --run <run> --stages baselines` fits them, building the views first if the run dir lacks them (`configs/authorship/distilbert.toml` matches run 20261114-153013; for other runs `--set` the values that differ from its `config.json`); the next plain resume re-scores them. A pulled release cannot be refit (it is read-only); both pinned releases ship their TF-IDF baselines.
+Runs trained by the old training notebook (`notebooks/02_authorship.ipynb`, since removed; it trained the default release) have `config.json` but no `config.resolved.toml` or `meta.json`; they still load, pack, audit and resume (`--run` compares their flat keys). If one lacks the TF-IDF joblibs, `just authorship-train <its config> --run <run> --stages baselines` fits them, building the views first if the run dir lacks them (`configs/authorship/distilbert.toml` matches run 20261114-153013; for other runs `--set` the values that differ from its `config.json`); the next plain resume re-scores them. A pulled release cannot be refit (it is read-only); both pinned releases ship their TF-IDF baselines.
 
 ## Seeds and reproducibility
 
