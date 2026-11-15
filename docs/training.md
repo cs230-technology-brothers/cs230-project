@@ -17,7 +17,8 @@ just authorship-train configs/authorship/distilbert.toml   # the released model 
 just models-pack <run>             # then see releases.md
 ```
 
-- `data/index/<source>.json` pins each raw table's sha256. If `git diff data/index` shows a change, an upstream download moved and your run will not match ours; check the source's notes in `data/SOURCES.md`. A missing source (for example a gated download) is skipped and printed; the run is still valid, but its `data_sha256` differs from ours.
+- `data/index/<source>.json` pins each raw table's sha256. If `git diff data/index` shows a change, an upstream download moved and your run will not match ours; check the source's notes in `data/SOURCES.md`.
+- **Which tables a run reads.** `distilbert.toml` names the release's 22 sources in `data.sources`, so a fresh clone rebuilds the release's views even when it has built more tables (such as eval-only `lastraj_v3`); a listed source without a table is an error with a `just data` hint. With `data.sources = "none"` a run reads every table in `data/processed/` and `data/local/` except `baseline`'s, and records what it found in `config.json`'s `sources`; a missing source is then skipped, except an `eval_only` one, which is an error: its sessions pull the components they link to into test, so without it the split changes. A config that names its sources may leave an `eval_only` source out on purpose; that is printed.
 - **Hardware.** Views, probes, TF-IDF and the audit run on the CPU. `hf_classifier` and `setfit` need a CUDA GPU with bf16 (Ampere or newer). Building the views loads about 3.6M rows (`max_ai_trajectories` = 20k per AI source) and peaks at about 12 GB RSS; don't run several builds or runs in parallel.
 
 ## Walkthrough: what a run does
@@ -75,7 +76,7 @@ The tables of `distilbert.toml`; each key is commented there:
 
 | Table | Keys |
 |---|---|
-| `[data]` | `smoke`, `smoke_frac`, `window`, `max_cmd_chars`, `max_window_chars`, `mask`, `scrub`, `salt`, `max_ai_trajectories`, `eval_only`, `baseline`; `[data.fractions]`, `[data.namespaces]` |
+| `[data]` | `smoke`, `smoke_frac`, `window`, `max_cmd_chars`, `max_window_chars`, `mask`, `scrub`, `salt`, `max_ai_trajectories`, `eval_only`, `baseline`, `sources` (the tables to read; `"none"`: every one found); `[data.fractions]`, `[data.namespaces]` |
 | `[models]` | `kinds` (the model kinds to train, in `rogue_authorship.models.KINDS`), `serve` (the kind `Predictor` and releases use) |
 | `[eval]` | `max_fpr` (the alert threshold flags at most this share of dev's human rows) |
 | `[tfidf]` | `ngrams`, `hash_features` |

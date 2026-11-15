@@ -12,6 +12,7 @@ from rogue_authorship import pipeline, views
 
 SETS = [
     "data.scrub=false",
+    "data.sources=none",
     "data.window=2",
     "data.max_ai_trajectories=none",
     'data.eval_only=["held"]',
@@ -94,6 +95,23 @@ def test_rerun_skips_and_stages_redo(run, config, capsys):
     pd.testing.assert_frame_equal(pd.read_csv(run_dir / "results.csv"), results)
     meta = json.loads((run_dir / "meta.json").read_text())
     assert [s["stages"] for s in meta["sessions"]] == [pipeline.STAGES, pipeline.STAGES, ["baselines", "evaluate"]]
+
+
+def test_config_names_its_sources(run, config, capsys):
+    """data.sources restricts the tables read and is recorded; an EVAL_ONLY source left out is only printed."""
+    named = cfg.apply_set(config, 'data.sources=["hum", "bot"]')
+    run_dir = run(named, ["views"], name="named")
+    assert json.loads((run_dir / "config.json").read_text())["sources"] == ["bot", "hum"]
+    assert set(pd.read_parquet(run_dir / "commands.parquet")["source"]) == {"bot", "hum"}
+    assert "EVAL_ONLY source(s) not in the run's sources, left out: held" in capsys.readouterr().out
+    with pytest.raises(cfg.ConfigError, match="sources"):  # resuming with other sources
+        run(cfg.apply_set(config, 'data.sources=["hum", "bot", "held"]'), ["views"], name="named")
+
+
+def test_a_missing_eval_only_table_is_an_error(run, config, data_dir):  # noqa: F811
+    (data_dir / "processed" / "held.parquet").unlink()
+    with pytest.raises(FileNotFoundError, match="no raw table for EVAL_ONLY source.s. held"):
+        run(config, ["views"])
 
 
 def test_resume_refuses_a_different_config(run, config):

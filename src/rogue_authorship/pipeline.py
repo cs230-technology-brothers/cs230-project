@@ -174,8 +174,9 @@ class Pipeline:
 
     # ----- setup
     def computed(self) -> dict:
-        """The config.json keys this checkout determines before reading data: git, code hash, scrubber, masks and
-        the served models' names and files."""
+        """The config.json keys this checkout determines before reading data: git, code hash, scrubber, the sources
+        the config names (data.sources; without it the views stage records the sources it found), masks and the
+        served models' names and files."""
         out = {"git": git("describe", "--always", "--dirty"), "code_sha256": views.code_sha256()}
         if self.config["data"].get("scrub", True):
             from rogue_data.scrub_load import load as load_scrubber
@@ -183,6 +184,8 @@ class Pipeline:
             out["SCRUBBER_VERSION"] = load_scrubber(allow_stub=False).version
         else:
             out["SCRUBBER_VERSION"] = None
+        if (sources := configs.sources(self.config)) is not None:
+            out["sources"] = sources
         out["masks"] = views.MASKS if self.config["data"]["mask"] else []
         flat = configs.flat(self.config)
         if flat["MODELS_SERVE"] is not None:  # what Predictor loads and a release must ship (release.required)
