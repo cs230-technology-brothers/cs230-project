@@ -219,7 +219,7 @@ def check_types(config: dict, reference: dict, nullable: set[str], prefix: str =
         if key not in reference:
             continue
         ref = reference[key]
-        if dotted in nullable and _null(value) is None:
+        if dotted in nullable and (_null(value) is None or _null(ref) is None):  # "none" in the reference: any type
             continue
         if isinstance(ref, dict) and isinstance(value, dict):
             check_types(value, ref, nullable, f"{dotted}.")
@@ -289,6 +289,8 @@ def validate(config: dict) -> dict:
     check_ranges(config)
     sources = _null(_get(config, "data.sources", None))
     if sources is not None:
+        if not isinstance(sources, list) or not all(isinstance(s, str) for s in sources):
+            raise ConfigError(f'data.sources must be a list of strings or "none", got {sources!r}')
         if not sources or len(set(sources)) != len(sources):
             raise ConfigError('data.sources must list distinct sources, or be "none" (every table found)')
         if both := sorted(set(sources) & set(config["data"]["baseline"])):
@@ -382,12 +384,12 @@ def _drop_null(config: dict) -> dict:
 
 
 def differences(old: dict, new: dict, prefix: str = "") -> list[str]:
-    """Dotted keys whose values differ between two nested configs (name and description ignored)."""
+    """Dotted keys whose values differ between two nested configs (name and description ignored; "none" = absent)."""
     out = []
     for key in sorted(set(old) | set(new)):
         if not prefix and key in UNCHECKED:
             continue
-        a, b = old.get(key), new.get(key)
+        a, b = _null(old.get(key)), _null(new.get(key))
         if isinstance(a, dict) and isinstance(b, dict):
             out += differences(a, b, f"{prefix}{key}.")
         elif a != b:

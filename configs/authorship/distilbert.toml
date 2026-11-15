@@ -1,6 +1,7 @@
-# `just authorship-train configs/authorship/distilbert.toml`: the released authorship model. Values identical to run
-# 20261114-153013 (release authorship-20261114-153013), which the old training notebook
-# (notebooks/02_authorship.ipynb, since removed) trained before this config existed.
+# `just authorship-train configs/authorship/distilbert.toml`: the authorship model, with the settings of release
+# authorship-20261114-153013 (run 20261114-153013, trained by the old training notebook, notebooks/02_authorship.ipynb,
+# since removed, before this config existed). It reads every table found, so it is the template for new runs; to
+# rebuild the release itself use release-20261114-153013.toml, which pins the tables that run read.
 name = "distilbert"
 description = """Human (0) vs AI (1) shell commands and 20-command windows: distilbert-base-cased fine-tuned per unit \
 on every human train row and at most 10 AI rows per human row, with probes, hashed TF-IDF and SetFit for comparison, \
@@ -32,32 +33,9 @@ eval_only = [
   "terminalbench_oracles",
 ]
 baseline = ["autoshell_v2", "sead_sft"] # prior art, never trained on; left out
-# the tables read ("none": every table in data/processed and data/local but baseline's): the release's 22 sources, so
-# the views are its views on a fresh clone with more tables (eval-only lastraj_v3 had no table then)
-sources = [
-  "dataclaw_claude_code",
-  "dcagent_nl2bash_traces",
-  "edurange_fie2024",
-  "jetbrains_swesmith",
-  "kwai_klear_swesmith",
-  "kypo_process_mining",
-  "labeled_bashbench",
-  "linuxarena_eval_aware",
-  "linuxarena_public",
-  "litecoder_terminal_sft",
-  "monitoringbench",
-  "muni_kypo_commands",
-  "nemotron_terminal_corpus",
-  "nl2bash",
-  "nl2sh_alfa",
-  "open_swe_traces",
-  "scopejudge",
-  "stackexchange_seed_answers",
-  "termgrade",
-  "terminal_wrench",
-  "terminalbench2_trajectories",
-  "terminalbench_oracles",
-]
+# the tables read: "none" reads every table in data/processed and data/local but baseline's, and an eval_only source
+# without a table is an error; a list reads those only (release-20261114-153013.toml pins the release's 22)
+sources = "none"
 
 [data.fractions]
 train = 0.8
