@@ -97,6 +97,25 @@ def test_rerun_skips_and_stages_redo(run, config, capsys):
     assert [s["stages"] for s in meta["sessions"]] == [pipeline.STAGES, pipeline.STAGES, ["baselines", "evaluate"]]
 
 
+def test_a_resume_refuses_models_fit_on_other_views(run, config, capsys):
+    run_dir = run(config)
+    used = json.loads((run_dir / pipeline.VIEWS_USED).read_text())
+    current = pipeline.views_sha256(run_dir)
+    assert used["fit"]["commands__tfidf"] == used["scored"]["windows__length"] == current
+    commands = pd.read_parquet(run_dir / "commands.parquet")  # as if the views were rebuilt by other code
+    commands.loc[commands.index[0], "text"] += " changed"
+    commands.to_parquet(run_dir / "commands.parquet", index=False)
+    with pytest.raises(ValueError, match="commands__tfidf was fit on other views.*start a new run"):
+        run(config)
+    with pytest.raises(ValueError, match="fit on other views"):
+        run(config, ["evaluate"])
+    (run_dir / pipeline.VIEWS_USED).write_text(json.dumps(used | {"fit": {}}))  # fit before records were kept
+    capsys.readouterr()
+    run(config)  # a plain resume (explicit --stages re-score anyway)
+    assert "evaluate: commands__length was scored on other views, re-scoring" in capsys.readouterr().out
+    assert json.loads((run_dir / pipeline.VIEWS_USED).read_text())["scored"]["commands__length"] != current
+
+
 def test_config_names_its_sources(run, config, capsys):
     """data.sources restricts the tables read and is recorded; an EVAL_ONLY source left out is only printed."""
     named = cfg.apply_set(config, 'data.sources=["hum", "bot"]')

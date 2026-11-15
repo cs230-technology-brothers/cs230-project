@@ -413,7 +413,8 @@ def save(out_dir: Path, views: dict[str, pd.DataFrame]) -> None:
                 pd.testing.assert_frame_equal(old, _roundtrip(frame))
             except AssertionError as error:
                 raise FileExistsError(
-                    f"{path} differs from the rebuilt {unit} view; move it away first\n{error}"
+                    f"{path} differs from the rebuilt {unit} view: start a new run (models fit on the old views "
+                    f"cannot be reused), or move it away to replace it\n{error}"
                 ) from None
             print(f"{path}: unchanged")
             continue

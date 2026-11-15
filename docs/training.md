@@ -91,7 +91,7 @@ The tables of `distilbert.toml`; each key is commented there:
 
 ## Stages
 
-`rogue_authorship.pipeline`. A plain run does every stage and skips work whose output exists, so rerunning a run dir resumes it. `evaluate` saves each model's fingerprint (sha256 of its files) in `predictions/fingerprints.json` and re-scores a model whose files changed since. Naming stages (`--stages evaluate,audit`) redoes just those: the views are rebuilt (and must equal the saved ones), CPU models are refit, every model is re-scored and every audit table rewritten. Any stage builds missing views first. Trained transformers are never refit, and a fit resumes from its `_checkpoints/` dir (a finished one restores the same model); to retrain one, delete both `<unit>__<name>/` and `<unit>__<name>_checkpoints/`, then rerun (or `--stages models,evaluate`). Reusing saved views built by other code (`code_sha256`) prints a warning; audit sections that read the raw tables (`masking`, and `session_length` for runs without `sequences.parquet`) first check them against the run's `data_sha256` and refuse changed ones.
+`rogue_authorship.pipeline`. A plain run does every stage and skips work whose output exists, so rerunning a run dir resumes it. `evaluate` saves each model's fingerprint (sha256 of its files) in `predictions/fingerprints.json` and re-scores a model whose files changed since. Naming stages (`--stages evaluate,audit`) redoes just those: the views are rebuilt (and must equal the saved ones), CPU models are refit, every model is re-scored and every audit table rewritten. Any stage builds missing views first. Trained transformers are never refit, and a fit resumes from its `_checkpoints/` dir (a finished one restores the same model); to retrain one, delete both `<unit>__<name>/` and `<unit>__<name>_checkpoints/`, then rerun (or `--stages models,evaluate`). `views_used.json` records the views (`views_sha256`) each model was fit and scored on: a model fit on other views than the run's current ones is refused (start a new run), and one scored on other views is re-scored. Runs from before that file have no record and are not checked. Reusing saved views built by other code (`code_sha256`) prints a warning; audit sections that read the raw tables (`masking`, and `session_length` for runs without `sequences.parquet`) first check them against the run's `data_sha256` and refuse changed ones.
 
 | Stage | Code | What |
 |---|---|---|
@@ -130,6 +130,7 @@ One module, one registry entry, one config: subclass `models.base.Model` (`names
 | `results_long.csv` | The same in long format: one row per (run, unit, test set, model, metric) | no |
 | `predictions/<unit>__<model>.parquet` | Held-out scores: `id, split, source, label, score` | yes |
 | `predictions/fingerprints.json` | Each scored model's fingerprint, so a refit model is re-scored | no |
+| `views_used.json` | The `views_sha256` each model was fit and scored on | no |
 | `<unit>__distilbert_<tag>/` | Fine-tuned model and tokenizer | yes, without `training_args.bin` |
 | `<unit>__distilbert_<tag>_checkpoints/`, `_log.csv` | Trainer checkpoints and log history | no |
 | `tokenizer/`, `mlm/`, `mlm_checkpoints/`, `mlm_log.csv` | Scratch tokenizer and MLM (`base_model = "none"` only) | no |

@@ -47,6 +47,7 @@ VIEW_FILES = [*(f"{unit}.parquet" for unit in UNITS), views.SEQUENCES, "pretrain
 LONG_METRICS = ["auroc", "ap", "macro_f1", "f1_human", "f1_ai", "tpr@f1", "tpr@fpr", "fpr@fpr"]
 LONG_METRICS += ["flagged@f1", "flagged@fpr"]
 FINGERPRINTS = "fingerprints.json"  # in predictions/: {"<unit>__<name>": the model's fingerprint when it was scored}
+VIEWS_USED = "views_used.json"  # {"fit" | "scored": {"<unit>__<name>": views_sha256()}}; runs before it have none
 MANIFEST = "MANIFEST.sha256"  # release.MANIFEST: marks a pulled release
 
 
@@ -171,6 +172,7 @@ class Pipeline:
         self.config, self.run_dir, self.data_dir = config, Path(run_dir), Path(data_dir)
         self.kinds = config["models"]["kinds"]
         self.flat = configs.flat(config)
+        self._views_hash: str | None = None
 
     # ----- setup
     def computed(self) -> dict:
@@ -214,6 +216,7 @@ class Pipeline:
                     flush=True,
                 )
             return
+        self._views_hash = None
         flat, data = self.flat, self.data_dir
         print("restricted sources:", views.check_restrictions(flat))
         rows = views.load_rows(flat, data)
@@ -233,6 +236,29 @@ class Pipeline:
             print(f"{unit}: {len(frame):,} rows\n{counts.to_string()}")
         print(f"{len(corpus):,} pretraining texts")
 
+    def views_hash(self) -> str | None:
+        if self._views_hash is None:
+            self._views_hash = views_sha256(self.run_dir)
+        return self._views_hash
+
+    def views_used(self) -> dict[str, dict[str, str | None]]:
+        path = self.run_dir / VIEWS_USED
+        return json.loads(path.read_text()) if path.exists() else {"fit": {}, "scored": {}}
+
+    def record_views(self, step: str, key: str) -> None:
+        used = self.views_used()
+        used[step][key] = self.views_hash()
+        (self.run_dir / VIEWS_USED).write_text(json.dumps(used, indent=2, sort_keys=True) + "\n")
+
+    def check_fit_views(self, key: str) -> None:
+        """Refuse a model fit on other views than the run's current ones (a model without a record passes)."""
+        fit = self.views_used()["fit"].get(key)
+        if fit is not None and fit != self.views_hash():
+            raise ValueError(
+                f"{key} was fit on other views than {self.run_dir}'s current ones (views_sha256 {fit[:12]}, now "
+                f"{str(self.views_hash())[:12]}): start a new run"
+            )
+
     def has_views(self) -> bool:
         return all((self.run_dir / f"{unit}.parquet").exists() for unit in UNITS)
 
@@ -248,14 +274,17 @@ class Pipeline:
     def fit(self, stage: str, force: bool) -> None:
         units = self.units()
         for model in self.instances(stage):
+            key = f"{model.unit}__{model.name}"
             if model.trained(self.run_dir) and not (force and stage == "baselines"):
-                print(f"{stage}: {model.unit}__{model.name} trained, skipped")
+                self.check_fit_views(key)
+                print(f"{stage}: {key} trained, skipped")
                 continue
             frame = units[model.unit]
             train, dev = frame[frame["split"] == "train"], frame[frame["split"] == "dev"]
             start = time.perf_counter()
             model.fit(train, dev, self.run_dir)
-            print(f"{stage}: {model.unit}__{model.name} fit in {time.perf_counter() - start:.0f}s", flush=True)
+            self.record_views("fit", key)
+            print(f"{stage}: {key} fit in {time.perf_counter() - start:.0f}s", flush=True)
 
     def stale(self, model: models.Model, fingerprints: dict) -> bool:
         """Whether a scored model changed since: its fingerprint differs from the saved one (runs scored before
@@ -280,7 +309,11 @@ class Pipeline:
             key = f"{model.unit}__{model.name}"
             prediction = self.run_dir / "predictions" / f"{key}.parquet"
             scored = (model.unit, model.name) in done and prediction.exists()
-            if not force and scored:
+            if model.trained(self.run_dir):
+                self.check_fit_views(key)
+            if not force and scored and self.views_used()["scored"].get(key, self.views_hash()) != self.views_hash():
+                print(f"evaluate: {key} was scored on other views, re-scoring")
+            elif not force and scored:
                 if not model.trained(self.run_dir):
                     print(f"evaluate: {key} has predictions but no saved model, kept")
                     continue
@@ -298,6 +331,7 @@ class Pipeline:
             m.evaluate(self.run_dir, model.unit, model.name, held.assign(score=scores), self.flat)
             fingerprints[key] = model.fingerprint(self.run_dir)
             fingerprints_path.write_text(json.dumps(fingerprints, indent=2, sort_keys=True) + "\n")
+            self.record_views("scored", key)
             print(f"evaluate: {key}", flush=True)
         if results_path.exists():
             with pd.option_context("display.width", 250, "display.max_columns", 40):
