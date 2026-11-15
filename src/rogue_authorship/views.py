@@ -73,14 +73,10 @@ def raw_files(config: dict, data_dir: Path) -> list[Path]:
     """The built raw tables in data_dir/{processed,local}/, except BASELINE sources.
 
     If the config lists the run's `sources`, only theirs, and FileNotFoundError names any that are missing.
-    ValueError if a source has a table in both dirs (which one a run read would be unclear).
+    ValueError if a source read has a table in both dirs (which one a run read would be unclear).
     """
     data_dir = Path(data_dir)
     files = [f for d in DATA_DIRS for f in sorted((data_dir / d).glob("*.parquet")) if f.stem not in config["BASELINE"]]
-    stems = pd.Series([f.stem for f in files])
-    if stems.duplicated().any():
-        both = sorted(set(stems[stems.duplicated()]))
-        raise ValueError(f"tables in more than one of {data_dir}/{{{','.join(DATA_DIRS)}}}/: {', '.join(both)}")
     if "sources" in config:
         missing = sorted(set(config["sources"]) - {f.stem for f in files})
         if missing:
@@ -89,6 +85,10 @@ def raw_files(config: dict, data_dir: Path) -> list[Path]:
                 f"{', '.join(missing)}; {HELP}"
             )
         files = [f for f in files if f.stem in config["sources"]]
+    stems = pd.Series([f.stem for f in files])
+    if stems.duplicated().any():
+        both = sorted(set(stems[stems.duplicated()]))
+        raise ValueError(f"tables in more than one of {data_dir}/{{{','.join(DATA_DIRS)}}}/: {', '.join(both)}")
     if not files:
         raise FileNotFoundError(f"no raw tables in {data_dir}/{{{','.join(DATA_DIRS)}}}/; {HELP}")
     return files
