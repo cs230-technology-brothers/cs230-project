@@ -119,6 +119,25 @@ def test_pack(run_dir, tmp_path):
     assert release.sha256(release.pack(run_dir, tmp_path / "b")) == digest
 
 
+def test_pack_takes_a_run_name_or_dot(run_dir, tmp_path, monkeypatch):
+    digest = release.sha256(release.pack(run_dir, tmp_path / "path"))
+    monkeypatch.setattr(release, "RUNS_DIR", run_dir.parent)
+    monkeypatch.chdir(tmp_path)
+    assert release.sha256(release.pack(RUN, tmp_path / "name")) == digest
+    monkeypatch.chdir(run_dir)
+    assert release.sha256(release.pack(".", tmp_path / "dot")) == digest
+
+
+def test_a_failed_pack_leaves_no_partial_file(run_dir, tmp_path, monkeypatch):
+    def fail(name):
+        raise OSError("disk full")
+
+    monkeypatch.setattr(release.tarfile, "TarInfo", fail)
+    with pytest.raises(OSError, match="disk full"):
+        release.pack(run_dir, tmp_path / "out")
+    assert list((tmp_path / "out").iterdir()) == []
+
+
 def test_pack_requires_models(run_dir, tmp_path):
     (run_dir / f"windows__{MODEL}" / "model.safetensors").unlink()
     with pytest.raises(FileNotFoundError, match="model.safetensors"):

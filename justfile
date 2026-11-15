@@ -78,9 +78,10 @@ authorship-audit run *args:
 authorship-compare run_a run_b:
     uv run python -m rogue_authorship compare {{run_a}} {{run_b}}
 
-# Rebuild a run's training views (commands.parquet, windows.parquet) from the raw tables of `just data`
-authorship-views run="":
-    uv run python -m rogue_authorship views {{run}}
+# Rebuild a run's training views (commands.parquet, windows.parquet) from the raw tables of `just data`:
+# [run or release tag] [--out dir]
+authorship-views *args:
+    uv run python -m rogue_authorship views {{args}}
 
 # Pack a run dir's shareable files into runs/releases/authorship-<run>.tar.gz, with its sha256 and release notes
 models-pack run:

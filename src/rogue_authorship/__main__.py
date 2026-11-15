@@ -78,10 +78,13 @@ def main() -> None:
         "views", parents=[common], help="rebuild a run's commands/windows views from the local raw tables"
     )
     p.add_argument("run", nargs="?", help=f"release tag or run dir (default {release.DEFAULT_RELEASE})")
+    p.add_argument(
+        "--out", type=Path, help="write the views here, not into the run dir (a release's manifest does not list them)"
+    )
     p = commands.add_parser(
         "pack", parents=[common], help="pack a run dir into a release tarball, with its SHA256 and notes"
     )
-    p.add_argument("run_dir", type=Path)
+    p.add_argument("run_dir", type=release.run_path, help="run dir, or a run name under runs/authorship/")
     p.add_argument("--out", type=Path, help=f"output dir (default {release.CACHE_DIR})")
     p = commands.add_parser("publish", parents=[common], help="create the GitHub release of a packed run")
     p.add_argument("tag")
@@ -122,7 +125,7 @@ def run(args: argparse.Namespace) -> None:
         release.verify_run(run_dir)
         print(run_dir / release.MANIFEST)
     elif args.command == "views":
-        views.write_views(release.ensure_run(args.run), release.ROOT / "data")
+        views.write_views(release.ensure_run(args.run), release.ROOT / "data", args.out)
     elif args.command == "pack":
         out = release.pack(args.run_dir, args.out)
         digest = release.sha256(out)
