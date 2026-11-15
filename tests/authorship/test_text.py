@@ -2,6 +2,7 @@ import time
 
 import pytest
 
+from rogue_authorship import text as text_module
 from rogue_authorship import verdict
 from rogue_authorship.text import clean, clip, split_commands, truncate, windows_of
 
@@ -57,6 +58,14 @@ def test_split_commands_unclosed_quote_is_fast():
     commands = split_commands(text)
     assert time.perf_counter() - start < 0.5
     assert commands == ["echo 'unclosed", *(f'echo "line {i}"' for i in range(1999))]
+
+
+def test_split_commands_bounds_its_quote_work(monkeypatch):
+    """Re-parsing for quotes stops after QUOTE_BUDGET characters (2,000 lines of `echo a\\` took a minute)."""
+    parsed, real = [], text_module.quotes_closed
+    monkeypatch.setattr(text_module, "quotes_closed", lambda shell: parsed.append(len(shell)) or real(shell))
+    split_commands("echo a\\\n" * 2000)
+    assert sum(parsed) <= text_module.QUOTE_BUDGET + max(parsed)
 
 
 def test_truncate():

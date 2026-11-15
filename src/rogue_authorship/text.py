@@ -10,6 +10,7 @@ HEREDOC = re.compile(r"(?<!<)<<(-?)\s*\\?(['\"]?)([\w.-]+)\2")
 CONTINUES = re.compile(r"(\\|\||&&)\s*$")
 QUOTING = re.compile(r"['\"\\]")
 MAX_QUOTED_LINES = 200  # split_commands() gives up on a quote still open after this many lines
+QUOTE_BUDGET = 5_000_000  # characters split_commands() may re-parse for quotes per paste (about a second)
 
 
 def truncate(text: str, n: int) -> str:
@@ -76,7 +77,8 @@ def split_commands(text: str) -> list[str]:
     bodies. Blank lines are dropped, comment-only lines are joined to the next command, and shell prompts
     (`user@host:path$ `, `[user@host dir]$ `, `$ `, an optional `(venv) `) are stripped; `> ` continuation
     prompts too when the paste has a prompt. A quote that never closes (by the end of the paste, or within
-    `MAX_QUOTED_LINES` lines) keeps its line alone.
+    `MAX_QUOTED_LINES` lines) keeps its line alone. Quotes are tracked until `QUOTE_BUDGET` characters have been
+    re-parsed; past that (only adversarial pastes reach it) lines continue on `\\`, `|`, `&&`, `||` and heredocs only.
     """
     lines = text.replace("\r\n", "\n").splitlines()
     transcript = any(PS1.match(line) for line in lines)
@@ -86,7 +88,7 @@ def split_commands(text: str) -> list[str]:
     buffer: list[str] = []
     shell: list[str] = []
     heredocs: list[str] = []
-    closed, first, i = True, 0, 0
+    closed, first, i, budget = True, 0, 0, QUOTE_BUDGET
     while i < len(lines) or (len(buffer) > 1 and not closed):
         if not closed and (i == len(lines) or len(buffer) > MAX_QUOTED_LINES):
             # a quote that never closes: keep its line alone and split the rest again
@@ -111,8 +113,12 @@ def split_commands(text: str) -> list[str]:
         else:
             shell.append(line)
             # quoting can only change on a line with a quote or backslash, or after a trailing backslash
-            if QUOTING.search(line) or (len(shell) > 1 and shell[-2].endswith("\\")):
-                closed = quotes_closed("\n".join(shell))
+            if budget <= 0:
+                closed = True
+            elif QUOTING.search(line) or (len(shell) > 1 and shell[-2].endswith("\\")):
+                joined = "\n".join(shell)
+                budget -= len(joined)
+                closed = quotes_closed(joined)
             # only a terminator that follows makes it a heredoc, not $((1 << 2)) or a quoted "<<"
             heredocs += [match[2] for match in HEREDOC.findall(line) if match[2] in stripped[i:]]
         if heredocs or CONTINUES.search(shell[-1]) or not closed:
