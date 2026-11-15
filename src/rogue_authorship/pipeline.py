@@ -47,7 +47,9 @@ VIEW_FILES = [*(f"{unit}.parquet" for unit in UNITS), views.SEQUENCES, "pretrain
 LONG_METRICS = ["auroc", "ap", "macro_f1", "f1_human", "f1_ai", "tpr@f1", "tpr@fpr", "fpr@fpr"]
 LONG_METRICS += ["flagged@f1", "flagged@fpr"]
 FINGERPRINTS = "fingerprints.json"  # in predictions/: {"<unit>__<name>": the model's fingerprint when it was scored}
-VIEWS_USED = "views_used.json"  # {"fit" | "scored": {"<unit>__<name>": views_sha256()}}; runs before it have none
+# {"fit" | "scored": {"<unit>__<name>": views_sha256()}, "state": {"<path in the run dir>": views_sha256()}};
+# runs before it have none, and runs before "state" have no "state"
+VIEWS_USED = "views_used.json"
 MANIFEST = "MANIFEST.sha256"  # release.MANIFEST: marks a pulled release
 
 
@@ -259,6 +261,25 @@ class Pipeline:
                 f"{str(self.views_hash())[:12]}): start a new run"
             )
 
+    def check_state(self, model: models.Model) -> None:
+        """Refuse a model's leftover training state (checkpoints, mlm/, tokenizer/) started on other views.
+
+        A path is recorded with the views when a fit starts without it; a path left by a run from before these
+        records passes, as models do in check_fit_views.
+        """
+        used = self.views_used()
+        state = used.setdefault("state", {})
+        for path in model.resume_state(self.run_dir):
+            name = path.relative_to(self.run_dir).as_posix()
+            if not path.exists():
+                state[name] = self.views_hash()
+            elif (was := state.get(name)) is not None and was != self.views_hash():
+                raise ValueError(
+                    f"{name}/ in {self.run_dir} was started on other views than the current ones (views_sha256 "
+                    f"{was[:12]}, now {str(self.views_hash())[:12]}): delete it or start a new run"
+                )
+        (self.run_dir / VIEWS_USED).write_text(json.dumps(used, indent=2, sort_keys=True) + "\n")
+
     def has_views(self) -> bool:
         return all((self.run_dir / f"{unit}.parquet").exists() for unit in UNITS)
 
@@ -282,6 +303,7 @@ class Pipeline:
             frame = units[model.unit]
             train, dev = frame[frame["split"] == "train"], frame[frame["split"] == "dev"]
             start = time.perf_counter()
+            self.check_state(model)
             model.fit(train, dev, self.run_dir)
             self.record_views("fit", key)
             print(f"{stage}: {key} fit in {time.perf_counter() - start:.0f}s", flush=True)
