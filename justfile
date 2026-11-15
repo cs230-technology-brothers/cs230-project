@@ -1,13 +1,23 @@
 default:
     just -l
 
+# Start JupyterLab on the project environment
+lab:
+    uv run jupyter lab
+
 format:
     uv run ruff format
 
+# Fails if a notebook has outputs or execution counts (`just nb-strip` fixes it): outputs can hold data/local text
 lint:
     uv run ruff format --check
     uv run ruff check
     uv run ty check
+    uv run nbstripout --keep-id --verify notebooks/*.ipynb
+
+# Strip outputs, execution counts and all notebook metadata but kernelspec from notebooks/*.ipynb, in place
+nb-strip:
+    uv run nbstripout --keep-id --extra-keys metadata.language_info notebooks/*.ipynb
 
 test:
     uv run pytest
@@ -30,3 +40,52 @@ data-table:
 
 # Fetch, build and tabulate every source: the whole data pipeline from scratch
 data: data-fetch data-build data-table
+
+# Download, verify and unpack a released model run (default: the pinned default release) into runs/authorship/
+models-pull tag="":
+    uv run python -m rogue_authorship pull {{tag}}
+
+# Check an already-unpacked release against its pinned tarball in runs/releases/ and write its MANIFEST.sha256
+models-manifest tag="":
+    uv run python -m rogue_authorship manifest {{tag}}
+
+# Score shell commands from stdin (paste, then Ctrl-D) with the released models; see --help for --run, --mode, --file
+[positional-arguments]
+authorship-predict *args:
+    uv run python -m rogue_authorship predict "$@"
+
+# Train a config's models into runs/authorship/<timestamp>/, e.g. `just authorship-train
+# configs/authorship/distilbert.toml` (`--smoke`: a few minutes; `--run <name>`: resume a run; `--stages
+# evaluate,audit`: redo stages; `--set section.key=value`); the config comes first. See docs/training.md
+[positional-arguments]
+authorship-train config *args:
+    @case "$1" in -*) echo "usage: just authorship-train <config.toml> [--smoke] [--run <name>] [--stages a,b] [--set k=v]" >&2; exit 2;; esac
+    uv run python -m rogue_authorship train "$@"
+
+# Liu & Buford replication into runs/replication/<timestamp>/, e.g. `just liu-buford-train
+# configs/authorship/liu_buford.toml`; the config comes first, then the flags of authorship-train
+[positional-arguments]
+liu-buford-train config *args:
+    @case "$1" in -*) echo "usage: just liu-buford-train <config.toml> [--smoke] [--run <name>] [--stages a,b] [--set k=v]" >&2; exit 2;; esac
+    uv run python -m rogue_authorship train "$@"
+
+# Run (or `--force` redo) the shortcut audit of a run dir (`--sections masking,length` for some)
+[positional-arguments]
+authorship-audit run *args:
+    uv run python -m rogue_authorship audit "$@"
+
+# Two runs' metrics side by side; refused unless both were built from the same data and views
+authorship-compare run_a run_b:
+    uv run python -m rogue_authorship compare {{run_a}} {{run_b}}
+
+# Rebuild a run's training views (commands.parquet, windows.parquet) from the raw tables of `just data`
+authorship-views run="":
+    uv run python -m rogue_authorship views {{run}}
+
+# Pack a run dir's shareable files into runs/releases/authorship-<run>.tar.gz, with its sha256 and release notes
+models-pack run:
+    uv run python -m rogue_authorship pack {{run}}
+
+# Create the GitHub release of a packed run (pin its sha256 in src/rogue_authorship/release.py and push first)
+models-publish tag:
+    uv run python -m rogue_authorship publish {{tag}}

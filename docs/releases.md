@@ -1,0 +1,132 @@
+# Sharing models with GitHub releases
+
+Trained runs are shared as assets of GitHub releases on the private repo `cs230-technology-brothers/cs230-project`. Each run becomes one tarball, pinned by its SHA256 in the code. The code is in `src/rogue_authorship/release.py`, and the CLI is `python -m rogue_authorship {pull,pack,publish}`, wrapped by `just`.
+
+## Why releases
+
+- **Access control we already have.** Release assets of a private repo are visible only to its collaborators, and `gh` authenticates with your GitHub account. Nobody needs a new account (Hugging Face, cloud bucket) or token.
+- **Not in git history.** The models are about 530 MB (two 263 MB `model.safetensors`). Committing them, even through LFS, would weigh down every clone and the LFS quota. A release asset is downloaded only by whoever needs it.
+- **Pinned and verifiable.** The code pins the SHA256 of each release (`RELEASES`). A download is checked before it is unpacked, so the code and the models it expects stay in sync.
+
+## What's in a bundle
+
+A release `authorship-<run>` has a single asset, `authorship-<run>.tar.gz`, which unpacks to `runs/authorship/<run>/`. `bundle()` is an allow-list:
+
+| Included | Why |
+|---|---|
+| `config.json` | Cleaning settings (masks, limits, `WINDOW`), `MAX_LEN`, sources, seed, git commit |
+| `results.csv` | Metrics and the dev thresholds that `Predictor` reads |
+| `predictions/*.parquet` | Held-out scores (`id, split, source, label, score`, no text) for the scorecard in notebook 03 |
+| `tfidf_commands.joblib`, `tfidf_windows.joblib` | TF-IDF baselines, if the run dir has them (the `baselines` stage saves them; `--stages baselines` fits them for older local runs) |
+| `<unit>__distilbert_distilbert-base-cased/{config.json, model.safetensors, tokenizer.json, tokenizer_config.json}` | Both fine-tuned models |
+
+| Excluded | Why |
+|---|---|
+| `commands.parquet`, `windows.parquet`, `sequences.parquet`, `pretrain_corpus.parquet` | They hold command text from sources we may not redistribute (no license, private sessions, `data/local/` sources). Rebuild them with `just authorship-views` (see [training.md](training.md#rebuilding-views-for-an-existing-run)). |
+| `*_checkpoints/`, `training_args.bin` | Not needed for inference. `training_args.bin` is a pickle. |
+| `*_log.csv`, `config.resolved.toml`, `meta.json`, `results_long.csv`, `audit/`, `plots/` (and `notebook_*.ipynb` in old runs) | Training records, not needed to use the models |
+| `tokenizer/`, `mlm/`, SetFit models | Not used by `Predictor` |
+
+`pack()` fails unless `config.json`, `results.csv` and all four files of both models are present (`REQUIRED`). The tarball is deterministic: members are sorted, with fixed modes, mtime 0, uid/gid 0, no owner names, and gzip mtime 0. Packing the same files twice gives the same SHA256.
+
+## Pulling a release
+
+```bash
+gh auth login                                  # once, with an account that can see the private repo
+just models-pull                               # the default release (DEFAULT_RELEASE)
+just models-pull authorship-20261114-153013    # or a pinned tag (the previous default, authorship-20261024-131347, is still pinned)
+```
+
+`ensure_run(tag)` runs this flow:
+
+```mermaid
+flowchart TD
+    A["ensure_run(tag or path)"] --> B{"An existing path?"}
+    B -- yes --> Z["use it as is"]
+    B -- no --> C{"Tag pinned in RELEASES?"}
+    C -- no --> E1["ValueError"]
+    C -- yes --> D{"runs/authorship/RUN/ complete?"}
+    D -- yes --> Z2["use it"]
+    D -- "exists but incomplete" --> E2["FileExistsError: move it away"]
+    D -- missing --> F{"Cached tarball in runs/releases/<br/>with the pinned SHA256?"}
+    F -- no --> G["gh release download"]
+    F -- yes --> H
+    G --> H["verify SHA256"]
+    H --> I["extract into a temp dir, write MANIFEST.sha256,<br/>rename to runs/authorship/RUN/"]
+    Z2 --> V{"verify=True?"}
+    I --> V
+    V -- yes --> W["verify_run: every file against MANIFEST.sha256"]
+```
+
+- The tarball is cached in `runs/releases/` and the run lands in `runs/authorship/<run>/`. Both are under `runs/`, which is gitignored. `ROGUE_RUNS_DIR` moves that root (the server's models volume).
+- `just predict`, `just authorship-views` and notebook 03 call `ensure_run()` themselves. A plain `just predict` pulls the default release on first use.
+- In Python or a notebook:
+
+  ```python
+  from rogue_authorship.release import ensure_run
+
+  run = ensure_run()  # default release
+  run = ensure_run("authorship-20261114-153013")  # a pinned tag
+  run = ensure_run("runs/authorship/20261114-153013")  # an existing, complete run dir, used as is
+  ```
+
+  `ROOT` (where `runs/` goes, unless `ROGUE_RUNS_DIR` is set) is the project directory that holds the package's `src/`, whatever the current directory. A relative run dir is still resolved from the current directory.
+
+## Publishing a new run
+
+Train the run (see [training.md](training.md)) from a config with `encoder.base_model = "distilbert-base-cased"` and `models.serve = "hf_classifier"` (as `configs/authorship/distilbert.toml`) so that its models are named `MODEL`. The `baselines` stage saves the TF-IDF baselines (`tfidf_<unit>.joblib`); for a local run trained before it did, `just authorship-train <its config> --run <run> --stages baselines` fits them (see [training.md](training.md#run-dir-layout)). A pulled release is read-only: `--run` and `authorship-audit` refuse a dir with `MANIFEST.sha256`. Then:
+
+1. **Pack.**
+
+   ```bash
+   just models-pack runs/authorship/<run>
+   ```
+
+   This writes `runs/releases/authorship-<run>.tar.gz`, `authorship-<run>.sha256` and `authorship-<run>.notes.md`. The notes hold metrics, thresholds and contents, and become the release text. The command prints the SHA256 and, if it is not pinned yet, the exact line to add to `RELEASES`.
+
+2. **Test locally.** Extract into a temp dir. The default destination, `runs/authorship/`, already holds the run, and `extract()` refuses to overwrite:
+
+   ```bash
+   uv run python -c "from rogue_authorship.release import extract; print(extract('runs/releases/authorship-<run>.tar.gz', '/tmp/release-test'))"
+   ```
+
+   Then run `notebooks/03_test_authorship.ipynb` with `RUN = "/tmp/release-test/<run>"`, or `just predict --run /tmp/release-test/<run>`.
+
+3. **Pin.** In `src/rogue_authorship/release.py`, add `"authorship-<run>": {"sha256": "<sha256>", "scrubber_version": "<SCRUBBER_VERSION of the training scrubber>"}` to `RELEASES`. Set `DEFAULT_RELEASE` to the new tag if it should become the default. For the server, also add the release's unwrap table `src/rogue_server/unwrap/<tag>.json` (an empty `rules` list is valid) and run `just server-calibrate <tag>` to write `src/rogue_server/calibration/<tag>.json` (needs the local run dir with `commands.parquet`).
+
+4. **Commit and push** the pin. The release is created at the current commit (`--target`), so that commit must be on GitHub.
+
+5. **Publish.**
+
+   ```bash
+   just models-publish authorship-<run>
+   ```
+
+   This verifies the local asset against the pinned SHA256, then runs `gh release create authorship-<run> <asset> --repo cs230-technology-brothers/cs230-project --title "Authorship models <run>" --notes-file <notes> --target <HEAD>`.
+
+Teammates then pull the new commit and run `just models-pull` (or just `just predict`).
+
+## Integrity
+
+- **Pinned SHA256.** `ensure_run()` only accepts tags listed in `RELEASES`, and verifies the tarball against the pinned digest before extracting. If a cached tarball has the wrong digest, the release is downloaded again. If the fresh download is also wrong, it raises `ValueError`. `publish()` refuses to upload an asset that doesn't match its pin.
+- **Safe extraction.** `extract()` requires exactly one top-level directory that doesn't exist yet, and extracts with tarfile's `"data"` filter (no absolute paths, no `..`, no links that leave the destination) into a temporary directory, then renames it into place. An interrupted extraction never leaves a half-filled run dir.
+- **Manifest.** Extraction writes `MANIFEST.sha256` (the SHA256 of every file, read from the verified tarball) into the run dir. `verify_run(run_dir)`, or `ensure_run(tag, verify=True)`, checks the run dir against it and raises `IntegrityError` on a missing manifest, a missing, extra, symlinked or non-regular file, or a SHA256 mismatch. The server always verifies. For a release unpacked before manifests existed, `just models-manifest <tag>` checks the run dir file for file against the pinned tarball in `runs/releases/` and writes the manifest; a training run dir (with views, checkpoints and logs) is refused, so pull the release into a clean `ROGUE_RUNS_DIR` instead.
+- **joblib is pickle.** `tfidf_*.joblib` files are loaded with `joblib.load`, which can run arbitrary code, so `Predictor` loads them only with `tfidf=True` (the CLI and notebooks; never the server). The server builds `Predictor(..., serving=True)`, which refuses TF-IDF and any model kind that is not pickle-free (`Model.pickle_free`; only `hf_classifier`, so a SetFit or TF-IDF `serve` kind can be packed and used with `just predict` but not served). Load them only from pinned releases or runs you trained yourself, so don't point `--run` at a directory from an untrusted source. The DistilBERT weights load from `safetensors` only (`use_safetensors=True`) and the tokenizers are JSON, neither of which runs code.
+
+## Troubleshooting
+
+| Symptom | Cause and fix |
+|---|---|
+| ``the GitHub CLI `gh` is not installed`` | Install it from <https://cli.github.com>, then run `gh auth login`. |
+| `` `gh release download ...` failed ... Is gh logged in with access to the private repo ...? `` | Run `gh auth login` (or `gh auth status` to check the account). Your account must be a collaborator on `cs230-technology-brothers/cs230-project`. |
+| `... is neither an existing path nor a pinned release` | A typo in the tag, or your checkout predates the pin. Pull the latest commit, or pass a run dir. |
+| `... has SHA256 ..., not the pinned ...: the asset was corrupted or tampered with, or the pin ... is wrong` | A fresh download doesn't match the pin in `RELEASES`. Don't use it: ask whoever published the release whether the asset or the pin is wrong. |
+| `... is not a complete run dir, missing: ...` | `--run` (or `ensure_run()`) points at a dir without the model files, `config.json` or `results.csv`. Point it at the run dir itself, or pull the release again. |
+| `commit and push the pin in src/rogue_authorship/release.py first` | `publish` refuses while `release.py` has uncommitted changes. Do step 3 first. |
+| `push the current commit <sha> first` (or gh's `HTTP 422 ... Release.target_commitish is invalid`) | The release points at your current commit, and GitHub doesn't have it yet. Push your branch (`git push -u origin HEAD`, step 4), then publish again. |
+| `... has no MANIFEST.sha256` / `... does not match its release: ...` | `verify_run()` found a run dir without a manifest, or with files that differ from it. Pull the release into a fresh `ROGUE_RUNS_DIR`, or run `just models-manifest <tag>` for an untouched unpacked release. |
+| `runs/authorship/<run> exists but is incomplete; move it away` | A run dir is missing model files (for example, it was copied partially). Move or delete it and pull again. |
+| `<target> exists; move it away to unpack ...` | `extract()` never overwrites. Extract into another directory (as in step 2 of publishing) or move the existing one. |
+| `... is not a complete run, missing: ...` when packing | The run has no `<unit>__distilbert_distilbert-base-cased/` model files. It was probably trained with another `encoder.base_model`. See [training.md](training.md#configs). |
+| No GPU | Nothing to do: `Predictor` falls back to the CPU (fp32) on its own. To force the CPU on a GPU machine, run `CUDA_VISIBLE_DEVICES= just predict` or use `Predictor(run, device="cpu")`. On CPU or a GPU without native bf16 it runs in fp32, so scores differ slightly from the saved bf16 ones (max 0.005 in P(AI) on 2,000 dev/test commands). |
+| `pin the SHA256 of <tag> in RELEASES ... first` | Do step 3 before publishing. |

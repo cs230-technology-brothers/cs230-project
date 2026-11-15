@@ -1,0 +1,406 @@
+"""Shortcut audit, CPU only: how much of the TF-IDF result is authorship, and how much is
+source, length, masking or harness? Tables go to `<run>/audit/`, the plot to `<run>/plots/`.
+
+Needs the run's views and the TF-IDF and length-probe predictions (the `evaluate` stage), not the transformers.
+Thresholds always come from dev. The retrained TF-IDF models use the tfidf kind's settings on pre-hashed features and
+score with log-odds; they train on the fine-tuning mix (every human train command, at most `AI_PER_HUMAN` AI train
+commands per human one), because all AI train commands do not fit in memory three times over.
+
+Sections (each skipped when its table exists, unless forced): bootstrap, length, masking,
+leave_one_out, session_length, top_features (also errors.csv).
+"""
+
+import time
+from functools import cached_property
+from pathlib import Path
+
+import duckdb
+import numpy as np
+import pandas as pd
+from sklearn.feature_extraction.text import TfidfTransformer, TfidfVectorizer
+from sklearn.linear_model import LogisticRegression
+from sklearn.metrics import roc_auc_score
+from sklearn.pipeline import make_pipeline
+
+from rogue_authorship import UNITS, plots, views
+from rogue_authorship.metrics import KEYS, bootstrap, ci, dev_thresholds, metrics
+from rogue_authorship.models.tfidf import classifier, hasher
+from rogue_authorship.text import normalize
+
+SECTIONS = {  # section -> the table that marks it done
+    "bootstrap": "bootstrap.csv",
+    "length": "length.csv",
+    "masking": "masking.csv",
+    "leave_one_out": "leave_one_out.csv",
+    "session_length": "session_length.csv",
+    "top_features": "top_features.csv",
+}
+FIXED = 20  # session_length: `test, n>=FIXED` keeps the same test trajectories at every k <= FIXED
+
+
+def held_subsets(split: pd.Series, label: pd.Series, matched) -> dict[str, pd.Series]:
+    """metrics.evaluate's subsets: eval-only rows plus the test rows of any label they lack."""
+    test, eval_only = split.eq("test"), split.eq("eval_only")
+    return {
+        "test": test,
+        "matched": (test | eval_only) & matched,
+        "eval_only": eval_only | (test & ~label.isin(label[eval_only])),
+    }
+
+
+def length_matched(frame: pd.DataFrame, seed: int, ratio: int = 5) -> pd.DataFrame:
+    """Every human row plus up to `ratio` AI rows per human row from the same ~5%-wide length bucket (seeded)."""
+    bucket = np.round(20 * np.log(frame["text"].str.len()))
+    parts = []
+    for _, rows in frame.groupby(bucket):
+        human, ai = rows[rows["label"] == 0], rows[rows["label"] == 1]
+        if len(human) and len(ai):
+            parts += [human, ai.sample(min(len(ai), ratio * len(human)), random_state=seed)]
+    return pd.concat(parts)
+
+
+class Audit:
+    def __init__(self, run_dir: Path, config: dict, data_dir: Path) -> None:
+        self.run_dir, self.config, self.data_dir = Path(run_dir), config, Path(data_dir)
+        self.out = self.run_dir / "audit"
+        self.out.mkdir(exist_ok=True)
+        self.seed, self.n_boot = config["SEED"], config["N_BOOT"]
+        self.units = {unit: pd.read_parquet(self.run_dir / f"{unit}.parquet") for unit in UNITS}
+        self.hasher = hasher(config)
+        self.raw_checked = False
+
+    def run(self, sections: list[str] | None = None, force: bool = False) -> None:
+        for section in sections or list(SECTIONS):
+            if section not in SECTIONS:
+                raise ValueError(f"unknown audit section {section!r}; known: {', '.join(SECTIONS)}")
+            if not force and (self.out / SECTIONS[section]).exists():
+                print(f"audit {section}: {SECTIONS[section]} exists, skipped")
+                continue
+            print(f"===== audit {section}", flush=True)
+            getattr(self, section)()
+
+    def check_raw(self) -> None:
+        """Before a section reads the raw tables (masking, a rebuild of sequences): ValueError unless they are the
+        ones the run's views were built from (config.json's data_sha256); a warning for runs that recorded none."""
+        if self.raw_checked:
+            return
+        self.raw_checked = True
+        saved = self.config.get("data_sha256")
+        if not saved:
+            print("WARNING: the run records no data_sha256; the raw tables cannot be checked against its views")
+            return
+        now = views.data_sha256(self.config, self.data_dir)
+        differ = sorted(s for s in saved.keys() | now.keys() if saved.get(s) != now.get(s))
+        if differ:
+            raise ValueError(
+                f"the raw tables of {', '.join(differ)} in {self.data_dir} differ from those {self.run_dir.name} was "
+                "built from (config.json data_sha256): rebuild them at the run's commit (config.json `git`)"
+            )
+
+    def _boot(self, label, score, component, t=None) -> dict[str, float]:
+        return bootstrap(label, score, component, self.seed, self.n_boot, t)
+
+    def _thresholds(self, y, score) -> dict[str, float]:
+        return dev_thresholds(y, score, self.config["MAX_FPR"])
+
+    def saved(self, unit: str, model: str) -> pd.DataFrame:
+        """The saved held-out scores of a model joined back to the unit's columns."""
+        path = self.run_dir / "predictions" / f"{unit}__{model}.parquet"
+        return self.units[unit].merge(pd.read_parquet(path)[["id", "score"]], on="id")
+
+    @cached_property
+    def cmds(self) -> pd.DataFrame:
+        # the fine-tuning mix (every human train row, at most AI_PER_HUMAN AI rows per human row, sampled with SEED):
+        # the hashed features of every AI train row do not fit in memory alongside the other variants
+        cmds = self.units["commands"]
+        ai_train = cmds["split"].eq("train") & cmds["label"].eq(1)
+        human_train = cmds["split"].eq("train") & cmds["label"].eq(0)
+        n_ai = min(ai_train.sum(), self.config["AI_PER_HUMAN"] * human_train.sum())
+        cmds = pd.concat([cmds[~ai_train], cmds[ai_train].sample(n=n_ai, random_state=self.seed)]).sort_index()
+        return cmds.reset_index(drop=True)
+
+    @property
+    def y(self) -> np.ndarray:
+        return self.cmds["label"].to_numpy()
+
+    @property
+    def is_train(self) -> np.ndarray:
+        return self.cmds["split"].eq("train").to_numpy()
+
+    def fit_tfidf(self, hashed, labels):
+        """The tfidf kind's TF-IDF on `hasher` features."""
+        return make_pipeline(TfidfTransformer(sublinear_tf=True), classifier(self.config)).fit(hashed, labels)
+
+    def audit_metrics(self, frame: pd.DataFrame, score) -> dict[str, float]:
+        """Dev thresholds; KEYS with 95% intervals on test, matched test and eval-only."""
+        s, split = pd.Series(np.asarray(score), frame.index), frame["split"]
+        t = self._thresholds(frame.loc[split == "dev", "label"], s[split == "dev"])
+        r = {}
+        for name, m in held_subsets(split, frame["label"], frame["matched"]).items():
+            if frame.loc[m, "label"].nunique() == 2:
+                point = metrics(frame.loc[m, "label"], s[m], t)
+                interval = self._boot(frame.loc[m, "label"], s[m], frame.loc[m, "component"], t)
+                r |= {f"{name}_{k}": point[k] for k in KEYS} | {f"{name}_{k}": v for k, v in interval.items()}
+        return r
+
+    def bootstrap(self) -> pd.DataFrame:
+        """95% intervals for TF-IDF and the length probe on test and matched test, dev thresholds fixed."""
+        boots = []
+        for unit in UNITS:
+            for model in ["tfidf", "length"]:
+                scored = self.saved(unit, model)
+                dev = scored[scored["split"] == "dev"]
+                t = self._thresholds(dev["label"], dev["score"])
+                subsets = held_subsets(scored["split"], scored["label"], scored["matched"])
+                for subset in ["test", "matched"]:
+                    frame = scored[subsets[subset]]
+                    if frame["label"].nunique() < 2:
+                        continue
+                    point = metrics(frame["label"], frame["score"], t)
+                    boots.append(
+                        {"unit": unit, "model": model, "subset": subset, "components": frame["component"].nunique()}
+                        | {k: point[k] for k in ["n_human", "n_ai", *KEYS]}
+                        | self._boot(frame["label"], frame["score"], frame["component"], t)
+                    )
+        boots = pd.DataFrame(boots)
+        boots.to_csv(self.out / "bootstrap.csv", index=False)
+        print(ci(boots).to_string(index=False))
+        return boots
+
+    def length(self) -> pd.DataFrame:
+        """TF-IDF AUROC within quintiles of length (human test cut points) and on a length-matched subset."""
+        by_length = []
+        for unit in UNITS:
+            test = self.saved(unit, "tfidf").query("split == 'test'")
+            if test["label"].nunique() < 2:  # smoke runs: a test split without one label has no quintiles
+                print(f"{unit}: test has only label {test['label'].unique().tolist()}, skipped")
+                continue
+            length = test["text"].str.len()
+            cuts = np.unique(np.quantile(length[test["label"] == 0], np.linspace(0, 1, 6)))
+            cuts[0], cuts[-1] = 0, np.inf
+            subsets = {"all": test} | {str(b): rows for b, rows in test.groupby(pd.cut(length, cuts), observed=True)}
+            subsets["length-matched"] = length_matched(test, self.seed)
+            for name, rows in subsets.items():
+                r = {
+                    "unit": unit,
+                    "subset": name,
+                    "n_human": rows["label"].eq(0).sum(),
+                    "n_ai": rows["label"].eq(1).sum(),
+                }
+                if rows["label"].nunique() == 2:
+                    interval = self._boot(rows["label"], rows["score"], rows["component"])
+                    r |= {"auroc_tfidf": roc_auc_score(rows["label"], rows["score"])}
+                    r |= {f"auroc_tfidf_{b}": interval[f"auroc_{b}"] for b in ["lo", "hi"]}
+                    r |= {"auroc_length": roc_auc_score(rows["label"], rows["text"].str.len())}
+                by_length.append(r)
+        by_length = pd.DataFrame(by_length)
+        by_length.to_csv(self.out / "length.csv", index=False)
+        print(ci(by_length).round(3).to_string(index=False))
+        return by_length
+
+    def _unmasked(self) -> pd.Series:
+        # the raw command of each audited row, read with a semi-join on the view's keys: the raw tables hold far more
+        # than fits in memory
+        cmds = self.cmds
+        keys = cmds[["source", "trajectory_id"]].assign(step=cmds["id"].str.rsplit("/", n=1).str[1].astype("int64"))
+        self.check_raw()
+        files = views.raw_files(self.config, self.data_dir)
+        db = duckdb.connect()
+        db.register("keys", keys.drop_duplicates())
+        raw = db.execute(
+            """select r.source, r.trajectory_id, r.step::bigint as step, r.command
+            from read_parquet(?, union_by_name = true) r semi join keys k
+            on r.source = k.source and r.trajectory_id = k.trajectory_id and r.step::bigint = k.step""",
+            [[str(f) for f in files]],
+        ).df()
+        db.close()
+        unmasked = keys.merge(raw, how="left", on=["source", "trajectory_id", "step"])["command"]
+        assert len(unmasked) == len(cmds) and unmasked.notna().all()
+        if self.config.get("SCRUBBER_VERSION"):
+            from rogue_data.scrub import scrub
+
+            return unmasked.map(lambda command: normalize(scrub(command)[0], self.config["MAX_CMD_CHARS"]))
+        return unmasked.map(lambda command: normalize(command, self.config["MAX_CMD_CHARS"]))
+
+    def _set_masked(self, hashed, model, score) -> None:
+        self.hashed_masked, self.model_masked, self.score_masked = hashed, model, score
+
+    def _masked(self):
+        # model (a) of the masking ablation: the baselines' TF-IDF refit on the fine-tuning mix, reused by
+        # leave_one_out and session_length
+        if not hasattr(self, "model_masked"):
+            hashed = self.hasher.transform(self.cmds["text"])
+            model = self.fit_tfidf(hashed[self.is_train], self.y[self.is_train])
+            self._set_masked(hashed, model, model.decision_function(hashed))
+        return self.hashed_masked, self.model_masked, self.score_masked
+
+    def masking(self) -> pd.DataFrame:
+        """TF-IDF retrained on (a) masked text, (b) `<SANDBOX>` deleted, (c) no masks (scrubbed if the run
+        scrubs, then normalize(); mask-dropped commands stay dropped)."""
+        cmds = self.cmds
+        text = cmds["text"]
+        variants = {
+            "masked": lambda: text,
+            "sandbox_deleted": lambda: text.str.replace(views.SANDBOX, "", regex=False),
+            "unmasked": self._unmasked,
+        }
+        has_sandbox = text.str.contains(views.SANDBOX, regex=False)
+        print("share with <SANDBOX> by label:", has_sandbox.groupby(cmds["label"]).mean().round(4).to_dict())
+        print("human, by source:", has_sandbox[cmds["label"] == 0].groupby(cmds["source"]).mean().round(4).to_dict())
+        ablation = []
+        for name, variant in variants.items():
+            start = time.perf_counter()
+            hashed = self.hasher.transform(variant())
+            model = self.fit_tfidf(hashed[self.is_train], self.y[self.is_train])
+            score = model.decision_function(hashed)
+            if name == "masked":
+                self._set_masked(hashed, model, score)
+            ablation.append(
+                {"variant": name, "seconds": round(time.perf_counter() - start)} | self.audit_metrics(cmds, score)
+            )
+            del hashed
+        ablation = pd.DataFrame(ablation)
+        ablation.to_csv(self.out / "masking.csv", index=False)
+        print(ci(ablation).T.to_string(header=False))
+        return ablation
+
+    def leave_one_out(self) -> pd.DataFrame:
+        """per human source and per AI harness with >= 1,000 test commands, retrain without its rows."""
+        cmds, y, is_train = self.cmds, self.y, self.is_train
+        hashed_masked, _, score_masked = self._masked()
+        human_sources = sorted(cmds.loc[cmds["label"] == 0, "source"].unique())
+        left_out = {f"human:{s}": cmds["source"].eq(s) for s in human_sources}
+        ai_test = cmds.loc[cmds["split"].eq("test") & cmds["label"].eq(1), "harness"].value_counts()
+        left_out |= {f"ai:{h}": cmds["harness"].eq(h) for h in ai_test[ai_test >= 1000].index}
+        is_dev, is_test = cmds["split"].eq("dev").to_numpy(), cmds["split"].eq("test").to_numpy()
+        t_in = self._thresholds(y[is_dev], score_masked[is_dev])
+        loso = []
+        for name, rows in left_out.items():
+            out = rows.to_numpy()
+            held = is_test & out
+            if not held.any():
+                continue
+            model = self.fit_tfidf(hashed_masked[is_train & ~out], y[is_train & ~out])
+            score = model.decision_function(hashed_masked)
+            t_out = self._thresholds(y[is_dev & ~out], score[is_dev & ~out])
+            against = held | (is_test & (y != y[held][0]))
+            r = {"held_out": name, "train_dropped": (is_train & out).sum(), "n_test": held.sum()}
+            r["components"] = cmds.loc[held, "component"].nunique()
+            for tag, s, t in [("in", score_masked, t_in), ("out", score, t_out)]:
+                r[f"auroc_{tag}"] = roc_auc_score(y[against], s[against])
+                interval = self._boot(y[against], s[against], cmds.loc[against, "component"])
+                r |= {f"auroc_{tag}_{b}": interval[f"auroc_{b}"] for b in ["lo", "hi"]}
+                r |= {f"flagged@{k}_{tag}": (s[held] >= v).mean() for k, v in t.items()}
+            loso.append(r)
+            print(f"{name}: AUROC {r['auroc_in']:.3f} -> {r['auroc_out']:.3f}", flush=True)
+        loso = pd.DataFrame(loso)
+        loso.to_csv(self.out / "leave_one_out.csv", index=False)
+        print(ci(loso).round(3).to_string(index=False))
+        return loso
+
+    def sequences(self) -> pd.DataFrame:
+        """Every cleaned dev, test and eval-only command in trajectory order, before dedupe (views' sequences file;
+        rebuilt from the raw tables for runs that predate it)."""
+        path = self.run_dir / views.SEQUENCES
+        if not path.exists():
+            self.check_raw()
+            rows, _, _ = views.build(self.config, self.data_dir)
+            views.save_sequences(self.run_dir, rows)
+        return pd.read_parquet(path)
+
+    def session_length(self) -> pd.DataFrame:
+        """a trajectory's score after k commands is the mean log-odds of its first k (model (a))."""
+        _, model_masked, _ = self._masked()
+        seq = self.sequences()
+        seq = seq.loc[seq["split"].isin(["dev", "test", "eval_only"])].copy()
+        seq["score"] = model_masked.decision_function(self.hasher.transform(seq["command"]))
+        by_trajectory = seq.groupby(["source", "trajectory_id"], sort=False)["score"]
+        seq["k"] = by_trajectory.cumcount() + 1
+        seq["n"] = by_trajectory.transform("size")
+        seq["mean"] = by_trajectory.cumsum() / seq["k"]
+        k_values = self.config["K"]
+
+        starts = seq[seq["k"].eq(1) & seq["label"].eq(0) & seq["split"].isin(["dev", "test"])]
+        print("human trajectories with at least k commands:")
+        counts = {k: starts[starts["n"] >= k].groupby(["split", "source"]).size() for k in k_values}
+        print(pd.DataFrame(counts).fillna(0).astype(int).to_string())
+
+        curve = []
+        for k in k_values:
+            at = seq[seq["k"] == k]
+            dev = at[at["split"] == "dev"]
+            if dev["label"].nunique() < 2:
+                continue
+            t = self._thresholds(dev["label"], dev["mean"])
+            subsets = held_subsets(at["split"], at["label"], False)
+            subsets = {"test": subsets["test"], "eval_only": subsets["eval_only"]}
+            if k <= FIXED:
+                subsets[f"test, n>={FIXED}"] = subsets["test"] & (at["n"] >= FIXED)
+            for name, m in subsets.items():
+                if at.loc[m, "label"].nunique() < 2:
+                    continue
+                r = metrics(at.loc[m, "label"], at.loc[m, "mean"], t)
+                curve.append(
+                    {"k": k, "subset": name}
+                    | {c: r[c] for c in ["n_human", "n_ai", "auroc", "macro_f1", "fpr@fpr"]}
+                    | self._boot(at.loc[m, "label"], at.loc[m, "mean"], at.loc[m, "component"])
+                )
+        curve = pd.DataFrame(curve)
+        curve.to_csv(self.out / "session_length.csv", index=False)
+        if len(curve):
+            import matplotlib.pyplot as plt
+
+            plt.close(plots.session_length(curve, self.run_dir / "plots" / "session_length.png"))
+            with pd.option_context("display.width", 250):
+                print(
+                    ci(curve)
+                    .pivot(index="k", columns="subset", values=["n_human", "n_ai", "auroc", "macro_f1"])
+                    .round(3)
+                )
+        return curve
+
+    def top_features(self) -> tuple[pd.DataFrame, pd.DataFrame]:
+        """top n-grams of a non-hashed refit (interpretation only) and the most confident TF-IDF test errors."""
+        cmds, seed = self.cmds, self.seed
+        train = cmds[cmds["split"] == "train"]
+        ai_train = train[train["label"] == 1]
+        sample = pd.concat(
+            [train[train["label"] == 0], ai_train.sample(min(100_000, len(ai_train)), random_state=seed)]
+        )
+        vectorizer = TfidfVectorizer(
+            analyzer="char_wb",
+            ngram_range=tuple(self.config["NGRAMS"]),
+            lowercase=False,
+            sublinear_tf=True,
+            min_df=5,
+            dtype=np.float32,
+        )
+        lr = LogisticRegression(class_weight="balanced", max_iter=1000, random_state=seed)
+        lr.fit(vectorizer.fit_transform(sample["text"]), sample["label"])
+        coef = pd.Series(lr.coef_[0], vectorizer.get_feature_names_out())
+        top = {"human": coef.nsmallest(30), "ai": coef.nlargest(30)}
+        features = pd.concat(top, names=["label", "ngram"]).rename("coef")
+        features.to_csv(self.out / "top_features.csv")
+        print(pd.DataFrame({c: [f"{n!r} {w:+.1f}" for n, w in top[c].items()] for c in top}).to_string())
+
+        errors = []
+        for unit in UNITS:
+            scored = self.saved(unit, "tfidf")
+            dev, test = scored[scored["split"] == "dev"], scored[scored["split"] == "test"]
+            t = self._thresholds(dev["label"], dev["score"])
+            worst = pd.concat(
+                [
+                    test[test["label"] == 0].nlargest(20, "score").assign(error="human as AI"),
+                    test[test["label"] == 1].nsmallest(20, "score").assign(error="AI as human"),
+                ]
+            )
+            errors.append(worst.assign(unit=unit, flagged=worst["score"] >= t["fpr"]))
+        errors = pd.concat(errors)[["unit", "error", "source", "harness", "score", "flagged", "text"]]
+        errors.to_csv(self.out / "errors.csv", index=False)
+        shown = errors.assign(text=errors["text"].str.replace("\n", " ⏎ ").str.slice(0, 100)).round(3)
+        print(shown.to_string(index=False, justify="left"))
+        return features.reset_index(), errors
+
+
+def run(run_dir: Path, config: dict, data_dir: Path, sections: list[str] | None = None, force: bool = False) -> None:
+    Audit(run_dir, config, data_dir).run(sections, force)
