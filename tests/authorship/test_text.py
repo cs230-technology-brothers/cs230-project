@@ -1,4 +1,6 @@
+import json
 import time
+from pathlib import Path
 
 import pytest
 
@@ -89,6 +91,19 @@ def test_clean_scrubs_when_the_run_did():
     command, config = "export API_KEY=sk-abc123def456ghi789jkl", CONFIG | {"MAX_CMD_CHARS": 100}
     assert clean(command, config) == "export API_KEY=sk-abc0def0ghi0jkl"  # older runs: unscrubbed
     assert clean(command, config | {"SCRUBBER_VERSION": "scrub-x"}) == "export API_KEY=<REDACTED:api_key>"
+
+
+def test_clean_masks_paths_after_a_placeholder():
+    """Known gap of the release's masks, pinned so a fix is a deliberate new mask version (v3 retrain).
+
+    A scrub placeholder ends in `>`, which the left boundary does not refuse, so a home directory's `app`, `workspace`
+    or `output` is masked; so is a path after `${HOME}`.
+    """
+    release = json.loads((Path(__file__).parent / "data" / "authorship-20261114-153013.config.json").read_text())
+    config = CONFIG | {"masks": release["masks"], "SCRUBBER_VERSION": "scrub-x", "MAX_CMD_CHARS": 100}
+    assert clean("cd /home/alice/workspace/proj", config) == "cd /home/<REDACTED:home_user><SANDBOX>/proj"
+    assert clean("cd ${HOME}/app", config) == "cd ${HOME}<SANDBOX>"
+    assert clean("cd ~/workspace", config) == "cd ~/workspace"
 
 
 def test_clean_sandbox_masks():
