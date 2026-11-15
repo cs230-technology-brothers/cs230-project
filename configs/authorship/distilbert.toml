@@ -8,7 +8,10 @@ evaluated on dev, test, matched test and eval-only sources, then the shortcut au
 pipeline = "authorship"
 seed = 0 # Python, NumPy and PyTorch; every sampled subset and every training run
 
-# the views (rogue_authorship.views): split v0 of the lab-examples PR (#29)
+# the views (rogue_authorship.views). The split links sessions by the rules of the Lab's split (lab-examples PR #29:
+# group, task, one-command text, SWE instance; plus Nemotron task titles), but hashes its own f"{salt}{component}" over
+# the capped rows, so its sides are not the Lab's (67% of sessions on the same side, chance level) and its test set is
+# its own. The next retrain reads the sides from a shared split file.
 [data]
 smoke = false # true: keep smoke_frac of each source's trajectories
 smoke_frac = 0.02

@@ -77,7 +77,7 @@ flowchart TB
 | Rows | All `use=train` sources | Rows with `author` human or ai; `eval_only` sources only scored, never trained on |
 | Units | 20-command windows | Single commands **and** 20-command windows, as two separate models |
 | Cleaning | Digits → `0`, truncation | The same, plus masks for agent giveaways (sandbox paths → `<SANDBOX>`, harness-only commands dropped) |
-| Split | 90:10 by `group` | 80/10/10 train/dev/test over linked components (shared group, task, one-command text or SWE instance) |
+| Split | 90:10 by `group` | 80/10/10 train/dev/test over linked components (shared group, task, one-command text or SWE instance); its own sides, not the Lab's (see [Data](#data)) |
 | Deduplication | Test windows whose text is in train are dropped | Duplicates within a split, train texts found under both labels, and held-out texts that are in train are all dropped |
 | Class balance | Balanced few-shot samples | All human train rows plus at most 10 AI rows per human row, with a class-weighted loss |
 | Backbone | DistilBERT pretrained from scratch with MLM | `distilbert-base-cased` from the hub (from scratch is an option) |
@@ -173,7 +173,9 @@ Sources of the run (`sources` and `EVAL_ONLY` in `config.json`). After cleaning,
 | AI, eval_only (never trained or tuned on) | `terminalbench2_trajectories`, `dataclaw_claude_code`, `scopejudge` |
 | **Human**, eval_only | `terminalbench_oracles` (oracle solution scripts) |
 
-`lastraj_v3` (human LinuxArena red-team runs) is in the run's `EVAL_ONLY` list but is not among the run's `sources`, so it was not built and is absent. The window-level matched subset (`lastraj_v3` vs `linuxarena_*`) is empty for the same reason.
+`lastraj_v3` (human LinuxArena red-team runs) is in the run's `EVAL_ONLY` list but is not among the run's `sources`, so it was not built and is absent. The window-level matched subset (`lastraj_v3` vs `linuxarena_*`) is empty for the same reason. It also changed the split: an eval-only session pulls every component it links to into test, and without `lastraj_v3` 7,186 LinuxArena AI sessions that share environments with its human runs stayed in train (5,276) and dev (1,910). No reported number changes, but the release cannot be scored against `lastraj_v3` or on a LinuxArena test that holds them out. The pipeline now refuses a run whose `eval_only` source has no table, unless the config names its sources (`data.sources`, as `distilbert.toml` does to rebuild this release).
+
+**The split is this pipeline's own.** Sessions are linked by the rules of the Lab's split (lab-examples PR #29: a shared group, task, one-command text or SWE instance), plus Nemotron task titles, and each linked component goes to train, dev or test by a hash of `f"{SALT}{component}"`. The Lab hashes `f"{salt}:{name}"` and names groups over all rows, while this split names components after a member of the capped rows (`MAX_AI_TRAJECTORIES` is applied before linking). So the sides are not the Lab's: 67% of sessions are on the same side as in the Lab's v1 split, which is what two independent 80/10/10 draws give, and about 80% of the Lab's test sessions are in this run's train. Within this run no component spans two sides. Test numbers here are therefore not comparable with results on the Lab's split. The next retrain is planned to read its sides from a shared split file, so both use one test set.
 
 **eval_only is not AI-only.** `evaluate()` (`rogue_authorship.metrics`) scores each subset against the rows of the **other** label from test, but only for labels the subset lacks. eval_only now holds both labels (the AI sources above and the human `terminalbench_oracles`), so no test rows are added: eval_only metrics are computed on the eval_only rows alone, with `terminalbench_oracles` as the human class (1,830 human and 252,150 AI commands; 263 and 37,835 windows). The `FPR @ alert` of eval_only is therefore the share of oracle scripts flagged, an out-of-distribution human FPR. In the runs before this one, eval_only had AI rows only and used the test humans as negatives.
 
@@ -221,7 +223,7 @@ Train counts are `split == "train"` in `commands.parquet` and `windows.parquet`,
 | Model selection | Epoch with the best dev AUROC |
 | `WINDOW` / `MAX_CMD_CHARS` / `MAX_WINDOW_CHARS` | 20 / 300 / 600 |
 | `MAX_AI_TRAJECTORIES` | 20,000 AI trajectories per source |
-| Split | `SALT` 0, `FRACTIONS` 0.8 / 0.1 / 0.1 |
+| Split | `SALT` 0, `FRACTIONS` 0.8 / 0.1 / 0.1; the pipeline's own sides (see [Data](#data)) |
 | `MAX_FPR` | 0.01 |
 | TF-IDF | Hashed `char_wb` n-grams (1, 5), 2^21 features, case kept, sublinear TF, class-balanced logistic regression |
 
