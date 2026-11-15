@@ -15,6 +15,7 @@ import pandas as pd
 import pytest
 
 from rogue_authorship import MODEL, release
+from rogue_data import scrub_load
 
 RUN = "20991231-000000"
 TAG = f"authorship-{RUN}"
@@ -330,6 +331,12 @@ def test_releases_are_records():
     assert release.DEFAULT_RELEASE in release.RELEASES
     with pytest.raises(ValueError, match="not a pinned release"):
         release.pinned("authorship-19700101-000000")
+
+
+@pytest.mark.parametrize("tag", list(release.RELEASES))
+def test_releases_were_scrubbed_by_this_scrubber(tag):
+    """A pinned release's scrubber is the one in this tree: its training text is what serving's scrub produces."""
+    assert release.RELEASES[tag]["scrubber_version"] == scrub_load.load(allow_stub=False).version
 
 
 def test_runs_dir_from_env(tmp_path):
