@@ -304,11 +304,24 @@ def split_rows(rows: pd.DataFrame, config: dict) -> pd.DataFrame:
     rows.loc[eval_only, "split"] = "eval_only"
     rows = rows.drop(columns=["task", "instance_id"])
 
-    if rows.assign(s=rows["split"].replace("eval_only", "test")).groupby("component")["s"].nunique().max() != 1:
-        raise ValueError("a component spans more than one split")
+    check_links(links, dict(zip(node, rows["split"], strict=True)))
     if rows.loc[rows["split"].isin(["train", "dev"]), "source"].isin(config["EVAL_ONLY"]).any():
         raise ValueError("an EVAL_ONLY source has train or dev rows")
     return rows
+
+
+def check_links(links: list[tuple[str, str]], split_of: dict[str, str]) -> None:
+    """Every linked value (a group, task, title, one-command text or instance) is on one side; eval_only counts as test.
+
+    Checks the split against the links themselves rather than against the components made from them, so a bug in the
+    linking cannot pass. `split_of` maps each `source/trajectory_id` node to its split.
+    """
+    if not split_of:
+        raise ValueError("no rows to split")
+    linked = pd.DataFrame(links, columns=["node", "value"])
+    side = linked["node"].map(split_of).replace("eval_only", "test")
+    if (spans := side.groupby(linked["value"]).nunique()).gt(1).any():
+        raise ValueError(f"linked trajectories are on both sides of the split: {spans[spans > 1].index[:3].tolist()}")
 
 
 def dedupe(units: pd.DataFrame, name: str) -> pd.DataFrame:

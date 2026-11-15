@@ -261,3 +261,12 @@ def test_missing_source(run_dir, data_dir):
     (data_dir / "processed" / "hum.parquet").unlink()
     with pytest.raises(FileNotFoundError, match="gone, hum"):
         views.write_views(run_dir, data_dir)
+
+
+def test_check_links():
+    links = [("a/1", "group:x"), ("b/1", "group:x"), ("c/1", "task:y")]
+    views.check_links(links, {"a/1": "test", "b/1": "eval_only", "c/1": "train"})
+    with pytest.raises(ValueError, match=r"on both sides of the split: \['group:x'\]"):
+        views.check_links(links, {"a/1": "train", "b/1": "eval_only", "c/1": "train"})
+    with pytest.raises(ValueError, match="no rows to split"):
+        views.check_links([], {})
