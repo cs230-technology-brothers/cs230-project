@@ -9,7 +9,7 @@ import pyarrow.parquet as pq
 import pytest
 
 from rogue_authorship import views
-from rogue_data import scrub_load
+from rogue_data.scrub import SCRUBBER_VERSION
 
 # The raw-table columns (rogue_data/schema.py on the data branches), so the test needs no data sources
 SCHEMA = pa.schema(
@@ -277,7 +277,7 @@ def test_check_links():
 
 def test_code_sha256_records_the_scrubber_version():
     code = views.code_sha256()
-    assert code["scrub"] == scrub_load.load(allow_stub=True).version and set(code) == {"views", "text", "scrub"}
+    assert code["scrub"] == SCRUBBER_VERSION and set(code) == {"views", "text", "scrub"}
     assert views.code_changed(code, code) == []
     # the release's config.json recorded scrub.py's sha256; its version is derived from the same bytes
     legacy = json.loads((Path(__file__).parent / "data" / "authorship-20261114-153013.config.json").read_text())
