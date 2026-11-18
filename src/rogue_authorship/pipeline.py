@@ -285,8 +285,16 @@ class Pipeline:
     def has_views(self) -> bool:
         return all((self.run_dir / f"{unit}.parquet").exists() for unit in UNITS)
 
-    def units(self) -> dict[str, pd.DataFrame]:
-        return {unit: pd.read_parquet(self.run_dir / f"{unit}.parquet") for unit in UNITS}
+    def train_dev(self, unit: str) -> tuple[pd.DataFrame, pd.DataFrame]:
+        """A unit's train and dev rows, with the columns a model kind's fit() reads."""
+        frame = pd.read_parquet(self.run_dir / f"{unit}.parquet", columns=["text", "label", "split"])
+        return frame[frame["split"] == "train"], frame[frame["split"] == "dev"]
+
+    def held(self, unit: str) -> pd.DataFrame:
+        """A unit's dev, test and eval-only rows, with the columns scoring and metrics.evaluate() read."""
+        columns = ["id", "text", "label", "split", "source", "matched", "matched_set"]
+        frame = pd.read_parquet(self.run_dir / f"{unit}.parquet", columns=columns)
+        return frame[frame["split"] != "train"]
 
     def instances(self, stage: str) -> list[models.Model]:
         """The stage's models, unit by unit within each stage."""
@@ -295,15 +303,16 @@ class Pipeline:
         return sorted(found, key=lambda model: UNITS.index(model.unit))
 
     def fit(self, stage: str, force: bool) -> None:
-        units = self.units()
+        unit = None  # the unit whose rows are held: one at a time, and its models follow each other (instances)
         for model in self.instances(stage):
             key = f"{model.unit}__{model.name}"
             if model.trained(self.run_dir) and not (force and stage == "baselines"):
                 self.check_fit_views(key)
                 print(f"{stage}: {key} trained, skipped")
                 continue
-            frame = units[model.unit]
-            train, dev = frame[frame["split"] == "train"], frame[frame["split"] == "dev"]
+            if model.unit != unit:
+                unit = model.unit
+                train, dev = self.train_dev(unit)
             start = time.perf_counter()
             self.check_state(model)
             model.fit(train, dev, self.run_dir)
@@ -321,7 +330,7 @@ class Pipeline:
         return path is not None and path.stat().st_mtime_ns > prediction.stat().st_mtime_ns
 
     def evaluate(self, force: bool) -> None:
-        units = self.units()
+        unit = None  # the unit whose held-out rows are held, as in fit()
         results_path = self.run_dir / "results.csv"
         fingerprints_path = self.run_dir / "predictions" / FINGERPRINTS
         fingerprints = json.loads(fingerprints_path.read_text()) if fingerprints_path.exists() else {}
@@ -349,8 +358,9 @@ class Pipeline:
                 print(f"evaluate: {key} changed since it was scored, re-scoring")
             if not model.trained(self.run_dir):
                 raise FileNotFoundError(f"{key} is not trained: run its fit stage first")
-            frame = units[model.unit]
-            held = frame[frame["split"] != "train"]
+            if model.unit != unit:
+                unit = model.unit
+                held = self.held(unit)
             scores = model.load(self.run_dir).held_scores(held["text"].tolist())
             m.evaluate(self.run_dir, model.unit, model.name, held.assign(score=scores), self.flat)
             fingerprints[key] = model.fingerprint(self.run_dir)

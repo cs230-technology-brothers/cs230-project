@@ -97,6 +97,24 @@ def test_rerun_skips_and_stages_redo(run, config, capsys):
     assert [s["stages"] for s in meta["sessions"]] == [pipeline.STAGES, pipeline.STAGES, ["baselines", "evaluate"]]
 
 
+def test_a_fit_and_the_scores_get_their_units_rows(run, config, monkeypatch):
+    """A fit gets its unit's train and dev rows (text, label, split) and the scores are its held-out rows', in the
+    view's order and with its index."""
+    from rogue_authorship import models
+
+    fits, fit = {}, models.get("tfidf").fit
+    monkeypatch.setattr(models.get("tfidf"), "fit", lambda self, *a: fits.update({self.unit: a}) or fit(self, *a))
+    run_dir = run(config)
+    assert set(fits) == {"commands", "windows"}
+    for unit, (train, dev, _) in fits.items():
+        view = pd.read_parquet(run_dir / f"{unit}.parquet")
+        pd.testing.assert_frame_equal(train, view.loc[view["split"] == "train", ["text", "label", "split"]])
+        pd.testing.assert_frame_equal(dev, view.loc[view["split"] == "dev", ["text", "label", "split"]])
+        scored = pd.read_parquet(run_dir / "predictions" / f"{unit}__tfidf.parquet")
+        held = view.loc[view["split"] != "train", ["id", "split", "source", "label"]].reset_index(drop=True)
+        pd.testing.assert_frame_equal(scored.drop(columns="score"), held)
+
+
 def test_a_resume_refuses_models_fit_on_other_views(run, config, capsys):
     run_dir = run(config)
     used = json.loads((run_dir / pipeline.VIEWS_USED).read_text())
