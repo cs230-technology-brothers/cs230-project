@@ -11,6 +11,7 @@ leave_one_out, session_length, top_features (also errors.csv).
 """
 
 import time
+from collections.abc import Iterator
 from functools import cached_property
 from itertools import batched
 from pathlib import Path
@@ -18,6 +19,7 @@ from pathlib import Path
 import duckdb
 import numpy as np
 import pandas as pd
+import pyarrow as pa
 from sklearn.feature_extraction.text import TfidfTransformer, TfidfVectorizer
 from sklearn.linear_model import LogisticRegression
 from sklearn.metrics import roc_auc_score
@@ -37,6 +39,8 @@ SECTIONS = {  # section -> the table that marks it done
     "top_features": "top_features.csv",
 }
 FIXED = 20  # session_length: `test, n>=FIXED` keeps the same test trajectories at every k <= FIXED
+# the columns of a view (views.COLUMNS) that the audit reads
+VIEW_COLUMNS = ["id", "text", "label", "component", "split", "source", "harness", "trajectory_id", "matched"]
 
 
 def held_subsets(split: pd.Series, label: pd.Series, matched) -> dict[str, pd.Series]:
@@ -60,9 +64,9 @@ def length_matched(frame: pd.DataFrame, seed: int, ratio: int = 5) -> pd.DataFra
     return pd.concat(parts)
 
 
-def scores(model, hashed) -> np.ndarray:
-    """`model.decision_function(hashed)`, ROWS rows at a time: its TF-IDF step weights a copy of what it is given."""
-    return np.concatenate([model.decision_function(hashed[i : i + ROWS]) for i in range(0, hashed.shape[0], ROWS)])
+def scores(model, chunks) -> np.ndarray:
+    """A fit_tfidf() model's log-odds of hashed rows, a chunk at a time: its TF-IDF step weights a copy of each."""
+    return np.concatenate([model.decision_function(chunk) for chunk in chunks])
 
 
 class Audit:
@@ -71,7 +75,6 @@ class Audit:
         self.out = self.run_dir / "audit"
         self.out.mkdir(exist_ok=True)
         self.seed, self.n_boot = config["SEED"], config["N_BOOT"]
-        self.units = {unit: pd.read_parquet(self.run_dir / f"{unit}.parquet") for unit in UNITS}
         self.hasher = hasher(config)
         self.raw_checked = False
 
@@ -109,16 +112,20 @@ class Audit:
     def _thresholds(self, y, score) -> dict[str, float]:
         return dev_thresholds(y, score, self.config["MAX_FPR"])
 
+    def view(self, unit: str) -> pd.DataFrame:
+        """A unit's view (VIEW_COLUMNS), read where it is used and not kept: the refits run without it."""
+        return pd.read_parquet(self.run_dir / f"{unit}.parquet", columns=VIEW_COLUMNS)
+
     def saved(self, unit: str, model: str) -> pd.DataFrame:
         """The saved held-out scores of a model joined back to the unit's columns."""
         path = self.run_dir / "predictions" / f"{unit}__{model}.parquet"
-        return self.units[unit].merge(pd.read_parquet(path)[["id", "score"]], on="id")
+        return self.view(unit).merge(pd.read_parquet(path)[["id", "score"]], on="id")
 
     @cached_property
     def cmds(self) -> pd.DataFrame:
         # the fine-tuning mix (every human train row, at most AI_PER_HUMAN AI rows per human row, sampled with SEED):
         # the hashed features of every AI train row do not fit in memory alongside the other variants
-        cmds = self.units["commands"]
+        cmds = self.view("commands")
         ai_train = cmds["split"].eq("train") & cmds["label"].eq(1)
         human_train = cmds["split"].eq("train") & cmds["label"].eq(0)
         n_ai = min(ai_train.sum(), self.config["AI_PER_HUMAN"] * human_train.sum())
@@ -134,13 +141,24 @@ class Audit:
         return self.cmds["split"].eq("train").to_numpy()
 
     def fit_tfidf(self, hashed, labels):
-        """The tfidf kind's TF-IDF on `hasher` features."""
-        return make_pipeline(TfidfTransformer(sublinear_tf=True), classifier(self.config)).fit(hashed, labels)
+        """The tfidf kind's TF-IDF on `hasher` features, which it weights in place (as Tfidf.fit does): every caller
+        hands it rows it selected or hashed for this fit."""
+        model = make_pipeline(TfidfTransformer(sublinear_tf=True), classifier(self.config))
+        tfidf, clf = (step for _, step in model.steps)
+        clf.fit(tfidf.fit(hashed).transform(hashed, copy=False), labels)
+        return model
 
-    def text_scores(self, model, texts) -> np.ndarray:
-        """A fit_tfidf() model's log-odds of texts, hashed ROWS at a time and not kept."""
-        batches = batched(texts, ROWS, strict=False)
-        return np.concatenate([model.decision_function(self.hasher.transform(batch)) for batch in batches])
+    def hashed(self, texts) -> Iterator:
+        """`hasher` features of texts, ROWS texts at a time."""
+        return (self.hasher.transform(batch) for batch in batched(texts, ROWS, strict=False))
+
+    def held_scores(self, model, chunks) -> np.ndarray:
+        """scores() of the held-out rows of `cmds`, as a column of `cmds`: NaN on the train rows, whose scores no table
+        reads."""
+        held = scores(model, chunks)
+        score = np.full(len(self.cmds), np.nan, held.dtype)
+        score[~self.is_train] = held
+        return score
 
     def audit_metrics(self, frame: pd.DataFrame, score) -> dict[str, float]:
         """Dev thresholds; KEYS with 95% intervals on test, matched test and eval-only."""
@@ -233,17 +251,25 @@ class Audit:
             return unmasked.map(lambda command: normalize(scrub(command)[0], self.config["MAX_CMD_CHARS"]))
         return unmasked.map(lambda command: normalize(command, self.config["MAX_CMD_CHARS"]))
 
-    def _set_masked(self, hashed, model, score) -> None:
-        self.hashed_masked, self.model_masked, self.score_masked = hashed, model, score
+    # Model (a) of the masking ablation: the baselines' TF-IDF refit on the fine-tuning mix, reused by leave_one_out
+    # and session_length. Its rows are hashed once: the train rows into one matrix, which leave_one_out refits on parts
+    # of, the held-out rows into chunks, which are only scored (stacked, they would be held twice while stacking).
+    @cached_property
+    def train_masked(self):
+        return hash_texts(self.hasher, self.cmds["text"][self.is_train])
 
-    def _masked(self):
-        # model (a) of the masking ablation: the baselines' TF-IDF refit on the fine-tuning mix, reused by
-        # leave_one_out and session_length
-        if not hasattr(self, "model_masked"):
-            hashed = hash_texts(self.hasher, self.cmds["text"])
-            model = self.fit_tfidf(hashed[self.is_train], self.y[self.is_train])
-            self._set_masked(hashed, model, scores(model, hashed))
-        return self.hashed_masked, self.model_masked, self.score_masked
+    @cached_property
+    def held_masked(self) -> list:
+        # copies: what transform() returns keeps the hasher's buffers, about twice the features
+        return [chunk.copy() for chunk in self.hashed(self.cmds["text"][~self.is_train])]
+
+    @cached_property
+    def model_masked(self):
+        return self.fit_tfidf(self.train_masked.copy(), self.y[self.is_train])  # a copy: the counts are refit on
+
+    @cached_property
+    def score_masked(self) -> np.ndarray:
+        return self.held_scores(self.model_masked, self.held_masked)
 
     def masking(self) -> pd.DataFrame:
         """TF-IDF retrained on (a) masked text, (b) `<SANDBOX>` deleted, (c) no masks (scrubbed if the run
@@ -262,11 +288,14 @@ class Audit:
         for name, variant in variants.items():
             start = time.perf_counter()
             if name == "masked":
-                _, model, score = self._masked()
-            else:  # only the train rows' features are held: the other rows are hashed as they are scored
+                score = self.score_masked
+            else:  # only the train rows' features are held: the held-out rows are hashed as they are scored
                 text = variant()
+                # pyarrow's pool still holds the memory of the frames dropped so far (the view `cmds` was sampled from,
+                # the raw commands of _unmasked): handed back before this variant's features are built on top of it
+                pa.default_memory_pool().release_unused()
                 model = self.fit_tfidf(hash_texts(self.hasher, text[self.is_train]), self.y[self.is_train])
-                score = self.text_scores(model, text)
+                score = self.held_scores(model, self.hashed(text[~self.is_train]))
             ablation.append(
                 {"variant": name, "seconds": round(time.perf_counter() - start)} | self.audit_metrics(cmds, score)
             )
@@ -278,7 +307,7 @@ class Audit:
     def leave_one_out(self) -> pd.DataFrame:
         """per human source and per AI harness with >= 1,000 test commands, retrain without its rows."""
         cmds, y, is_train = self.cmds, self.y, self.is_train
-        hashed_masked, _, score_masked = self._masked()
+        train_masked, held_masked, score_masked = self.train_masked, self.held_masked, self.score_masked
         human_sources = sorted(cmds.loc[cmds["label"] == 0, "source"].unique())
         left_out = {f"human:{s}": cmds["source"].eq(s) for s in human_sources}
         ai_test = cmds.loc[cmds["split"].eq("test") & cmds["label"].eq(1), "harness"].value_counts()
@@ -291,8 +320,8 @@ class Audit:
             held = is_test & out
             if not held.any():
                 continue
-            model = self.fit_tfidf(hashed_masked[is_train & ~out], y[is_train & ~out])
-            score = scores(model, hashed_masked)
+            model = self.fit_tfidf(train_masked[~out[is_train]], y[is_train & ~out])
+            score = self.held_scores(model, held_masked)
             t_out = self._thresholds(y[is_dev & ~out], score[is_dev & ~out])
             against = held | (is_test & (y != y[held][0]))
             r = {"held_out": name, "train_dropped": (is_train & out).sum(), "n_test": held.sum()}
@@ -304,6 +333,7 @@ class Audit:
                 r |= {f"flagged@{k}_{tag}": (s[held] >= v).mean() for k, v in t.items()}
             loso.append(r)
             print(f"{name}: AUROC {r['auroc_in']:.3f} -> {r['auroc_out']:.3f}", flush=True)
+        del self.train_masked, self.held_masked  # model (a) and its scores are cached: nothing reads these again
         loso = pd.DataFrame(loso)
         loso.to_csv(self.out / "leave_one_out.csv", index=False)
         print(ci(loso).round(3).to_string(index=False))
@@ -321,10 +351,11 @@ class Audit:
 
     def session_length(self) -> pd.DataFrame:
         """a trajectory's score after k commands is the mean log-odds of its first k (model (a))."""
-        _, model_masked, _ = self._masked()
         seq = self.sequences()
         seq = seq.loc[seq["split"].isin(["dev", "test", "eval_only"])].copy()
-        seq["score"] = self.text_scores(model_masked, seq["command"])
+        # each distinct command is scored once; a missing one is kept as one (no -1 code), so the hasher rejects it
+        codes, commands = pd.factorize(seq["command"], use_na_sentinel=False)
+        seq["score"] = scores(self.model_masked, self.hashed(commands))[codes]
         by_trajectory = seq.groupby(["source", "trajectory_id"], sort=False)["score"]
         seq["k"] = by_trajectory.cumcount() + 1
         seq["n"] = by_trajectory.transform("size")
