@@ -32,11 +32,42 @@ def hasher(config: dict) -> HashingVectorizer:
     )
 
 
-def hash_texts(vectorizer: HashingVectorizer, texts: Iterable[str]) -> sp.csr_array:
-    """`vectorizer.transform(texts)`, built ROWS texts at a time: transform() buffers one entry per n-gram occurrence
+def hash_parts(vectorizer: HashingVectorizer, texts: Iterable[str]) -> list[sp.csr_array]:
+    """`vectorizer.transform(texts)` as one matrix per ROWS texts: transform() buffers one entry per n-gram occurrence
     (about twice the matrix), and the matrix it returns keeps those buffers until it is copied."""
-    parts = [vectorizer.transform(batch).copy() for batch in batched(texts, ROWS, strict=False)]
-    return sp.vstack(parts, format="csr")
+    return [vectorizer.transform(batch).copy() for batch in batched(texts, ROWS, strict=False)]
+
+
+def stack(parts: list[sp.csr_array]) -> sp.csr_array:
+    """`sp.vstack(parts, format="csr")`, emptying `parts` as it copies them: vstack holds every part and the matrix
+    at once."""
+    rows, nnz = sum(part.shape[0] for part in parts), sum(part.nnz for part in parts)
+    kind, columns, dtype = type(parts[0]), parts[0].shape[1], parts[0].dtype
+    index = sp.get_index_dtype([part.indptr for part in parts], maxval=max(nnz, columns))
+    data, indices, indptr = np.empty(nnz, dtype), np.empty(nnz, index), np.zeros(rows + 1, index)
+    row = start = 0
+    while parts:
+        part = parts.pop(0)
+        data[start : start + part.nnz], indices[start : start + part.nnz] = part.data, part.indices
+        indptr[row + 1 : row + part.shape[0] + 1] = part.indptr[1:] + index(start)
+        row, start = row + part.shape[0], start + part.nnz
+    return kind((data, indices, indptr), shape=(rows, columns))
+
+
+def hash_texts(vectorizer: HashingVectorizer, texts: Iterable[str]) -> sp.csr_array:
+    """`vectorizer.transform(texts)`, built ROWS texts at a time."""
+    return stack(hash_parts(vectorizer, texts))
+
+
+def fit_idf(tfidf: TfidfTransformer, parts: list[sp.csr_array]) -> None:
+    """`tfidf.fit(sp.vstack(parts))` without the stacked matrix: fit() counts document frequencies with np.bincount,
+    which copies every column index as int64, as much again as the matrix. The smoothed idf is sklearn's formula,
+    repeated here; test_fit_idf_is_sklearns compares the two bit for bit."""
+    tfidf.fit(parts[0])  # for whatever else a fit sets (n_features_in_); its idf_ is replaced
+    rows, df = sum(part.shape[0] for part in parts), np.zeros(parts[0].shape[1], np.int64)
+    for part in parts:
+        df += np.bincount(part.indices, minlength=len(df))
+    tfidf.idf_ = np.log((rows + 1) / (df.astype(tfidf.idf_.dtype) + 1)) + 1
 
 
 def classifier(config: dict) -> LogisticRegression:
@@ -67,9 +98,12 @@ class Tfidf(Model):
         self.model = pipeline(self.config)
         vectorizer, tfidf, clf = (step for _, step in self.model.steps)
         start = time.perf_counter()
-        # the steps are fit one by one: Pipeline.fit weights a copy of the counts while the counts are still alive
-        counts = hash_texts(vectorizer, train["text"])
-        clf.fit(tfidf.fit(counts).transform(counts, copy=False), train["label"])
+        # the steps are fit one by one, on the hashed parts: Pipeline.fit hashes in one call and weights a copy of
+        # the counts, three times the matrix. Here the peak is the matrix the classifier is fit on, plus one part.
+        parts = hash_parts(vectorizer, train["text"])
+        fit_idf(tfidf, parts)
+        parts = [tfidf.transform(part, copy=False) for part in parts]  # row by row, so the same as on the whole
+        clf.fit(stack(parts), train["label"])
         joblib.dump(self.model, self.path(run_dir))
         print(f"{self.unit}: TF-IDF fit on {len(train):,} rows in {time.perf_counter() - start:.0f}s")
 
