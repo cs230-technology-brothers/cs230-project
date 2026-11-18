@@ -397,7 +397,8 @@ class Pipeline:
                     self.fit(stage, force)
                 elif stage == "evaluate":
                     self.evaluate(force)
-                    results_long(self.run_dir, self.flat, meta_of(self.run_dir, self.flat, session))
+                    meta = meta_of(self.run_dir, self.flat, session, split_hash=self.views_hash())
+                    results_long(self.run_dir, self.flat, meta)
                 elif stage == "audit":
                     self.audit(force)
             session["status"] = "done"
@@ -406,7 +407,7 @@ class Pipeline:
             raise
         finally:
             session["finished"] = now()
-            write_meta(self.run_dir, self.flat, session)
+            write_meta(self.run_dir, self.flat, session, split_hash=self.views_hash())  # one hash per session
         print(f"run dir: {self.run_dir}")
         return self.run_dir
 

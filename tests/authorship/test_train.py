@@ -115,6 +115,15 @@ def test_a_fit_and_the_scores_get_their_units_rows(run, config, monkeypatch):
         pd.testing.assert_frame_equal(scored.drop(columns="score"), held)
 
 
+def test_a_session_hashes_the_views_once(run, config, monkeypatch):
+    hashed, views_sha256 = [], pipeline.views_sha256
+    monkeypatch.setattr(pipeline, "views_sha256", lambda run_dir: hashed.append(run_dir) or views_sha256(run_dir))
+    run_dir = run(config)
+    run(config, ["evaluate"])
+    assert hashed == [run_dir, run_dir]
+    assert json.loads((run_dir / "meta.json").read_text())["split_hash"] == views_sha256(run_dir)
+
+
 def test_a_resume_refuses_models_fit_on_other_views(run, config, capsys):
     run_dir = run(config)
     used = json.loads((run_dir / pipeline.VIEWS_USED).read_text())
