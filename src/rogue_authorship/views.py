@@ -18,6 +18,7 @@ from pathlib import Path
 import duckdb
 import numpy as np
 import pandas as pd
+import pyarrow as pa
 
 from rogue_authorship import UNITS
 from rogue_authorship.text import clean, truncate
@@ -50,6 +51,9 @@ MASKS = [  # (regex, replacement), applied in order; None drops the command. A r
 ]
 SEQUENCES = "sequences.parquet"  # held-out commands in trajectory order before dedupe (audit's session length)
 SEQUENCE_COLUMNS = ["source", "trajectory_id", "command", "label", "split", "component"]
+# Large buffers: text comes out as large_string, the Arrow type pandas keeps `str` columns in. No memory_limit: with
+# the 20,000-trajectory cap read_raw() holds about 2.5 GiB in DuckDB, and without the cap it fails at a 4GB limit.
+DUCKDB = {"threads": 4, "arrow_large_buffer_size": True}
 
 
 def check_restrictions(config: dict) -> dict[str, str]:
@@ -126,6 +130,17 @@ def code_changed(built: dict[str, str], code: dict[str, str]) -> list[str]:
     return sorted(k for k in code if built.get(k) != code[k])
 
 
+def _frame(result: duckdb.DuckDBPyConnection) -> pd.DataFrame:
+    """A query's result as `.df()` gives it, read through Arrow: `.df()` first makes a Python str of every value,
+    which takes about three times the frame. An integer column with nulls comes as float64 (`.df()`: Int64)."""
+    table = result.to_arrow_table()
+    frame = table.to_pandas()
+    for name, column in zip(table.column_names, table.columns, strict=True):
+        if pa.types.is_large_string(column.type) and column.null_count == len(column):
+            frame[name] = None  # as .df(): a text column without a single value is object, not str
+    return frame
+
+
 def read_raw(
     files: list[Path], keys: pd.DataFrame | None = None, max_ai_trajectories: int | None = None, salt: object = 0
 ) -> pd.DataFrame:
@@ -138,7 +153,7 @@ def read_raw(
     max_ai_trajectories: at most this many AI trajectories per source, those first by md5(f"{salt}{source}/{id}"),
     so the same ones on every machine; human trajectories are all kept.
     """
-    db = duckdb.connect()
+    db = duckdb.connect(config=DUCKDB)
     db.read_parquet([str(f) for f in files], union_by_name=True).create_view("raw")
     scope = "raw"
     if keys is not None:
@@ -165,7 +180,7 @@ def read_raw(
         db.execute(f"create temp view capped as select r.* from {scope} r semi join kept c on {on}")
         scope = "capped"
     # task text repeats on every row of a trajectory: keep one copy of each and per-row codes
-    tasks = db.execute(f"select distinct task from {scope} where task is not null order by task").df()["task"]
+    tasks = _frame(db.execute(f"select distinct task from {scope} where task is not null order by task"))["task"]
     db.register("tasks", pd.DataFrame({"code": range(len(tasks)), "task": tasks}))
     query = f"""
         select r.source, r.trajectory_id, r.step, r.command, r.author, t.code as task, r.model, r.harness, r."group",
@@ -179,7 +194,7 @@ def read_raw(
           and coalesce(json_extract_string(r.extra, '$.key_press'), '') != 'true'
         order by r.source, r.trajectory_id, r.step
     """
-    rows = db.execute(query, {"canary": CANARY}).df()
+    rows = _frame(db.execute(query, {"canary": CANARY}))
     rows["task"] = pd.Categorical.from_codes(rows["task"].fillna(-1).astype(int), categories=tasks)
     return rows
 
@@ -238,23 +253,26 @@ def mask_hits(rows: pd.DataFrame, config: dict) -> pd.DataFrame:
     return pd.DataFrame(hits).fillna(0).astype(int)
 
 
-def _clean_all(commands: list[str], config: dict) -> list[str | None]:
-    return [clean(command, config) for command in commands]
+def _clean_all(commands: pd.Series, config: dict) -> list[str | None]:
+    commands = commands.tolist()
+    done = {command: clean(command, config) for command in set(commands)}
+    return [done[command] for command in commands]
 
 
 def clean_rows(rows: pd.DataFrame, config: dict, workers: int | None = None) -> pd.DataFrame:
     """Step 2: each command through clean(); commands it drops (a mask, or nothing left) are removed.
 
-    Each distinct command is cleaned once, in `workers` processes (default: all CPUs) when the config scrubs.
+    The rows are cleaned 10,000 at a time, each distinct command among them once, in `workers` processes (default: all
+    CPUs) when the config scrubs. Not each distinct command of the whole table once: finding those takes more memory
+    than the table does, and saves little, because the long commands are the ones that do not repeat.
     """
-    unique = rows["command"].drop_duplicates().tolist()
-    if config.get("SCRUBBER_VERSION") and len(unique) > 10_000:
-        chunks = [unique[i : i + 10_000] for i in range(0, len(unique), 10_000)]
+    chunks = [rows["command"].iloc[i : i + 10_000] for i in range(0, len(rows), 10_000)]
+    if config.get("SCRUBBER_VERSION") and len(chunks) > 1:
         with ProcessPoolExecutor(workers, mp_context=multiprocessing.get_context("spawn")) as pool:
-            done = [c for chunk in pool.map(_clean_all, chunks, [config] * len(chunks)) for c in chunk]
+            cleaned = [c for chunk in pool.map(_clean_all, chunks, [config] * len(chunks)) for c in chunk]
     else:
-        done = _clean_all(unique, config)
-    cleaned = rows["command"].map(dict(zip(unique, done, strict=True)))
+        cleaned = _clean_all(rows["command"], config)
+    cleaned = pd.Series(cleaned, index=rows.index)  # the same name: the list is freed before the rows are copied
     return rows.assign(command=cleaned)[cleaned.notna()].reset_index(drop=True)
 
 
@@ -288,7 +306,10 @@ def split_rows(rows: pd.DataFrame, config: dict) -> pd.DataFrame:
     links = []
     for col in ["group", "task", "title", "command", "instance_id"]:
         pairs = keyed[["node", col]].dropna().drop_duplicates()
-        value = pairs[col].str.lower().str.split().str.join(" ") if col == "task" else pairs[col]
+        value = pairs[col]
+        if col == "task":  # normalized once per distinct text: `.str.split()` holds each word of each row as an object
+            distinct = value.drop_duplicates()
+            value = value.map(dict(zip(distinct, distinct.str.lower().str.split().str.join(" "), strict=True)))
         links += [(n, f"{col}:{v}") for n, v in zip(pairs["node"], value, strict=True) if v]
 
     parent = {}
@@ -340,11 +361,14 @@ def check_links(links: list[tuple[str, str]], split_of: dict[str, str]) -> None:
 
 def dedupe(units: pd.DataFrame, name: str) -> pd.DataFrame:
     """Step 4's dedupe: within-split duplicates, cross-label train texts, held-out texts that are in train."""
+    # the rules read four columns: the rows are picked on those, then every column of the picked rows is copied once
+    wide, units = units, units[["id", "split", "text", "label"]].reset_index(drop=True)
     train = units[units["split"] == "train"]
     labels = train.groupby("text")["label"].nunique()
     both = set(labels[labels == 2].index)
     human = train.loc[train["label"] == 0, "text"]
     print(f"{name}: {len(both):,} train texts under both labels, {human.isin(both).mean():.1%} of human train rows")
+    del train, labels, human  # copies of most of the rows, not needed below
     n = len(units)
     units = units.sort_values("id").drop_duplicates(["split", "text", "label"])
     print(f"  {n - len(units):,} duplicates within a split")
@@ -354,7 +378,7 @@ def dedupe(units: pd.DataFrame, name: str) -> pd.DataFrame:
     n = len(units)
     units = units[units["split"].eq("train") | ~units["text"].isin(set(units.loc[units["split"] == "train", "text"]))]
     print(f"  {n - len(units):,} dev/test/eval_only rows whose text is in train")
-    return units.reset_index(drop=True)
+    return wide.iloc[units.index].reset_index(drop=True)
 
 
 def make_units(rows: pd.DataFrame, config: dict) -> tuple[pd.DataFrame, pd.DataFrame]:

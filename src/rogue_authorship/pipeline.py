@@ -87,7 +87,9 @@ def views_sha256(run_dir: Path) -> str | None:
             return None
         frame = pd.read_parquet(path, columns=["id", "text", "label", "split"]).sort_values("id")
         digest.update(unit.encode())
-        digest.update(pd.util.hash_pandas_object(frame.astype(str), index=False).to_numpy().tobytes())
+        for start in range(0, len(frame), 100_000):  # in slices: a row's hash depends on that row alone
+            rows = frame.iloc[start : start + 100_000].astype(str)
+            digest.update(pd.util.hash_pandas_object(rows, index=False).to_numpy().tobytes())
     return digest.hexdigest()
 
 
@@ -225,7 +227,8 @@ class Pipeline:
         sources["data_sha256"] = views.data_sha256(flat | sources, data)  # the tables of the sources used
         configs.check_computed(self.run_dir, sources)
         self.flat = configs.write_flat(self.run_dir, self.config, {**self.flat, **sources})
-        rows = views.split_rows(views.clean_rows(rows, flat), flat)
+        rows = views.clean_rows(rows, flat)  # its own statement, so that the raw rows are freed before the split
+        rows = views.split_rows(rows, flat)
         print(f"{len(rows):,} commands after scrubbing, masking and normalizing")
         commands, windows = views.make_units(rows, flat)
         units = {"commands": commands, "windows": windows}
