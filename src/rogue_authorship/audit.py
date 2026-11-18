@@ -12,6 +12,7 @@ leave_one_out, session_length, top_features (also errors.csv).
 
 import time
 from functools import cached_property
+from itertools import batched
 from pathlib import Path
 
 import duckdb
@@ -24,7 +25,7 @@ from sklearn.pipeline import make_pipeline
 
 from rogue_authorship import UNITS, plots, views
 from rogue_authorship.metrics import KEYS, bootstrap, ci, dev_thresholds, metrics
-from rogue_authorship.models.tfidf import classifier, hasher
+from rogue_authorship.models.tfidf import ROWS, classifier, hash_texts, hasher
 from rogue_authorship.text import normalize
 
 SECTIONS = {  # section -> the table that marks it done
@@ -57,6 +58,11 @@ def length_matched(frame: pd.DataFrame, seed: int, ratio: int = 5) -> pd.DataFra
         if len(human) and len(ai):
             parts += [human, ai.sample(min(len(ai), ratio * len(human)), random_state=seed)]
     return pd.concat(parts)
+
+
+def scores(model, hashed) -> np.ndarray:
+    """`model.decision_function(hashed)`, ROWS rows at a time: its TF-IDF step weights a copy of what it is given."""
+    return np.concatenate([model.decision_function(hashed[i : i + ROWS]) for i in range(0, hashed.shape[0], ROWS)])
 
 
 class Audit:
@@ -130,6 +136,11 @@ class Audit:
     def fit_tfidf(self, hashed, labels):
         """The tfidf kind's TF-IDF on `hasher` features."""
         return make_pipeline(TfidfTransformer(sublinear_tf=True), classifier(self.config)).fit(hashed, labels)
+
+    def text_scores(self, model, texts) -> np.ndarray:
+        """A fit_tfidf() model's log-odds of texts, hashed ROWS at a time and not kept."""
+        batches = batched(texts, ROWS, strict=False)
+        return np.concatenate([model.decision_function(self.hasher.transform(batch)) for batch in batches])
 
     def audit_metrics(self, frame: pd.DataFrame, score) -> dict[str, float]:
         """Dev thresholds; KEYS with 95% intervals on test, matched test and eval-only."""
@@ -229,9 +240,9 @@ class Audit:
         # model (a) of the masking ablation: the baselines' TF-IDF refit on the fine-tuning mix, reused by
         # leave_one_out and session_length
         if not hasattr(self, "model_masked"):
-            hashed = self.hasher.transform(self.cmds["text"])
+            hashed = hash_texts(self.hasher, self.cmds["text"])
             model = self.fit_tfidf(hashed[self.is_train], self.y[self.is_train])
-            self._set_masked(hashed, model, model.decision_function(hashed))
+            self._set_masked(hashed, model, scores(model, hashed))
         return self.hashed_masked, self.model_masked, self.score_masked
 
     def masking(self) -> pd.DataFrame:
@@ -250,15 +261,15 @@ class Audit:
         ablation = []
         for name, variant in variants.items():
             start = time.perf_counter()
-            hashed = self.hasher.transform(variant())
-            model = self.fit_tfidf(hashed[self.is_train], self.y[self.is_train])
-            score = model.decision_function(hashed)
             if name == "masked":
-                self._set_masked(hashed, model, score)
+                _, model, score = self._masked()
+            else:  # only the train rows' features are held: the other rows are hashed as they are scored
+                text = variant()
+                model = self.fit_tfidf(hash_texts(self.hasher, text[self.is_train]), self.y[self.is_train])
+                score = self.text_scores(model, text)
             ablation.append(
                 {"variant": name, "seconds": round(time.perf_counter() - start)} | self.audit_metrics(cmds, score)
             )
-            del hashed
         ablation = pd.DataFrame(ablation)
         ablation.to_csv(self.out / "masking.csv", index=False)
         print(ci(ablation).T.to_string(header=False))
@@ -281,7 +292,7 @@ class Audit:
             if not held.any():
                 continue
             model = self.fit_tfidf(hashed_masked[is_train & ~out], y[is_train & ~out])
-            score = model.decision_function(hashed_masked)
+            score = scores(model, hashed_masked)
             t_out = self._thresholds(y[is_dev & ~out], score[is_dev & ~out])
             against = held | (is_test & (y != y[held][0]))
             r = {"held_out": name, "train_dropped": (is_train & out).sum(), "n_test": held.sum()}
@@ -313,7 +324,7 @@ class Audit:
         _, model_masked, _ = self._masked()
         seq = self.sequences()
         seq = seq.loc[seq["split"].isin(["dev", "test", "eval_only"])].copy()
-        seq["score"] = model_masked.decision_function(self.hasher.transform(seq["command"]))
+        seq["score"] = self.text_scores(model_masked, seq["command"])
         by_trajectory = seq.groupby(["source", "trajectory_id"], sort=False)["score"]
         seq["k"] = by_trajectory.cumcount() + 1
         seq["n"] = by_trajectory.transform("size")

@@ -2,17 +2,21 @@
 pickle: loaded only for analysis, never on the serving path)."""
 
 import time
-from collections.abc import Sequence
+from collections.abc import Iterable, Sequence
+from itertools import batched
 from pathlib import Path
 
 import numpy as np
 import pandas as pd
+import scipy.sparse as sp
 from sklearn.feature_extraction.text import HashingVectorizer, TfidfTransformer
 from sklearn.linear_model import LogisticRegression
 from sklearn.pipeline import Pipeline, make_pipeline
 
 from rogue_authorship import UNITS
 from rogue_authorship.models.base import Model
+
+ROWS = 50_000  # texts hashed or scored at a time
 
 
 def hasher(config: dict) -> HashingVectorizer:
@@ -26,6 +30,13 @@ def hasher(config: dict) -> HashingVectorizer:
         norm=None,
         dtype=np.float32,
     )
+
+
+def hash_texts(vectorizer: HashingVectorizer, texts: Iterable[str]) -> sp.csr_array:
+    """`vectorizer.transform(texts)`, built ROWS texts at a time: transform() buffers one entry per n-gram occurrence
+    (about twice the matrix), and the matrix it returns keeps those buffers until it is copied."""
+    parts = [vectorizer.transform(batch).copy() for batch in batched(texts, ROWS, strict=False)]
+    return sp.vstack(parts, format="csr")
 
 
 def classifier(config: dict) -> LogisticRegression:
@@ -54,8 +65,11 @@ class Tfidf(Model):
         import joblib
 
         self.model = pipeline(self.config)
+        vectorizer, tfidf, clf = (step for _, step in self.model.steps)
         start = time.perf_counter()
-        self.model.fit(train["text"], train["label"])
+        # the steps are fit one by one: Pipeline.fit weights a copy of the counts while the counts are still alive
+        counts = hash_texts(vectorizer, train["text"])
+        clf.fit(tfidf.fit(counts).transform(counts, copy=False), train["label"])
         joblib.dump(self.model, self.path(run_dir))
         print(f"{self.unit}: TF-IDF fit on {len(train):,} rows in {time.perf_counter() - start:.0f}s")
 
@@ -66,7 +80,7 @@ class Tfidf(Model):
         return self
 
     def score(self, texts: Sequence[str], batch_size: int = 256) -> np.ndarray:
-        return self.model.decision_function(list(texts))
+        return np.concatenate([self.model.decision_function(batch) for batch in batched(texts, ROWS, strict=False)])
 
     def proba(self, texts: Sequence[str]) -> np.ndarray:
-        return self.model.predict_proba(list(texts))[:, 1]
+        return np.concatenate([self.model.predict_proba(batch)[:, 1] for batch in batched(texts, ROWS, strict=False)])
