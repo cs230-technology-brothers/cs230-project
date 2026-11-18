@@ -180,6 +180,31 @@ def test_load_rows_checks_restrictions_and_drops_canaries(data_dir, monkeypatch)
         lb.load_rows(c, data)
 
 
+@pytest.mark.parametrize("smoke", [False, True])
+def test_stream_windows_equals_make_windows(data_dir, tmp_path, monkeypatch, smoke):  # noqa: F811
+    """The data stage's windows, built from batches of DuckDB's rows, are make_windows' of load_rows' frame."""
+    import rogue_data.source
+    from rogue_authorship import views
+
+    def comparable(windows):
+        # ai and ak have a second row at step 0 (program input, a key press), in an order DuckDB does not define
+        return windows[~windows["trajectory_id"].isin(["ai", "ak"])].reset_index(drop=True)
+
+    monkeypatch.setattr(views, "check_restrictions", lambda c: {})
+    monkeypatch.setattr(rogue_data.source, "all_ids", lambda: ["hum", "bot", "held", "base"])
+    c = lb.flat(cfg.load(CONFIG)) | {"EVAL_ONLY": ["held"], "BASELINE": ["base"], "WINDOW": 2}
+    c |= {"SMOKE": smoke, "SMOKE_FRAC": 0.5}
+    expected = lb.make_windows(lb.load_rows(c, data_dir)[0], c)
+    assert len(expected) == (30 if smoke else 60)  # hum: 20 trajectories of 2 commands, bot: 20 of 3 or 4
+    for batch in [1, 7, lb.BATCH]:  # a batch may end inside a trajectory
+        monkeypatch.setattr(lb, "BATCH", batch)
+        db, _ = lb.open_rows(c, data_dir, tmp_path)
+        with db:
+            windows = lb.stream_windows(db, c)
+        assert windows["id"].tolist() == expected["id"].tolist()
+        pd.testing.assert_frame_equal(comparable(windows), comparable(expected))
+
+
 def test_setup_records_the_resumed_seeds(tmp_path):
     import json
 

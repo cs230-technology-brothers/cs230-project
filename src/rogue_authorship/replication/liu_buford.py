@@ -194,18 +194,43 @@ def keywords_in(text: str) -> list[str]:
 
 
 # ----- data
-def load_rows(c: dict, data_dir: Path) -> tuple[pd.DataFrame, pd.DataFrame]:
-    """Commands of every built `use=train` source (not EVAL_ONLY or BASELINE) without unexecuted keystrokes or
-    benchmark canaries (views.read_raw's filters: `extra.canary`, views.CANARY), with nemotron skill tasks grouped by
-    task title; and the table of sources found. Refuses a config that would train on a source with a publisher
-    use_restriction (views.check_restrictions), as the authorship pipeline does."""
+# DuckDB's defaults are 80% of RAM and every core. Past the limit it spills to its temp directory, but its sort of
+# the full tables ran out of memory below about 1.2 GB per thread, so more threads need a higher limit
+DUCKDB = {"memory_limit": "2GB", "threads": 1}
+BATCH = 100_000  # commands the data stage holds in pandas at a time
+
+
+def source_use(c: dict) -> dict[str, str]:
+    from rogue_data.source import all_ids
+
+    return {s: "eval_only" if s in c["EVAL_ONLY"] else "baseline" if s in c["BASELINE"] else "train" for s in all_ids()}
+
+
+def frames(result, size: int):
+    """A DuckDB result as pandas frames of up to `size` rows; the first is empty, so no rows still give the columns."""
+    reader = result.to_arrow_reader(size)
+    yield reader.schema.empty_table().to_pandas()
+    for batch in reader:
+        yield batch.to_pandas()
+
+
+def task_titles(tasks: pd.DataFrame) -> pd.DataFrame:
+    title = tasks["task"].str.strip().str.split("\n").str[0].str.strip("# ").str.lower()
+    return pd.DataFrame({"task_hash": tasks["task_hash"], "title": title})
+
+
+def open_rows(c: dict, data_dir: Path, temp_dir: Path | None = None):
+    """A DuckDB connection with the view `rows`: the commands of every built `use=train` source (not EVAL_ONLY or
+    BASELINE) without benchmark canaries (views.read_raw's filters: `extra.canary`, views.CANARY), unexecuted
+    keystrokes marked `not_entered`, with nemotron skill tasks grouped by task title; and the table of sources found.
+    Refuses a config that would train on a source with a publisher use_restriction (views.check_restrictions), as
+    the authorship pipeline does."""
     import duckdb
 
     from rogue_authorship import views
-    from rogue_data.source import all_ids
 
     print("restricted sources:", views.check_restrictions(c))
-    use = {s: "eval_only" if s in c["EVAL_ONLY"] else "baseline" if s in c["BASELINE"] else "train" for s in all_ids()}
+    use = source_use(c)
     files = sorted((data_dir / "processed").glob("*.parquet")) + sorted((data_dir / "local").glob("*.parquet"))
     sources = pd.DataFrame({"source": [f.stem for f in files], "dir": [f.parent.name for f in files]})
     sources["path"] = [str(f) for f in files]
@@ -214,29 +239,48 @@ def load_rows(c: dict, data_dir: Path) -> tuple[pd.DataFrame, pd.DataFrame]:
     not_built = sorted(s for s, u in use.items() if u == "train" and s not in set(sources["source"]))
     print("train sources with no built file here (skipped):", not_built)
 
-    db = duckdb.connect()
+    db = duckdb.connect(config=DUCKDB | ({"temp_directory": str(temp_dir)} if temp_dir else {}))
     db.read_parquet(sources.loc[sources["kept"], "path"].tolist(), union_by_name=True).create_view("raw")
-    # the task text repeats on every row of a trajectory (GBs over nemotron's rows): titles of the distinct ones only
-    tasks = db.execute("select distinct task from raw where source = 'nemotron_terminal_corpus' and task is not null")
-    tasks = tasks.df()["task"]
-    title = tasks.str.strip().str.split("\n").str[0].str.strip("# ").str.lower()
-    db.register("titles", pd.DataFrame({"task": tasks, "code": range(len(tasks))}))
-    query = """
-    select r.source, r.trajectory_id, r.step, r.command, r.author, r.model, r.harness, r."group", t.code as title,
-           coalesce(json_extract_string(r.extra, '$.entered'), '') = 'false' as not_entered
-    from raw r left join titles t on r.task = t.task
-    where coalesce(json_extract_string(r.extra, '$.canary'), '') != 'true' and not regexp_matches(r.command, $canary)
-    order by r.source, r.trajectory_id, r.step
-    """
-    rows = db.execute(query, {"canary": views.CANARY}).df()
+    db.execute("set variable canary = $1", [views.CANARY])
+    db.execute(
+        """
+        create temp view commands as
+        select *, coalesce(json_extract_string(extra, '$.entered'), '') = 'false' as not_entered,
+               source = 'nemotron_terminal_corpus' and starts_with("group", 'skill_based_') as skill,
+               case when task is not null then hash(task) end as task_hash
+        from raw
+        where coalesce(json_extract_string(extra, '$.canary'), '') != 'true'
+          and not regexp_matches(command, getvariable('canary'))
+        """
+    )
+    # the task text repeats on every row of a trajectory (GBs over nemotron's rows): titles of the distinct ones only,
+    # which the rows find by the hash of their task, so that the texts are not kept for the join
+    query = "select distinct task, task_hash from commands where skill and not not_entered and task is not null"
+    titles = pd.concat([task_titles(tasks) for tasks in frames(db.execute(query), 10_000)], ignore_index=True)
+    assert titles["task_hash"].is_unique, "two task texts with one hash"
+    db.register("titles", titles)
+    db.execute(
+        """
+        create temp view rows as
+        select r.source, r.trajectory_id, r.step, r.command, r.author, r.model, r.harness,
+               case when r.skill then 'nemotron_skill:' || t.title else r."group" end as "group", r.not_entered
+        from commands r left join titles t on r.task_hash = t.task_hash
+        """
+    )
+    print(f"nemotron skill tasks: {titles['title'].nunique():,} titles")
+    return db, sources.drop(columns="path")
+
+
+def load_rows(c: dict, data_dir: Path) -> tuple[pd.DataFrame, pd.DataFrame]:
+    """Every command of open_rows' `rows` that ran, in one frame (the data stage streams them: stream_windows), and
+    the table of sources found."""
+    db, sources = open_rows(c, data_dir)
+    rows = db.execute("select * from rows order by source, trajectory_id, step").df()
     print(f"dropping {rows['not_entered'].sum():,} keystroke rows that never ran")
     rows = rows[~rows["not_entered"]].drop(columns="not_entered")
-    assert rows["source"].map(use).eq("train").all()
-    skill = rows["source"].eq("nemotron_terminal_corpus") & rows["group"].str.startswith("skill_based_")
-    titles = rows.loc[skill, "title"].map(title).astype(object)  # code -> title; NaN without task text, as before
-    rows.loc[skill, "group"] = "nemotron_skill:" + titles
-    print(f"{len(rows):,} commands; nemotron skill tasks: {titles.nunique():,} titles")
-    return rows.drop(columns="title"), sources.drop(columns="path")
+    assert rows["source"].map(source_use(c)).eq("train").all()
+    print(f"{len(rows):,} commands")
+    return rows, sources
 
 
 def make_windows(rows: pd.DataFrame, c: dict) -> pd.DataFrame:
@@ -252,6 +296,13 @@ def make_windows(rows: pd.DataFrame, c: dict) -> pd.DataFrame:
         keep = trajectories.groupby("source").sample(frac=c["SMOKE_FRAC"], random_state=c["SEED"])["trajectory_id"]
         rows = rows[rows["trajectory_id"].isin(keep)]
     print(f"keeping {rows['trajectory_id'].nunique():,} trajectories, {len(rows):,} commands")
+    windows = trajectory_windows(rows, c)
+    print(f"{len(windows):,} windows:", windows["class"].value_counts().to_dict())
+    return windows
+
+
+def trajectory_windows(rows: pd.DataFrame, c: dict) -> pd.DataFrame:
+    """make_windows' windows of whole trajectories whose rows are in step order."""
     rows = rows.copy()
     rows["command"] = (
         rows["command"]
@@ -287,6 +338,59 @@ def make_windows(rows: pd.DataFrame, c: dict) -> pd.DataFrame:
     windows["class"] = np.select(
         [windows["n_keywords"] == 0, windows["n_keywords"] >= 3], ["normal", "abnormal"], default="abstain"
     )
+    return windows
+
+
+def whole_trajectories(batches):
+    """Frames of whole trajectories from frames of rows in trajectory order: the last trajectory of a frame, which
+    the next one may continue, goes into the next frame."""
+    held = next(batches)
+    for batch in batches:
+        rows = pd.concat([held, batch], ignore_index=True)
+        last = rows["trajectory_id"].isin(rows["trajectory_id"].tail(1))
+        if not last.all():
+            yield rows[~last]
+        held = rows[last]
+    yield held
+
+
+def stream_windows(db, c: dict) -> pd.DataFrame:
+    """make_windows on the commands of open_rows' connection without holding them all: DuckDB counts each
+    trajectory's commands and sorts those of the trajectories kept, pandas gets them BATCH at a time."""
+    db.execute(
+        """
+        create temp table trajectories as
+        select source, trajectory_id, count(*) filter (where not not_entered) as n_commands,
+               count(*) filter (where not_entered) as not_entered,
+               count(model) as model, count(harness) as harness, count("group") as "group"
+        from commands group by source, trajectory_id
+        """
+    )
+    totals = 'select sum(not_entered), sum(n_commands), sum(model), sum(harness), sum("group") from trajectories'
+    not_entered, n_commands, *valued = db.execute(totals).fetchone()
+    print(f"dropping {not_entered or 0:,} keystroke rows that never ran")
+    print(f"{n_commands or 0:,} commands")
+    query = "select source, trajectory_id, n_commands from trajectories where n_commands > 0 order by trajectory_id"
+    trajectories = db.execute(query).df()
+    assert trajectories["source"].map(source_use(c)).eq("train").all()
+    assert trajectories["trajectory_id"].is_unique, "trajectory ids must be unique across sources"
+    short = trajectories["n_commands"] < c["MIN_COMMANDS"]
+    print(f"dropping {short.sum():,} short trajectories")
+    trajectories = trajectories[~short]
+    if c["SMOKE"]:  # make_windows' sample: the same trajectories in the same order
+        trajectories = trajectories.groupby("source").sample(frac=c["SMOKE_FRAC"], random_state=c["SEED"])
+    print(f"keeping {len(trajectories):,} trajectories, {trajectories['n_commands'].sum():,} commands")
+    db.register("kept", trajectories[["trajectory_id"]])
+    query = """
+    select source, trajectory_id, command, author, model, harness, "group" from rows
+    where not not_entered and trajectory_id in (select trajectory_id from kept)
+    order by trajectory_id, step
+    """
+    batches = whole_trajectories(frames(db.execute(query), BATCH))
+    windows = pd.concat([trajectory_windows(rows, c) for rows in batches], ignore_index=True)
+    for column, n in zip(["model", "harness", "group"], valued, strict=True):
+        if not n:  # no row at all has one: DuckDB then gives load_rows an `object` column, which make_windows keeps
+            windows[column] = windows[column].astype(object).where(windows[column].notna(), None)
     print(f"{len(windows):,} windows:", windows["class"].value_counts().to_dict())
     return windows
 
@@ -377,9 +481,10 @@ class Replication:
 
     # ----- stages
     def data(self) -> None:
-        rows, sources = load_rows(self.c, self.data_dir)
+        db, sources = open_rows(self.c, self.data_dir, self.run_dir / "duckdb_tmp")
         self.write_config(sources.loc[sources["kept"], "source"].tolist())
-        windows = make_windows(rows, self.c)
+        with db:
+            windows = stream_windows(db, self.c)
         labelled, held_out_groups, counts = split(windows, self.c)
         path = self.run_dir / "windows.parquet"
         if path.exists():
