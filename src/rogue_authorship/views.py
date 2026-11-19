@@ -204,7 +204,7 @@ def check_eval_only(config: dict, files: list[Path], rows: pd.DataFrame) -> None
     no longer pull their linked components into test, so tasks it shares with trained sources would be split by hash.
     A config that lists `sources` (the config's data.sources, or a run's config.json) may leave it out on purpose;
     then it is only printed."""
-    absent = sorted(set(config["EVAL_ONLY"]) - set(rows["source"]))
+    absent = sorted(set(config["EVAL_ONLY"]) - set(rows["source"].unique()))
     if not absent:
         return
     if "sources" in config:
@@ -228,7 +228,7 @@ def load_rows(config: dict, data_dir: Path) -> pd.DataFrame:
         raise ValueError("trajectory ids collide across sources")
     if rows.groupby(["source", "trajectory_id"])["author"].nunique().max() != 1:
         raise ValueError("mixed-author trajectory")
-    empty = sorted(set(config.get("sources", [])) - set(rows["source"]))
+    empty = sorted(set(config.get("sources", [])) - set(rows["source"].unique()))
     if empty:
         raise ValueError(f"listed source(s) {', '.join(empty)} have no usable rows (see read_raw's filters)")
     check_eval_only(config, files, rows)
