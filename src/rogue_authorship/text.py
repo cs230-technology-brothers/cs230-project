@@ -12,6 +12,7 @@ QUOTING = re.compile(r"['\"\\]")
 MAX_QUOTED_LINES = 200  # split_commands() gives up on a quote still open after this many lines
 QUOTE_BUDGET = 5_000_000  # characters split_commands() may re-parse for quotes per paste (about a second)
 QUOTE_MAX_CHARS = 65_536  # a longer command is not re-parsed for quotes: shlex is quadratic in a token's length
+CUT = re.compile(r"\S*\s*")  # on reversed text: the last word, then the whitespace before it
 
 
 def truncate(text: str, n: int) -> str:
@@ -19,7 +20,10 @@ def truncate(text: str, n: int) -> str:
 
     A hard cut if there is no whitespace to cut back to.
     """
-    return text if len(text) <= n else re.sub(r"\s*\S*\Z", "", text[: n + 1]) or text[:n]
+    if len(text) <= n:
+        return text
+    cut = CUT.match(text[: n + 1][::-1]).end()  # one match from the end, not a search from the start
+    return text[: n + 1 - cut] or text[:n]
 
 
 def normalize(command: str, max_chars: int) -> str:
