@@ -239,20 +239,6 @@ def load_rows(config: dict, data_dir: Path) -> pd.DataFrame:
     return rows
 
 
-def mask_hits(rows: pd.DataFrame, config: dict) -> pd.DataFrame:
-    """Rows each of the config's masks hits (m0, m1, ... applied in order, as clean() does), by author and source."""
-    command, hits = rows["command"], {}
-    for i, (pattern, replacement) in enumerate(config["masks"]):
-        regex = re.compile(pattern)
-        hit = command.map(lambda c, regex=regex: regex.search(c) is not None).astype(bool)
-        hits[f"m{i}"] = rows.loc[hit.index[hit]].groupby(["author", "source"]).size()
-        if replacement is None:
-            command = command[~hit]
-        else:
-            command = command.map(lambda c, regex=regex, replacement=replacement: regex.sub(replacement, c))
-    return pd.DataFrame(hits).fillna(0).astype(int)
-
-
 def _clean_all(commands: pd.Series, config: dict) -> list[str | None]:
     commands = commands.tolist()
     done = {command: clean(command, config) for command in set(commands)}
