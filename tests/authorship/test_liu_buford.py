@@ -147,6 +147,26 @@ def test_windows_and_split():
     assert counts["test_over_cap_dropped"] == 0
 
 
+def test_split_drops_the_test_windows_whose_text_is_in_train():
+    """split's dedupe against train, with texts repeated across groups: a set of train texts gives the same drops."""
+    rng = np.random.default_rng(0)
+    n = 400
+    windows = pd.DataFrame(
+        {
+            "id": [f"w{i}" for i in range(n)],
+            "text": [f"t{k}" for k in rng.integers(0, 600, n)],
+            "group": [f"g{i % 40}" for i in range(n)],
+            "class": np.where(rng.random(n) < 0.3, "abnormal", "normal"),
+        }
+    )
+    labelled, _, counts = lb.split(windows, lb.flat(cfg.load(CONFIG)) | {"TEST_FRAC": 0.3})
+    train_texts = set(labelled.loc[labelled["split"] == "train", "text"])
+    dropped = windows[~windows["id"].isin(labelled["id"])]
+    assert len(dropped) == counts["test_duplicates_dropped"] > 0 and dropped["text"].isin(train_texts).all()
+    assert not labelled.loc[labelled["split"] == "test", "text"].isin(train_texts).any()
+    assert (labelled["split"] == "test").sum() > 0
+
+
 def test_resume_refuses_a_different_config_but_allows_more_seeds(tmp_path):
     config = cfg.load(CONFIG, smoke=True)
     lb.Replication(config, tmp_path).setup()

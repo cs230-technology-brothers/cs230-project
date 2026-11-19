@@ -416,8 +416,11 @@ def split(windows: pd.DataFrame, c: dict) -> tuple[pd.DataFrame, set, dict]:
     labelled.loc[test_idx, "split"] = "test"
     held_out_groups = set(labelled.loc[test_idx, "group"])
 
-    train_texts = set(labelled.loc[labelled["split"] == "train", "text"])
-    duplicate = (labelled["split"] == "test") & labelled["text"].isin(train_texts)
+    # isin converts its argument value by value: give it the small side (test texts, then the train texts among them)
+    in_test = labelled["split"] == "test"
+    train_texts = labelled.loc[~in_test, "text"]
+    in_both = train_texts[train_texts.isin(labelled.loc[in_test, "text"])]
+    duplicate = in_test & labelled["text"].isin(in_both)
     labelled = labelled[~duplicate].reset_index(drop=True)
     test = labelled[labelled["split"] == "test"]
     over_cap = 0
@@ -502,7 +505,7 @@ class Replication:
         windows["held_out_group"] = windows["group"].isin(held_out_groups)
         windows.to_parquet(self.run_dir / "all_windows.parquet", index=False)
         corpus = windows[~windows["held_out_group"]].reset_index(drop=True)
-        assert not set(corpus["text"]) & set(labelled.loc[labelled["split"] == "test", "text"]), "test text in corpus"
+        assert not corpus["text"].isin(labelled.loc[labelled["split"] == "test", "text"]).any(), "test text in corpus"
         corpus[["text", "group", "class"]].to_parquet(self.run_dir / "pretrain_corpus.parquet", index=False)
         self.note(**counts, pretrain_corpus=len(corpus))
         print(f"wrote {len(labelled):,} labelled windows; pretraining corpus {len(corpus):,} windows")
@@ -547,7 +550,7 @@ class Replication:
         fit_idx, eval_idx = next(eval_splitter.split(corpus, groups=corpus["group"]))
         fit_texts = corpus["text"].iloc[fit_idx]
         eval_texts = corpus["text"].iloc[eval_idx]
-        eval_texts = eval_texts[~eval_texts.isin(set(fit_texts))]
+        eval_texts = eval_texts[~eval_texts.isin(fit_texts[fit_texts.isin(eval_texts)])]
         mlm_train = Dataset.from_dict({"text": fit_texts.tolist()}).map(tokenize, batched=True, remove_columns=["text"])
         mlm_eval = Dataset.from_dict({"text": eval_texts.tolist()}).map(tokenize, batched=True, remove_columns=["text"])
         self.note(mlm_train=len(mlm_train), mlm_eval=len(mlm_eval), mlm_eval_dropped=len(eval_idx) - len(eval_texts))
