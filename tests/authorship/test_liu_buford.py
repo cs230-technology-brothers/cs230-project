@@ -303,6 +303,32 @@ def test_check_lengths_in_batches(tmp_path):
     assert results[0][1]["abnormal_flipped_at_most"] == 4  # 4 to 7 x tokens: [CLS] + 6 seen tokens lose k[2]
 
 
+def test_check_lengths_equals_offsets_of_every_window(tmp_path):
+    """With the pipeline's WordPiece tokenizer, the offsets of the long abnormal windows alone give what the offsets
+    of every window gave."""
+    pytest.importorskip("torch")
+    from rogue_authorship.models.hf_classifier import tokenizer_for
+
+    rng = np.random.default_rng(0)
+    words = [*lb.KEYWORDS[::4], *["ls", "-la", "x", "/tmp", "git", "status", "é", "make", "cd", "src.py"] * 3]
+    texts = ["\n".join(" ".join(rng.choice(words, 3)) for _ in range(rng.integers(1, 12))) for _ in range(400)]
+    classes = ["abnormal" if len(lb.keywords_in(text)) >= 3 else "normal" for text in texts]
+    pd.DataFrame({"text": texts}).to_parquet(tmp_path / "pretrain_corpus.parquet", index=False)
+    config = cfg.load(CONFIG, ["encoder.max_len=24"], smoke=True)
+    tokenizer = tokenizer_for(lb.flat(config), tmp_path)
+    encoded = tokenizer(texts, return_offsets_mapping=True)  # the former loop, in one batch
+    lengths = [len(ids) for ids in encoded["input_ids"]]
+    flipped = sum(
+        len(lb.keywords_in(lb.truncate(text, spans[22][1]))) < 3
+        for text, label, n, spans in zip(texts, classes, lengths, encoded["offset_mapping"], strict=True)
+        if label == "abnormal" and n > 24
+    )
+    pd.DataFrame({"text": texts, "class": classes}).to_parquet(tmp_path / "all_windows.parquet", index=False)
+    lb.Replication(config, tmp_path).check_lengths(tokenizer, batch=64)
+    assert pd.read_parquet(tmp_path / "all_windows.parquet")["n_tokens"].tolist() == lengths
+    assert json.loads((tmp_path / "summary.json").read_text())["abnormal_flipped_at_most"] == flipped > 5
+
+
 def test_load_rows_groups_nemotron_skill_tasks_by_title(tmp_path, monkeypatch):
     import pyarrow as pa
     import pyarrow.parquet as pq

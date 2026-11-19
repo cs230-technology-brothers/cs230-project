@@ -608,11 +608,14 @@ class Replication:
         texts, abnormal = windows["text"].tolist(), (windows["class"] == "abnormal").to_numpy()
         n_tokens, flipped = [], 0
         for start in range(0, len(texts), batch):  # in batches: every window's ids and offsets at once take tens of GB
-            encoded = tokenizer(texts[start : start + batch], return_offsets_mapping=True)
+            encoded = tokenizer(texts[start : start + batch], return_offsets_mapping=False)
             lengths = [len(ids) for ids in encoded["input_ids"]]
-            for j in np.flatnonzero(abnormal[start : start + batch] & (np.array(lengths) > max_len)):
-                seen_end = encoded["offset_mapping"][j][max_len - 2][1]  # end of the last text token the model sees
-                flipped += len(keywords_in(truncate(texts[start + j], seen_end))) < 3
+            cut = [start + j for j in np.flatnonzero(abnormal[start : start + batch] & (np.array(lengths) > max_len))]
+            if cut:  # offsets only for these: unpadded, a text gets the same ones alone as in the whole batch
+                offsets = tokenizer([texts[i] for i in cut], return_offsets_mapping=True)["offset_mapping"]
+                for i, spans in zip(cut, offsets, strict=True):
+                    seen_end = spans[max_len - 2][1]  # end of the last text token the model sees
+                    flipped += len(keywords_in(truncate(texts[i], seen_end))) < 3
             n_tokens += lengths
         n_tokens = pd.Series(n_tokens)
         windows["n_tokens"] = n_tokens.to_numpy()
