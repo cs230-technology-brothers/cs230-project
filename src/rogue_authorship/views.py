@@ -339,7 +339,8 @@ def split_rows(rows: pd.DataFrame, config: dict) -> pd.DataFrame:
     rows.loc[eval_only, "split"] = "eval_only"
     rows = rows.drop(columns=["task", "instance_id"])
 
-    check_links(links, dict(zip(node, rows["split"], strict=True)))
+    first = ~node.duplicated()  # a trajectory's rows share a split
+    check_links(links, dict(zip(node[first], rows.loc[first, "split"], strict=True)))
     if rows.loc[rows["split"].isin(["train", "dev"]), "source"].isin(config["EVAL_ONLY"]).any():
         raise ValueError("an EVAL_ONLY source has train or dev rows")
     return rows

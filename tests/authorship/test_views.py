@@ -294,6 +294,16 @@ def test_missing_source(run_dir, data_dir):
         views.write_views(run_dir, data_dir)
 
 
+def test_split_rows_checks_the_split_of_every_row(data_dir, monkeypatch):
+    checked = []
+    monkeypatch.setattr(views, "check_links", lambda links, split_of: checked.append(split_of))
+    rows = views.clean_rows(views.load_rows(CONFIG, data_dir), CONFIG)
+    out = views.split_rows(rows, CONFIG)
+    node = out["source"] + "/" + out["trajectory_id"]
+    assert node.duplicated().any() and out["split"].eq("eval_only").any()
+    assert checked == [dict(zip(node, out["split"], strict=True))]  # what one entry per row gave
+
+
 def test_check_links():
     links = [("a/1", "group:x"), ("b/1", "group:x"), ("c/1", "task:y")]
     views.check_links(links, {"a/1": "test", "b/1": "eval_only", "c/1": "train"})
