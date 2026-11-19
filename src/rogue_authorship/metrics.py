@@ -86,7 +86,8 @@ def evaluate(run_dir: Path, unit: str, model: str, scored: pd.DataFrame, config:
     new = []
     for name, rows in subsets.items():
         if len(rows):
-            against = pd.concat([rows, test[~test["label"].isin(rows["label"])]])
+            other = test.loc[~test["label"].isin(rows["label"]), ["label", "score"]]
+            against = pd.concat([rows[["label", "score"]], other])
             new.append(
                 {"unit": unit, "model": model, "subset": name, "seed": config["SEED"], "n": len(rows)}
                 | metrics(against["label"], against["score"], t)

@@ -411,3 +411,31 @@ def test_bootstrap_weights_each_row_by_its_components_draws():
     assert one["auroc_lo"] == one["auroc_hi"] == pytest.approx(roc_auc_score(label, score, sample_weight=w))
     assert one["tpr@fpr_lo"] == pytest.approx(w[ai & flagged].sum() / w[ai].sum())
     assert one["fpr@fpr_lo"] == pytest.approx(w[~ai & flagged].sum() / w[~ai].sum())
+
+
+def test_evaluate_scores_a_subset_as_the_whole_rows_would(tmp_path):
+    """metrics.evaluate concatenates only label and score: the metrics of the whole rows' concatenation."""
+    rng = np.random.default_rng(0)
+    n = 600
+    scored = pd.DataFrame(
+        {
+            "id": [f"r{i}" for i in range(n)],
+            "text": pd.array([f"text {i}" for i in range(n)], dtype="str"),
+            "label": rng.integers(0, 2, n),
+            "split": rng.choice(["dev", "test", "eval_only"], n),
+            "source": rng.choice(["a", "b", "c"], n),
+            "matched": rng.random(n) < 0.3,
+            "matched_set": rng.choice(["stackexchange", None], n),
+            "score": rng.normal(size=n),
+        }
+    )
+    scored.loc[scored["source"].eq("c"), "label"] = 1  # a source without humans: scored with test's
+    config = {"MAX_FPR": 0.05, "SEED": 0}
+    new = metrics.evaluate(tmp_path, "commands", "tfidf", scored, config).set_index("subset")
+    dev, test, held = (scored[scored["split"].isin(s)] for s in (["dev"], ["test"], ["test", "eval_only"]))
+    t = metrics.dev_thresholds(dev["label"], dev["score"], config["MAX_FPR"])
+    subsets = {"test": test, "source:c": held[held["source"] == "c"], "test_matched": held[held["matched"]]}
+    for subset, rows in subsets.items():
+        against = pd.concat([rows, test[~test["label"].isin(rows["label"])]])  # as evaluate() built it before
+        expected = metrics.metrics(against["label"], against["score"], t)
+        assert all(np.float64(new.loc[subset, k]).tobytes() == np.float64(v).tobytes() for k, v in expected.items())
