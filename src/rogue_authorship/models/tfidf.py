@@ -3,7 +3,7 @@ pickle: loaded only for analysis, never on the serving path)."""
 
 import time
 from collections.abc import Iterable, Sequence
-from itertools import batched
+from itertools import batched, chain
 from pathlib import Path
 
 import numpy as np
@@ -32,10 +32,29 @@ def hasher(config: dict) -> HashingVectorizer:
     )
 
 
+def hash_batch(vectorizer: HashingVectorizer, texts: Sequence[str]) -> sp.csr_array:
+    """`vectorizer.transform(texts)`, hashing each distinct word once: `char_wb` pads and slides over each word apart,
+    so a text's counts are the sum of its words' (whole numbers, exact in float32). test_tfidf checks it bit for bit."""
+    if not all(isinstance(text, str) for text in texts):  # None, NaN, bytes: transform() rejects or decodes them
+        return vectorizer.transform(texts)
+    columns: dict[str, int] = {}
+    words = [[columns.setdefault(word, len(columns)) for word in text.split()] for text in texts]
+    if not columns:  # transform() cannot hash an empty list of words
+        return vectorizer.transform(texts)
+    hashed = vectorizer.transform(list(columns))
+    indptr = np.cumsum([0, *map(len, words)])
+    index = sp.get_index_dtype(maxval=indptr[-1])  # int32 as transform()'s: csr_array keeps the index dtype it gets
+    indices = np.fromiter(chain.from_iterable(words), index, indptr[-1])
+    shape = (len(words), len(columns))
+    occurrences = type(hashed)((np.ones(len(indices), hashed.dtype), indices, indptr.astype(index)), shape=shape)
+    counts = occurrences @ hashed
+    counts.sum_duplicates()  # sorts each row's columns, as transform() does
+    return counts
+
+
 def hash_parts(vectorizer: HashingVectorizer, texts: Iterable[str]) -> list[sp.csr_array]:
-    """`vectorizer.transform(texts)` as one matrix per ROWS texts: transform() buffers one entry per n-gram occurrence
-    (about twice the matrix), and the matrix it returns keeps those buffers until it is copied."""
-    return [vectorizer.transform(batch).copy() for batch in batched(texts, ROWS, strict=False)]
+    """`vectorizer.transform(texts)` as one matrix per ROWS texts (hash_batch)."""
+    return [hash_batch(vectorizer, batch) for batch in batched(texts, ROWS, strict=False)]
 
 
 def stack(parts: list[sp.csr_array]) -> sp.csr_array:
@@ -114,7 +133,11 @@ class Tfidf(Model):
         return self
 
     def score(self, texts: Sequence[str], batch_size: int = 256) -> np.ndarray:
-        return np.concatenate([self.model.decision_function(batch) for batch in batched(texts, ROWS, strict=False)])
+        vectorizer, rest = self.model[0], self.model[1:]
+        batches = batched(texts, ROWS, strict=False)
+        return np.concatenate([rest.decision_function(hash_batch(vectorizer, batch)) for batch in batches])
 
     def proba(self, texts: Sequence[str]) -> np.ndarray:
-        return np.concatenate([self.model.predict_proba(batch)[:, 1] for batch in batched(texts, ROWS, strict=False)])
+        vectorizer, rest = self.model[0], self.model[1:]
+        batches = batched(texts, ROWS, strict=False)
+        return np.concatenate([rest.predict_proba(hash_batch(vectorizer, batch))[:, 1] for batch in batches])
