@@ -185,7 +185,12 @@ def flat(config: dict) -> dict:
 
 def truncate(text: str, n: int) -> str:
     """text cut to at most n characters, back to the last whitespace, so no partial word (`who` of `whoami`) stays."""
-    return text if len(text) <= n else re.sub(r"\s*\S*\Z", "", text[: n + 1])
+    if len(text) <= n:
+        return text
+    head = text[: n + 1]
+    if head and not head[-1].isspace():  # the cut is inside a word: drop it
+        head = head[: -len(head.rsplit(None, 1)[-1])]
+    return head.rstrip()
 
 
 def keywords_in(text: str) -> list[str]:

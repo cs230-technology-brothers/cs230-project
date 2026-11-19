@@ -1,5 +1,7 @@
+import itertools
 import json
 import re
+import sys
 
 import numpy as np
 import pandas as pd
@@ -74,6 +76,22 @@ def test_keywords_and_truncate():
     assert lb.keywords_in("ls /etc/profile.d /etc/ld.so.preload") == ["ld.so.preload", "profile.d"]
     assert lb.truncate("id; whoami", 7) == "id;" and lb.truncate("id; whoami", 3) == "id;"
     assert lb.truncate("whoami", 3) == ""
+
+
+def test_truncate_equals_its_regex():
+    """truncate gives what its former regex gave: on every short text of letters, spaces, tabs and newlines, and with
+    every whitespace character as a separator, for every n from -3 (validate lets a max_*_chars below 0 through)."""
+
+    def regex(text, n):
+        return text if len(text) <= n else re.sub(r"\s*\S*\Z", "", text[: n + 1])
+
+    texts = ["".join(chars) for k in range(8) for chars in itertools.product("ab \t\n", repeat=k)]
+    spaces = [chr(i) for i in range(sys.maxunicode + 1) if chr(i).isspace()]
+    texts += [text for space in spaces for text in (f"ab{space}cd", f"{space}ab{space}{space}")]
+    assert all(lb.truncate(text, n) == regex(text, n) for text in texts for n in range(-3, 9))
+    word = "x" * 5000  # a head of one long word: no hard cut
+    assert lb.truncate(f"ab {word} cd", 4000) == regex(f"ab {word} cd", 4000) == "ab"
+    assert lb.truncate(f"{word} cd", 4000) == regex(f"{word} cd", 4000) == ""
 
 
 def synthetic_rows(n_trajectories=40, steps=25):
