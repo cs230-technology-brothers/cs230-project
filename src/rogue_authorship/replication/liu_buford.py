@@ -251,18 +251,22 @@ def open_rows(c: dict, data_dir: Path, temp_dir: Path | None = None):
     db.execute("set variable canary = $1", [views.CANARY])
     db.execute(
         """
-        create temp view commands as
+        create temp view tagged as
         select *, coalesce(json_extract_string(extra, '$.entered'), '') = 'false' as not_entered,
                source = 'nemotron_terminal_corpus' and starts_with("group", 'skill_based_') as skill,
                case when task is not null then hash(task) end as task_hash
         from raw
         where coalesce(json_extract_string(extra, '$.canary'), '') != 'true'
-          and not regexp_matches(command, getvariable('canary'))
         """
     )
+    db.execute(
+        "create temp view commands as select * from tagged where not regexp_matches(command, getvariable('canary'))"
+    )
     # the task text repeats on every row of a trajectory (GBs over nemotron's rows): titles of the distinct ones only,
-    # which the rows find by the hash of their task, so that the texts are not kept for the join
-    query = "select distinct task, task_hash from commands where skill and not not_entered and task is not null"
+    # which the rows find by the hash of their task, so that the texts are not kept for the join. Not filtered by the
+    # canary regex, a pass over every command: the rows it drops can only add titles, and the stage keeps only rows
+    # that ran, whose own task's title is there either way
+    query = "select distinct task, task_hash from tagged where skill and not not_entered and task is not null"
     titles = pd.concat([task_titles(tasks) for tasks in frames(db.execute(query), 10_000)], ignore_index=True)
     assert titles["task_hash"].is_unique, "two task texts with one hash"
     db.register("titles", titles)

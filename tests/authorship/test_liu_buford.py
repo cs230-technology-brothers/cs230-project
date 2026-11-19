@@ -330,3 +330,36 @@ def test_load_rows_groups_nemotron_skill_tasks_by_title(tmp_path, monkeypatch):
     group = rows.groupby("trajectory_id")["group"].unique().str[0].to_dict()
     assert group == {"t1": "nemotron_skill:fix the server", "t2": "nemotron_skill:fix the server", "t3": "general-3"}
     assert "task" not in rows and "title" not in rows
+
+
+def test_rows_that_ran_keep_their_own_task_title_next_to_canary_rows(tmp_path, monkeypatch):
+    """Titles are read without the canary regex: canary rows can add titles, but no kept row's group changes."""
+    import pyarrow as pa
+    import pyarrow.parquet as pq
+    from test_views import SCHEMA
+
+    import rogue_data.source
+    from rogue_authorship import views
+
+    source, canary = "nemotron_terminal_corpus", "echo terminal-bench-canary"
+    tasks = {"t1": "# Fix The Server\nuse nginx", "t2": "  # Other Task", "t3": "# Only Canaries"}
+    commands = {"t1": ["ls", canary, "pwd"], "t2": [canary, "make", "make test"], "t3": [canary, canary]}
+    records = [
+        {name: None for name in SCHEMA.names}
+        | dict(source=source, provenance="generated", trajectory_id=t, step=s, command=command, author="ai")
+        | dict(group=f"skill_based_{t}", task=tasks[t], extra="{}")
+        for t in tasks
+        for s, command in enumerate(commands[t])
+    ]
+    (tmp_path / "processed").mkdir()
+    pq.write_table(pa.Table.from_pylist(records, schema=SCHEMA), tmp_path / "processed" / f"{source}.parquet")
+    monkeypatch.setattr(views, "check_restrictions", lambda c: {})
+    monkeypatch.setattr(rogue_data.source, "all_ids", lambda: [source])
+    c = lb.flat(cfg.load(CONFIG)) | {"EVAL_ONLY": [], "BASELINE": []}
+    expected = {"t1": "nemotron_skill:fix the server", "t2": "nemotron_skill:other task"}
+    rows, _ = lb.load_rows(c, tmp_path)
+    assert len(rows) == 4 and rows.groupby("trajectory_id")["group"].unique().str[0].to_dict() == expected
+    db, _ = lb.open_rows(c, tmp_path, tmp_path)
+    with db:
+        windows = lb.stream_windows(db, c)
+    assert windows.set_index("trajectory_id")["group"].to_dict() == expected
