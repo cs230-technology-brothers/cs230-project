@@ -3,6 +3,7 @@ import string
 from pathlib import Path
 from types import SimpleNamespace
 
+import numpy as np
 import pandas as pd
 import pyarrow as pa
 import pyarrow.parquet as pq
@@ -139,6 +140,33 @@ def test_dedupe():
     units = pd.DataFrame(rows, columns=["id", "split", "text", "label"])
     kept = views.dedupe(units.sample(frac=1, random_state=0), "test")
     assert sorted(kept["id"]) == ["d/3", "d/4", "t/1", "t/5"]
+
+
+def test_dedupe_matches_the_set_lookup_it_replaced():
+    def old(units):  # the rules before factorized codes: held-out texts were looked up in a set of the train texts
+        units = units[["id", "split", "text", "label"]].reset_index(drop=True)
+        labels = units[units["split"] == "train"].groupby("text")["label"].nunique()
+        both = set(labels[labels == 2].index)
+        units = units.sort_values("id").drop_duplicates(["split", "text", "label"])
+        units = units[~(units["split"].eq("train") & units["text"].isin(both))]
+        return units[
+            units["split"].eq("train") | ~units["text"].isin(set(units.loc[units["split"] == "train", "text"]))
+        ]
+
+    rng = np.random.default_rng(0)
+    text = rng.integers(0, 300, 3_000)
+    units = pd.DataFrame(
+        {
+            "id": [f"s/{i}" for i in rng.permutation(3_000)],
+            "split": rng.choice(["train", "dev", "test", "eval_only"], 3_000).tolist(),
+            "text": [f"cmd {i}" for i in text],
+            "label": text % 2 ^ (rng.random(3_000) < 0.02),  # a few texts under both labels
+        }
+    )
+    units = pd.concat([units.iloc[:1_000], units.iloc[1_000:]])  # text in two Arrow chunks
+    expected = units.iloc[old(units).index].reset_index(drop=True)
+    pd.testing.assert_frame_equal(views.dedupe(units, "test"), expected, check_exact=True)
+    assert 0 < len(expected) < len(units)
 
 
 def test_refuses_to_overwrite(run_dir, data_dir, tmp_path):

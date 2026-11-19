@@ -376,7 +376,8 @@ def dedupe(units: pd.DataFrame, name: str) -> pd.DataFrame:
     units = units[~(units["split"].eq("train") & units["text"].isin(both))]
     print(f"  {n - len(units):,} train rows with a cross-label text")
     n = len(units)
-    units = units[units["split"].eq("train") | ~units["text"].isin(set(units.loc[units["split"] == "train", "text"]))]
+    code, train = units["text"].factorize()[0], units["split"].eq("train").to_numpy()  # equal texts, equal codes
+    units = units[train | ~np.isin(code, code[train])]
     print(f"  {n - len(units):,} dev/test/eval_only rows whose text is in train")
     return wide.iloc[units.index].reset_index(drop=True)
 
