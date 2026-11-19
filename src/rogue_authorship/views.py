@@ -141,26 +141,19 @@ def _frame(result: duckdb.DuckDBPyConnection) -> pd.DataFrame:
     return frame
 
 
-def read_raw(
-    files: list[Path], keys: pd.DataFrame | None = None, max_ai_trajectories: int | None = None, salt: object = 0
-) -> pd.DataFrame:
+def read_raw(files: list[Path], max_ai_trajectories: int | None = None, salt: object = 0) -> pd.DataFrame:
     """Rows of the raw tables with step 1's filters, ordered by source, trajectory_id and step.
 
     Filters: `author` human or ai, no keystrokes that never ran (`extra.entered == false`), no canary commands
     (`extra.canary == true`, or CANARY in any source), no input to a running program (`extra.is_input`) or key
     presses (`extra.key_press`).
-    `label` is 1 for ai; `task` is categorical. keys: only rows matching its columns (e.g. source, trajectory_id).
+    `label` is 1 for ai; `task` is categorical.
     max_ai_trajectories: at most this many AI trajectories per source, those first by md5(f"{salt}{source}/{id}"),
     so the same ones on every machine; human trajectories are all kept.
     """
     db = duckdb.connect(config=DUCKDB)
     db.read_parquet([str(f) for f in files], union_by_name=True).create_view("raw")
     scope = "raw"
-    if keys is not None:
-        db.register("keys", keys)
-        on = " and ".join(f"r.{c} = k.{c}" for c in keys.columns)
-        db.execute(f"create temp view keyed as select r.* from raw r semi join keys k on {on}")
-        scope = "keyed"
     if max_ai_trajectories is not None:
         db.execute(
             f"""
@@ -223,7 +216,7 @@ def load_rows(config: dict, data_dir: Path) -> pd.DataFrame:
     SMOKE, SMOKE_FRAC of each source's trajectories (seeded). A source the config lists must have usable rows, and
     so must an EVAL_ONLY one (check_eval_only())."""
     files = raw_files(config, data_dir)
-    rows = read_raw(files, None, config.get("MAX_AI_TRAJECTORIES"), config["SALT"])
+    rows = read_raw(files, config.get("MAX_AI_TRAJECTORIES"), config["SALT"])
     if rows.groupby("trajectory_id")["source"].nunique().max() != 1:
         raise ValueError("trajectory ids collide across sources")
     if rows.groupby(["source", "trajectory_id"])["author"].nunique().max() != 1:
