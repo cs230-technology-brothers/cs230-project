@@ -348,13 +348,27 @@ class Audit:
             views.save_sequences(self.run_dir, rows)
         return pd.read_parquet(path)
 
+    def command_scores(self, commands: pd.Series) -> np.ndarray:
+        """Model (a)'s log-odds of commands, each distinct one scored once. A missing command is kept as one (no -1
+        code), so the hasher rejects it. Once score_masked is computed (masking, leave_one_out), a command that is a
+        held-out text of `cmds` takes its score there, since a row's score depends on its text alone."""
+        codes, texts = pd.factorize(commands, use_na_sentinel=False)
+        if "score_masked" not in vars(self):  # not computed for this: it would hash and keep every held-out row
+            return scores(self.model_masked, self.hashed(texts))[codes]
+        held = ~self.is_train
+        at = texts.get_indexer(self.cmds["text"][held])  # the distinct command each held-out row's text is, or -1
+        score = np.full(len(texts), np.nan, self.score_masked.dtype)
+        score[at[at >= 0]] = self.score_masked[held][at >= 0]
+        new = np.isnan(score)
+        if new.any():
+            score[new] = scores(self.model_masked, self.hashed(texts[new]))
+        return score[codes]
+
     def session_length(self) -> pd.DataFrame:
         """a trajectory's score after k commands is the mean log-odds of its first k (model (a))."""
         seq = self.sequences()
         seq = seq.loc[seq["split"].isin(["dev", "test", "eval_only"])].copy()
-        # each distinct command is scored once; a missing one is kept as one (no -1 code), so the hasher rejects it
-        codes, commands = pd.factorize(seq["command"], use_na_sentinel=False)
-        seq["score"] = scores(self.model_masked, self.hashed(commands))[codes]
+        seq["score"] = self.command_scores(seq["command"])
         by_trajectory = seq.groupby(["source", "trajectory_id"], sort=False)["score"]
         seq["k"] = by_trajectory.cumcount() + 1
         seq["n"] = by_trajectory.transform("size")

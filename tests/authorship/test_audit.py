@@ -134,6 +134,23 @@ def test_session_length_scores_each_row_of_a_repeated_command(chunked):
         assert curve.loc[(k, "test"), "auroc"] == roc_auc_score(test["label"], test["mean"])
 
 
+def test_command_scores_are_those_of_every_row_hashed_and_scored(chunked):
+    held_texts, train = (chunked.cmds.loc[rows, "text"] for rows in [~chunked.is_train, chunked.is_train])
+    commands = pd.concat([chunked.sequences()["command"].iloc[::2], train, train], ignore_index=True)
+    held = commands.isin(held_texts)
+    # a saved score for some commands, a new one for the others, and saved scores no command takes
+    assert 0.2 < held.mean() < 0.8 and not held_texts.isin(commands).all()
+    reference = audit.scores(chunked.model_masked, chunked.hashed(commands))  # every row hashed and scored
+    hashed = chunked.command_scores(commands)
+    assert "score_masked" not in vars(chunked)  # not computed for the commands' sake
+    assert len(chunked.score_masked) == len(chunked.cmds)
+    for score in [hashed, chunked.command_scores(commands)]:
+        assert score.dtype == reference.dtype and score.tobytes() == reference.tobytes()
+    commands[held.idxmax()] = None
+    with pytest.raises(ValueError, match="invalid document"):
+        chunked.command_scores(commands)
+
+
 def test_session_length_rejects_a_missing_command(chunked, monkeypatch):
     seq = chunked.sequences()
     seq.loc[seq.index[seq["split"].eq("test")][-1], "command"] = None
