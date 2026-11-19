@@ -2,6 +2,7 @@ import itertools
 import json
 import re
 import sys
+from pathlib import Path
 
 import numpy as np
 import pandas as pd
@@ -273,6 +274,15 @@ def test_train_refuses_a_pulled_release(tmp_path):
     (tmp_path / "MANIFEST.sha256").write_text("")
     with pytest.raises(ValueError, match="pulled release"):
         lb.train(cfg.load(CONFIG, smoke=True), str(tmp_path))
+
+
+def test_run_dir_of_is_pipelines_under_runs_replication():
+    """notebook 01's run_dir_of gives what its former own body gave."""
+    for run in ["name", "runs/name", "/abs/name"]:
+        path = Path(run)
+        assert lb.run_dir_of(run) == (path if path.is_absolute() or path.parent != Path(".") else lb.RUNS / run)
+    new = lb.run_dir_of(None)
+    assert new.parent == lb.RUNS and re.fullmatch(r"\d{8}-\d{6}", new.name)
 
 
 def test_check_lengths_in_batches(tmp_path):

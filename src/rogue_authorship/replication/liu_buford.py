@@ -868,10 +868,10 @@ def now() -> str:
 
 
 def run_dir_of(run: str | None) -> Path:
-    if run is None:
-        return RUNS / datetime.now(UTC).strftime("%Y%m%d-%H%M%S")
-    path = Path(run)
-    return path if path.is_absolute() or path.parent != Path(".") else RUNS / run
+    """pipeline.run_dir_of under runs/replication (notebook 01 calls this one)."""
+    from rogue_authorship import pipeline
+
+    return pipeline.run_dir_of(run, RUNS)
 
 
 def train(config: dict, run: str | None = None, stages: list[str] | None = None) -> Path:
