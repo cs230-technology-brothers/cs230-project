@@ -1,3 +1,4 @@
+import hashlib
 import json
 import string
 from pathlib import Path
@@ -311,6 +312,11 @@ def test_check_links():
         views.check_links(links, {"a/1": "train", "b/1": "eval_only", "c/1": "train"})
     with pytest.raises(ValueError, match="no rows to split"):
         views.check_links([], {})
+
+
+def test_data_sha256_hashes_each_table_read(data_dir):
+    tables = views.raw_files(CONFIG, data_dir)
+    assert views.data_sha256(CONFIG, data_dir) == {f.stem: hashlib.sha256(f.read_bytes()).hexdigest() for f in tables}
 
 
 def test_code_sha256_records_the_scrubber_version():

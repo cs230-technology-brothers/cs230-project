@@ -22,6 +22,7 @@ import pyarrow as pa
 
 from rogue_authorship import UNITS
 from rogue_authorship.text import clean, truncate
+from rogue_data.index import sha256
 
 DATA_DIRS = ["processed", "local"]
 COLUMNS = ["id", "text", "label", "group", "component", "split", "source", "model", "harness", "trajectory_id"]
@@ -98,17 +99,9 @@ def raw_files(config: dict, data_dir: Path) -> list[Path]:
     return files
 
 
-def _sha256(path: Path) -> str:
-    digest = hashlib.sha256()
-    with open(path, "rb") as f:
-        while chunk := f.read(1 << 20):
-            digest.update(chunk)
-    return digest.hexdigest()
-
-
 def data_sha256(config: dict, data_dir: Path) -> dict[str, str]:
     """sha256 of each raw table the run reads ({source: hex}), to compare with data/index/<source>.json."""
-    return {f.stem: _sha256(f) for f in raw_files(config, data_dir)}
+    return {f.stem: sha256(f) for f in raw_files(config, data_dir)}
 
 
 def code_sha256() -> dict[str, str]:
@@ -118,7 +111,7 @@ def code_sha256() -> dict[str, str]:
     from rogue_data.scrub import SCRUBBER_VERSION
 
     modules = {"views": __file__, "text": rogue_authorship.text.__file__}
-    return {name: _sha256(Path(path)) for name, path in modules.items()} | {"scrub": SCRUBBER_VERSION}
+    return {name: sha256(Path(path)) for name, path in modules.items()} | {"scrub": SCRUBBER_VERSION}
 
 
 def code_changed(built: dict[str, str], code: dict[str, str]) -> list[str]:
