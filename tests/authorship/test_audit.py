@@ -76,6 +76,17 @@ def one_call(a: audit.Audit, text: pd.Series, kept: np.ndarray, texts: pd.Series
     return tfidf.pipeline(a.config).fit(text[kept], a.y[kept]).decision_function(texts)
 
 
+def test_hashed_chunks_are_the_hashers(chunked):
+    texts = chunked.cmds["text"]
+    batches = [texts.iloc[i : i + audit.ROWS] for i in range(0, len(texts), audit.ROWS)]
+    assert len(batches) > 3
+    for chunk, batch in zip(chunked.hashed(texts), batches, strict=True):
+        reference = chunked.hasher.transform(batch)  # what hashed() gave before it went through hash_texts()
+        assert chunk.shape == reference.shape and chunk.dtype == reference.dtype
+        for part in ["data", "indices", "indptr"]:
+            assert np.array_equal(getattr(chunk, part), getattr(reference, part))
+
+
 def test_masking_scores_are_the_pipelines(chunked):
     cmds, y, is_train = chunked.cmds, chunked.y, chunked.is_train
     assert min(is_train.sum(), (~is_train).sum()) > 3 * audit.ROWS

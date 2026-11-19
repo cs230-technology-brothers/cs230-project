@@ -149,8 +149,8 @@ class Audit:
         return model
 
     def hashed(self, texts) -> Iterator:
-        """`hasher` features of texts, ROWS texts at a time."""
-        return (self.hasher.transform(batch) for batch in batched(texts, ROWS, strict=False))
+        """`hasher` features of texts as hash_texts() builds them, ROWS texts at a time."""
+        return (hash_texts(self.hasher, batch) for batch in batched(texts, ROWS, strict=False))
 
     def held_scores(self, model, chunks) -> np.ndarray:
         """scores() of the held-out rows of `cmds`, as a column of `cmds`: NaN on the train rows, whose scores no table
@@ -260,8 +260,7 @@ class Audit:
 
     @cached_property
     def held_masked(self) -> list:
-        # copies: what transform() returns keeps the hasher's buffers, about twice the features
-        return [chunk.copy() for chunk in self.hashed(self.cmds["text"][~self.is_train])]
+        return list(self.hashed(self.cmds["text"][~self.is_train]))
 
     @cached_property
     def model_masked(self):
