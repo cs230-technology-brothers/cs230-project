@@ -115,13 +115,15 @@ def bootstrap(label, score, component, seed: int, n_boot: int, t: dict[str, floa
     ai, flagged = label == 1, score >= (t["fpr"] if t else np.inf)
     codes, uniques = pd.factorize(np.asarray(component))
     rank = np.unique(score, return_inverse=True)[1]  # tied scores share a rank
+    ranks = rank.max() + 1
+    sides = [(rank[m], codes[m], codes[m & flagged]) for m in [ai, ~ai]]  # each label's rows, the same in every draw
     rng, draws = np.random.default_rng(seed), []
     for _ in range(n_boot):
-        w = np.bincount(rng.integers(0, len(uniques), len(uniques)), minlength=len(uniques))[codes].astype(float)
-        pos, neg = (np.bincount(rank[m], w[m], rank.max() + 1) for m in [ai, ~ai])
+        w = np.bincount(rng.integers(0, len(uniques), len(uniques)), minlength=len(uniques)).astype(float)
+        (pos, tp), (neg, fp) = ((np.bincount(r, w[c], ranks), w[f].sum()) for r, c, f in sides)
         with np.errstate(invalid="ignore", divide="ignore"):
             auroc = pos @ (np.cumsum(neg) - neg / 2) / (pos.sum() * neg.sum())
-            draws.append([auroc, w[ai & flagged].sum() / pos.sum(), w[~ai & flagged].sum() / neg.sum()])
+            draws.append([auroc, tp / pos.sum(), fp / neg.sum()])
     lo, hi = np.nanpercentile(draws, [2.5, 97.5], axis=0)
     keys = KEYS if t else KEYS[:1]
     return {f"{k}_{b}": v for b, vals in [("lo", lo), ("hi", hi)] for k, v in zip(keys, vals, strict=False)}

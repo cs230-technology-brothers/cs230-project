@@ -3,12 +3,13 @@
 import json
 import shutil
 
+import numpy as np
 import pandas as pd
 import pytest
 from test_views import data_dir, write_source  # noqa: F401 (a fixture)
 
 from rogue_authorship import config as cfg
-from rogue_authorship import pipeline, views
+from rogue_authorship import metrics, pipeline, views
 
 SETS = [
     "data.scrub=false",
@@ -364,3 +365,49 @@ def test_dev_thresholds_need_both_labels():
     assert set(dev_thresholds([0, 1, 1], [0.1, 0.8, 0.9], 0.5)) == {"f1", "fpr"}
     with pytest.raises(ValueError, match="human and AI"):
         dev_thresholds([1, 1], [0.8, 0.9], 0.01)
+
+
+def bootstrap_per_row(label, score, component, seed, n_boot, t=None):
+    """metrics.bootstrap as it was, gathering every row's weight in every draw: the reference."""
+    label, score = np.asarray(label), np.asarray(score)
+    ai, flagged = label == 1, score >= (t["fpr"] if t else np.inf)
+    codes, uniques = pd.factorize(np.asarray(component))
+    rank = np.unique(score, return_inverse=True)[1]
+    rng, draws = np.random.default_rng(seed), []
+    for _ in range(n_boot):
+        w = np.bincount(rng.integers(0, len(uniques), len(uniques)), minlength=len(uniques))[codes].astype(float)
+        pos, neg = (np.bincount(rank[m], w[m], rank.max() + 1) for m in [ai, ~ai])
+        with np.errstate(invalid="ignore", divide="ignore"):
+            auroc = pos @ (np.cumsum(neg) - neg / 2) / (pos.sum() * neg.sum())
+            draws.append([auroc, w[ai & flagged].sum() / pos.sum(), w[~ai & flagged].sum() / neg.sum()])
+    lo, hi = np.nanpercentile(draws, [2.5, 97.5], axis=0)
+    keys = metrics.KEYS if t else metrics.KEYS[:1]
+    return {f"{k}_{b}": v for b, vals in [("lo", lo), ("hi", hi)] for k, v in zip(keys, vals, strict=False)}
+
+
+@pytest.mark.parametrize("components", [1, 3, 40, 400])  # 1 and 3: draws that lose a label
+@pytest.mark.parametrize("t", [None, {"f1": 0.5, "fpr": 1.0}])
+def test_bootstrap_is_the_per_row_loop(components, t):
+    rng = np.random.default_rng(components)
+    label = rng.integers(0, 2, 500)
+    for score in [rng.normal(size=500) + label, np.round(rng.normal(size=500) + label, 1).astype(np.float32)]:
+        component = rng.integers(0, components, 500).astype(str)
+        for n_boot in [1, 200]:
+            ours = metrics.bootstrap(label, score, component, 7, n_boot, t)
+            theirs = bootstrap_per_row(label, score, component, 7, n_boot, t)
+            assert list(ours) == list(theirs)
+            assert all(np.float64(ours[k]).tobytes() == np.float64(theirs[k]).tobytes() for k in ours)
+
+
+def test_bootstrap_weights_each_row_by_its_components_draws():
+    from sklearn.metrics import roc_auc_score
+
+    rng = np.random.default_rng(1)
+    label, score, component = rng.integers(0, 2, 400), rng.integers(0, 30, 400) / 10, rng.integers(0, 40, 400)
+    codes, uniques = pd.factorize(component)
+    w = np.bincount(np.random.default_rng(7).integers(0, len(uniques), len(uniques)), minlength=len(uniques))[codes]
+    ai, flagged = label == 1, score >= 1.5
+    one = metrics.bootstrap(label, score, component, seed=7, n_boot=1, t={"f1": 1.0, "fpr": 1.5})  # one draw: lo = hi
+    assert one["auroc_lo"] == one["auroc_hi"] == pytest.approx(roc_auc_score(label, score, sample_weight=w))
+    assert one["tpr@fpr_lo"] == pytest.approx(w[ai & flagged].sum() / w[ai].sum())
+    assert one["fpr@fpr_lo"] == pytest.approx(w[~ai & flagged].sum() / w[~ai].sum())
