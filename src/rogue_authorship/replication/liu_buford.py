@@ -21,7 +21,6 @@ Stages (STAGES), each skipping work whose output exists, so rerunning a run dir 
 
 import json
 import re
-import subprocess
 import sys
 import time
 from datetime import UTC, datetime
@@ -866,11 +865,6 @@ def split_hash(run_dir: Path) -> str | None:
 
 def now() -> str:
     return datetime.now(UTC).isoformat(timespec="seconds")
-
-
-def git_commit() -> str | None:
-    result = subprocess.run(["git", "rev-parse", "HEAD"], cwd=configs.ROOT, capture_output=True, text=True, check=False)
-    return result.stdout.strip() or None
 
 
 def run_dir_of(run: str | None) -> Path:
