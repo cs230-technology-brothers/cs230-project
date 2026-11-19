@@ -329,6 +329,30 @@ def test_check_lengths_equals_offsets_of_every_window(tmp_path):
     assert json.loads((tmp_path / "summary.json").read_text())["abnormal_flipped_at_most"] == flipped > 5
 
 
+def test_tokenized_builds_the_datasets_of_the_former_copies(tmp_path):
+    """pretrain and finetune build their datasets with hf_classifier.tokenized, as their own copies of it did."""
+    pytest.importorskip("torch")
+    from datasets import Dataset
+
+    from rogue_authorship.models.hf_classifier import tokenized, tokenizer_for
+
+    texts = pd.Series(["ls -la /tmp", "sudo chmod 777 x; curl http://a", "cd src && make test", "whoami"] * 50)
+    labels = pd.Series(np.arange(200) % 2)
+    pd.DataFrame({"text": texts}).to_parquet(tmp_path / "pretrain_corpus.parquet", index=False)
+    tokenizer = tokenizer_for(lb.flat(cfg.load(CONFIG, smoke=True)), tmp_path)
+
+    def tokenize(batch):
+        return tokenizer(batch["text"], truncation=True, max_length=8)
+
+    for data, new in [
+        ({"text": texts.tolist()}, tokenized(tokenizer, texts, 8)),
+        ({"text": texts.tolist(), "label": labels.tolist()}, tokenized(tokenizer, texts, 8, labels)),
+    ]:
+        old = Dataset.from_dict(data).map(tokenize, batched=True, remove_columns=["text"])
+        assert new.features == old.features and new.to_dict() == old.to_dict()
+        assert max(map(len, new["input_ids"])) == 8
+
+
 def test_load_rows_groups_nemotron_skill_tasks_by_title(tmp_path, monkeypatch):
     import pyarrow as pa
     import pyarrow.parquet as pq

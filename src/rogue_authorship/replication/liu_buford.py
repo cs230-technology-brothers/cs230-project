@@ -532,7 +532,7 @@ class Replication:
         if self.c["BASE_MODEL"] is not None or mlm_dir.exists():
             print("model:", self.model_dir())
             return
-        from datasets import Dataset, disable_progress_bars
+        from datasets import disable_progress_bars
         from sklearn.model_selection import GroupShuffleSplit
         from transformers import (
             DataCollatorForLanguageModeling,
@@ -543,20 +543,18 @@ class Replication:
         )
         from transformers.trainer_utils import get_last_checkpoint
 
+        from rogue_authorship.models.hf_classifier import tokenized
+
         disable_progress_bars()
         c = self.c
         corpus = pd.read_parquet(self.run_dir / "pretrain_corpus.parquet")
-
-        def tokenize(batch):
-            return tokenizer(batch["text"], truncation=True, max_length=c["MAX_LEN"])
-
         eval_splitter = GroupShuffleSplit(n_splits=1, test_size=c["PRETRAIN_EVAL_FRAC"], random_state=c["SEED"])
         fit_idx, eval_idx = next(eval_splitter.split(corpus, groups=corpus["group"]))
         fit_texts = corpus["text"].iloc[fit_idx]
         eval_texts = corpus["text"].iloc[eval_idx]
         eval_texts = eval_texts[~eval_texts.isin(fit_texts[fit_texts.isin(eval_texts)])]
-        mlm_train = Dataset.from_dict({"text": fit_texts.tolist()}).map(tokenize, batched=True, remove_columns=["text"])
-        mlm_eval = Dataset.from_dict({"text": eval_texts.tolist()}).map(tokenize, batched=True, remove_columns=["text"])
+        mlm_train = tokenized(tokenizer, fit_texts, c["MAX_LEN"])
+        mlm_eval = tokenized(tokenizer, eval_texts, c["MAX_LEN"])
         self.note(mlm_train=len(mlm_train), mlm_eval=len(mlm_eval), mlm_eval_dropped=len(eval_idx) - len(eval_texts))
         print(f"MLM windows: {len(mlm_train):,} train, {len(mlm_eval):,} eval")
 
@@ -720,9 +718,6 @@ class FewShot:
         self.labelled, self.test_set = labelled, test_set
         self._embeddings = None
 
-    def tokenize(self, batch):
-        return self.tokenizer(batch["text"], truncation=True, max_length=self.c["MAX_LEN"])
-
     @property
     def embeddings(self) -> np.ndarray:
         """Mean-pooled last hidden states (padding excluded) of every labelled window; row i is labelled's row i."""
@@ -763,12 +758,11 @@ class FewShot:
     def finetune(self, sample: pd.DataFrame, seed: int) -> tuple[np.ndarray, float]:
         """Full fine-tuning with the paper's lr 1e-5 and 5 epochs, batch size 16, bf16, no checkpoints."""
         import torch
-        from datasets import Dataset
         from transformers import AutoModelForSequenceClassification, DataCollatorWithPadding, Trainer, TrainingArguments
 
+        from rogue_authorship.models.hf_classifier import tokenized
+
         model = AutoModelForSequenceClassification.from_pretrained(self.model_dir, num_labels=2)
-        train_ds = Dataset.from_dict({"text": sample["text"].tolist(), "label": sample["label"].tolist()})
-        test_ds = Dataset.from_dict({"text": self.test_set["text"].tolist()})
         args = TrainingArguments(
             output_dir=str(self.run_dir / "tmp"),
             learning_rate=1e-5,
@@ -785,13 +779,13 @@ class FewShot:
         trainer = Trainer(
             model=model,
             args=args,
-            train_dataset=train_ds.map(self.tokenize, batched=True, remove_columns=["text"]),
+            train_dataset=tokenized(self.tokenizer, sample["text"], self.c["MAX_LEN"], sample["label"]),
             data_collator=DataCollatorWithPadding(self.tokenizer),
         )
         start = time.perf_counter()
         trainer.train()
         seconds = time.perf_counter() - start
-        test = test_ds.map(self.tokenize, batched=True, remove_columns=["text"])
+        test = tokenized(self.tokenizer, self.test_set["text"], self.c["MAX_LEN"])
         logits = torch.tensor(trainer.predict(test).predictions, dtype=torch.float32)
         return torch.softmax(logits, dim=-1)[:, 1].numpy(), seconds
 
