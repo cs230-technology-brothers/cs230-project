@@ -94,6 +94,20 @@ def test_truncate_equals_its_regex():
     assert lb.truncate(f"{word} cd", 4000) == regex(f"{word} cd", 4000) == ""
 
 
+def test_keywords_in_equals_its_regex():
+    """keywords_in finds what its former regex found, which holds because every keyword is a whole WORD_RE run."""
+    assert all(lb.WORD_RE.fullmatch(keyword) for keyword in lb.KEYWORDS)
+    regex = re.compile(rf"(?<![A-Za-z0-9_.\-])(?:{'|'.join(re.escape(k) for k in lb.KEYWORDS)})(?![A-Za-z0-9_.\-])")
+    rng = np.random.default_rng(0)
+    words = [*lb.KEYWORDS, *(k[:-1] for k in lb.KEYWORDS), "x", "_", "0"]
+    joins = ["", "-", ".", " ", "/", ";", "$", "\n", "é"]  # the first three glue words into longer ones
+    texts = []
+    for n in rng.integers(1, 12, 5000):
+        texts.append("".join(w + j for w, j in zip(rng.choice(words, n), rng.choice(joins, n), strict=True)))
+    assert all(lb.keywords_in(text) == sorted(set(regex.findall(text))) for text in texts)
+    assert sum(map(bool, map(lb.keywords_in, texts))) > 3000
+
+
 def synthetic_rows(n_trajectories=40, steps=25):
     rng = np.random.default_rng(0)
     abnormal = "sudo chmod 777 x; curl http://a; whoami"

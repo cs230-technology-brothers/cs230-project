@@ -116,8 +116,10 @@ TECHNIQUES = {
     ],
 }
 KEYWORDS = sorted({k for words in TECHNIQUES.values() for k in words})
-# whole words, case-sensitive: no letter, digit, `_`, `.` or `-` directly before or after a keyword
-KEYWORD_RE = re.compile(rf"(?<![A-Za-z0-9_.\-])(?:{'|'.join(re.escape(k) for k in KEYWORDS)})(?![A-Za-z0-9_.\-])")
+# whole words, case-sensitive: a keyword is a maximal run of these characters (no letter, digit, `_`, `.` or `-`
+# directly before or after it)
+WORD_RE = re.compile(r"[A-Za-z0-9_.\-]+")
+KEYWORD_SET = frozenset(KEYWORDS)
 
 # Table 2 of the paper (class counts) and Table 3: (precision, recall, F1) by samples per class, mean of 5 runs
 PAPER_TABLE2 = {"normal": 790_363, "abnormal": 28_413, "abstain": 335_322}
@@ -195,7 +197,7 @@ def truncate(text: str, n: int) -> str:
 
 def keywords_in(text: str) -> list[str]:
     """The distinct Table 1 keywords in text."""
-    return sorted(set(KEYWORD_RE.findall(text)))
+    return sorted(KEYWORD_SET.intersection(WORD_RE.findall(text)))
 
 
 # ----- data
