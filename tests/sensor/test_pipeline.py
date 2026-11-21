@@ -443,6 +443,43 @@ def test_shell_c_is_truncated_only_when_the_cut_is_inside_it() -> None:
     sim.exec(701, ["bash", "-c", "echo cut"], parent=1, truncated=True)
     events = [event for _, event in sim.drain()[0]]
     assert [e["truncated"] for e in events] == [False, True]
+    assert [e["text"] for e in events] == ["echo hi", "echo"]  # the last token of a cut string is dropped
+
+
+GHP = "ghp_" + "a1B2" * 9  # 40 characters: the scrubber's github_token needs all of them
+
+
+def test_a_secret_cut_by_the_kernel_never_ships_as_a_fragment() -> None:
+    assert scrub(f"export GH={GHP}")[0] == "export GH=<REDACTED:github_token>"
+    sim = Sim()
+    head = "echo " + "w " * 8_175 + "export GH="  # the kernel's 16384-byte argv cut falls 30 characters into GHP
+    sim.exec(710, ["bash", "-c", head + GHP[:30]], parent=1, truncated=True)
+    typed = ["curl -H 'X-Tok: " + GHP[:14]]
+    human_login(sim)
+    sim.p.process(
+        {"type": "line", "ts": sim.tick(), "start_ns": 100_000, "cgroup_id": 9, "pid": 100, "tgid": 100}
+        | {"has_tty": True, "truncated": True, "text": typed[0]}
+    )
+    sim.type(100, boundary=True)
+    events = [e for _, e in sim.drain()[0] if e["kind"] in ("shell_c", "typed_line")]
+    assert [e["kind"] for e in events] == ["shell_c", "typed_line"]
+    assert events[0]["text"].endswith(" w export") and events[0]["truncated"] is True
+    assert events[1]["text"] == "curl -H 'X-Tok:" and events[1]["truncated"] is True
+    assert not any("ghp_" in e["text"] for e in events)
+
+
+def test_a_secret_cut_by_the_exec_budget_never_ships_as_a_fragment() -> None:
+    sim = Sim()
+    records: list[dict[str, Any]] = []
+    sim.sink = lambda rec: records.append(sim.p.admit(rec))
+    budget = sim.p.limits.max_context_bytes + 1024
+    pad = "p" * (budget - len("curl") - 1 - len("-H") - 1 - len("X-Tok: ") - 14)
+    sim.exec(720, ["curl", pad, "-H", "X-Tok: " + GHP], parent=1)
+    [rec] = records
+    assert rec["argv_truncated"] and rec["argv"][-1] == "X-Tok: " + GHP[:13]  # admit() cut inside the token
+    sim.p.process(rec)
+    [(_, event)] = sim.drain()[0]
+    assert event["truncated"] is True and "ghp_" not in event["text"]
 
 
 @pytest.mark.parametrize("raw", ["a\x00b", "a\udcffb"])

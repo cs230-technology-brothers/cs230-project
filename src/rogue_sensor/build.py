@@ -66,20 +66,28 @@ def _cut(text: str, limit: int) -> str:
     return head[:cut] if cut > 0 else head
 
 
+def _drop_last_token(text: str) -> str:
+    return text[: max(text.rfind(" "), text.rfind("\n"), text.rfind("\t"), 0)]
+
+
 def prepare_text(
-    raw: str, scrub: Callable[[str], tuple[str, Counter[str]]], max_bytes: int
+    raw: str, scrub: Callable[[str], tuple[str, Counter[str]]], max_bytes: int, *, cut_upstream: bool = False
 ) -> tuple[str, dict[str, int], bool]:
     """(redacted text, redactions, truncated). Bound, scrub, then cut (ADR 0003): the scrubber sees the first
     `max_bytes + SCRUB_SLACK` characters, so a secret that straddles the limit is still matched whole and the cut
     falls on redacted text. When that window cut the text, its last token (perhaps a secret fragment that no longer
-    matches) is dropped. NULs are dropped and lone surrogates become U+FFFD."""
+    matches) is dropped. `cut_upstream` says `raw` was already cut before it got here (the kernel's argv or line
+    bound, the agent's exec argv budget): its last token goes before scrubbing, for the same reason. NULs are dropped
+    and lone surrogates become U+FFFD."""
     text = SURROGATES.sub("\ufffd", raw.replace("\x00", ""))
+    if cut_upstream:
+        text = _drop_last_token(text)
     window = text[: max_bytes + SCRUB_SLACK]
     windowed = len(window) < len(text)
     text, found = scrub(window)
     if windowed:
-        text = text[: max(text.rfind(" "), text.rfind("\n"), text.rfind("\t"), 0)]
-    truncated = windowed or len(text.encode("utf-8")) > max_bytes
+        text = _drop_last_token(text)
+    truncated = cut_upstream or windowed or len(text.encode("utf-8")) > max_bytes
     if len(text.encode("utf-8")) > max_bytes:
         text = _cut(text, max_bytes)
     return text, {kind: min(count, MAX_REDACTION_COUNT) for kind, count in found.items() if count > 0}, truncated

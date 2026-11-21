@@ -421,8 +421,9 @@ class Pipeline:
         seq = session.next_seq
         session.next_seq += 1
         session.events += 1
-        text, redactions, truncated = prepare_text(raw, self.scrub, self.limits.max_text_bytes)
-        truncated = truncated or raw_truncated
+        text, redactions, truncated = prepare_text(
+            raw, self.scrub, self.limits.max_text_bytes, cut_upstream=raw_truncated
+        )
         if truncated:
             self.counters["truncated"] += 1
         event: dict[str, Any] = {
