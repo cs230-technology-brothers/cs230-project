@@ -29,6 +29,7 @@ SCHEMA = """
 CREATE TABLE IF NOT EXISTS events (
     id INTEGER PRIMARY KEY AUTOINCREMENT, session_id TEXT NOT NULL, created REAL NOT NULL,
     size INTEGER NOT NULL, body TEXT NOT NULL);
+CREATE INDEX IF NOT EXISTS events_session ON events (session_id);
 CREATE TABLE IF NOT EXISTS sessions (
     session_id TEXT PRIMARY KEY, header TEXT NOT NULL, dirty INTEGER NOT NULL, updated REAL NOT NULL);
 CREATE TABLE IF NOT EXISTS batches (
@@ -214,7 +215,12 @@ class Spool:
         empty: bool = False,
     ) -> tuple[str, bytes] | None:
         """Move the oldest events (and the dirty session headers) into one stored batch. `make(sessions)` builds the
-        envelope. None when there is nothing to send, unless `empty` (a heartbeat batch)."""
+        envelope. None when there is nothing to send, unless `empty` (a heartbeat batch).
+
+        A header is added only together with something that fits after it: a session's first event, or (for a dirty
+        session with no events left in the spool) the header alone. The first event always goes in, so one event
+        larger than `max_bytes` cannot block the spool. A session whose events wait for a later batch is not sent
+        empty now: its header goes with those events."""
         with self.db:
             self.db.execute("BEGIN IMMEDIATE")
             chosen: dict[str, dict[str, Any]] = {}
@@ -223,24 +229,31 @@ class Spool:
             for row_id, session_id, row_size, body in self.db.execute(
                 "SELECT id, session_id, size, body FROM events ORDER BY id LIMIT ?", (max_events,)
             ):
+                new: dict[str, Any] | None = None
                 if session_id not in chosen:
                     if len(chosen) >= max_sessions:
                         break
-                    header = self._header(session_id)
-                    if header is None:  # cannot happen: the pipeline writes the header with the first event
+                    new = self._header(session_id)
+                    if new is None:  # cannot happen: the pipeline writes the header with the first event
                         continue
-                    chosen[session_id] = {**header, "events": []}
-                    size += len(_dump(header))
-                if used and size + row_size > max_bytes:
+                header_size = len(_dump(new)) if new is not None else 0
+                if used and size + header_size + row_size > max_bytes:
                     break
+                if new is not None:
+                    chosen[session_id] = {**new, "events": []}
                 chosen[session_id]["events"].append(json.loads(body))
                 used.append(row_id)
-                size += row_size
-            for session_id, header in self.db.execute("SELECT session_id, header FROM sessions WHERE dirty = 1"):
+                size += header_size + row_size
+            for session_id, header in self.db.execute(
+                "SELECT session_id, header FROM sessions WHERE dirty = 1"
+                " AND NOT EXISTS (SELECT 1 FROM events WHERE events.session_id = sessions.session_id)"
+            ):
                 if session_id in chosen:
                     continue
-                if len(chosen) >= max_sessions or size > max_bytes:
+                if len(chosen) >= max_sessions:
                     break
+                if chosen and size + len(header) > max_bytes:
+                    continue
                 chosen[session_id] = {**json.loads(header), "events": []}
                 size += len(header)
             if not chosen and not empty:

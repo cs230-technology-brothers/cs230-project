@@ -147,6 +147,44 @@ def test_batch_limits_and_dirty_headers(tmp_path: Path) -> None:
     spool.close()
 
 
+def test_a_session_header_goes_in_only_with_something_that_fits(tmp_path: Path) -> None:
+    """No session is sent empty because its first event (or its header) did not fit; it goes whole next time."""
+    spool = Spool(tmp_path / "spool.db")
+    spool.commit(events=[("s0", event(0, "a" * 400)), ("s1", event(0, "b" * 400))], sessions=[header("s0")])
+    spool.commit(sessions=[header("s1"), {**header("s2"), "end_reason": "exit"}])  # s2: a dirty header, no events
+    sizes = dict(spool.db.execute("SELECT session_id, size FROM events"))
+    headers = dict(spool.db.execute("SELECT session_id, LENGTH(header) FROM sessions"))
+    assert headers["s2"] < sizes["s1"]
+    # after s0 (header and event) there is room for s1's event but not its header too, nor for s2's header
+    limit = headers["s0"] + sizes["s0"] + headers["s2"] - 1
+
+    def sessions(pending: tuple[str, bytes] | None) -> list[dict[str, Any]]:
+        assert pending is not None
+        return json.loads(gzip.decompress(pending[1]))["sessions"]
+
+    first = sessions(spool.form_batch(make, max_events=10, max_sessions=10, max_bytes=limit))
+    assert [(s["session_id"], len(s["events"])) for s in first] == [("s0", 1)]
+    dirty = {sid for (sid,) in spool.db.execute("SELECT session_id FROM sessions WHERE dirty = 1")}
+    assert dirty == {"s1", "s2"}
+    spool.db.execute("DELETE FROM batches")
+    second = sessions(spool.form_batch(make, max_events=10, max_sessions=10, max_bytes=limit))
+    assert [(s["session_id"], len(s["events"])) for s in second] == [("s1", 1)]
+    spool.db.execute("DELETE FROM batches")
+    [third] = sessions(spool.form_batch(make, max_events=10, max_sessions=10, max_bytes=limit))
+    assert third["session_id"] == "s2" and third["end_reason"] == "exit" and third["events"] == []
+    spool.db.execute("DELETE FROM batches")
+    assert spool.form_batch(make, max_events=10, max_sessions=10, max_bytes=limit) is None
+    spool.close()
+
+
+def test_a_dirty_session_with_events_left_waits_for_them(tmp_path: Path) -> None:
+    spool = Spool(tmp_path / "spool.db")
+    spool.commit(events=[("s0", event(0)), ("s1", event(0))], sessions=[header("s0"), header("s1")])
+    _, body = spool.form_batch(make, max_events=1, max_sessions=10, max_bytes=1 << 20) or ("", b"")
+    assert [s["session_id"] for s in json.loads(gzip.decompress(body))["sessions"]] == ["s0"]
+    spool.close()
+
+
 def test_retries_are_byte_identical_across_failures_and_restarts(tmp_path: Path) -> None:
     spool = Spool(tmp_path / "spool.db")
     spool.commit(events=[("s1", event(0))], sessions=[header("s1")])
