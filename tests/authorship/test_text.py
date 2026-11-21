@@ -65,22 +65,50 @@ def test_split_commands_unclosed_quote_is_fast():
     assert commands == ["echo 'unclosed", *(f'echo "line {i}"' for i in range(1999))]
 
 
-def test_split_commands_bounds_its_quote_work(monkeypatch):
-    """Re-parsing for quotes stops after QUOTE_BUDGET characters (2,000 lines of `echo a\\` took a minute)."""
-    parsed, real = [], text_module.quotes_closed
-    monkeypatch.setattr(text_module, "quotes_closed", lambda shell: parsed.append(len(shell)) or real(shell))
-    split_commands("echo a\\\n" * 2000)
-    assert sum(parsed) <= text_module.QUOTE_BUDGET
+def script(n: int) -> str:
+    """A `python3 -c "..."` command of n lines of about 100 characters, an escaped double quote on each."""
+    lines = [f"print('{'x' * 80} line {i:04d}', \\\"q\\\")" for i in range(n - 2)]
+    return 'python3 -c "\nimport sys\n' + "\n".join(lines) + '\n"'
 
 
-def test_split_commands_skips_quotes_in_a_long_command(monkeypatch):
-    """shlex is quadratic in a token's length (a 2 MB open-quote line took 30 s): longer commands are not parsed."""
-    parsed, real = [], text_module.quotes_closed
-    monkeypatch.setattr(text_module, "quotes_closed", lambda shell: parsed.append(len(shell)) or real(shell))
-    long = "echo '" + "a" * text_module.QUOTE_MAX_CHARS
-    assert split_commands(f"{long}\nls") == [long, "ls"]  # the quote counts as closed
-    assert split_commands("echo 'a\nb'") == ["echo 'a\nb'"]  # short ones are still tracked
-    assert max(parsed) <= text_module.QUOTE_MAX_CHARS
+@pytest.mark.parametrize(
+    ("text", "n"),
+    [
+        ("\nls -la\n".join(script(180) for _ in range(4)) + "\nls -la", 8),  # 72 KB: the old quote budget ran out
+        ("".join(script(60) + "\nls -la\n" for _ in range(40)), 80),  # 188 KB
+        ("apt-get install -y \\\n" + "\n".join(f"  pkg{i} \\" for i in range(299)) + "\n  last", 1),
+        ("RUN " + " && \\\n".join(f"step{i}" for i in range(261)), 1),  # a trailing backslash opens no quote
+    ],
+)
+def test_split_commands_long_quoted_and_continued_commands(text, n):
+    start = time.perf_counter()
+    commands = split_commands(text)
+    assert time.perf_counter() - start < 0.5
+    assert len(commands) == n
+    assert "\n".join(commands) == text.strip()
+
+
+def test_split_commands_trailing_backslash_ends_the_paste():
+    assert split_commands("cd a &&\\\nls \\") == ["cd a &&\\\nls \\"]  # one command, not a stray quote
+    assert split_commands('echo "a\\') == ['echo "a\\']  # inside double quotes it escapes nothing that closes
+    assert split_commands("echo a\\\\\nls") == ["echo a\\\\\nls"]  # an escaped backslash continues too, as before
+
+
+def test_split_commands_long_pastes_are_linear():
+    """Quotes are tracked in one pass: before, 2,000 lines of `echo a\\` took a minute and a 2 MB open quote 30 s."""
+    for text in ["echo a\\\n" * 100_000, "echo '" + "a" * 999_000 + "\nls", ("echo '" + "\nx" * 199 + "\n") * 2400]:
+        start = time.perf_counter()
+        split_commands(text)
+        assert time.perf_counter() - start < 2
+
+
+def test_quote_after():
+    assert text_module.quote_after("echo 'a", "") == "'"
+    assert text_module.quote_after("b' \"c", "'") == '"'
+    assert text_module.quote_after('echo \\"a', "") == ""  # escaped
+    assert text_module.quote_after("echo a#'b", "") == "'"  # a # inside a word is not a comment
+    assert text_module.quote_after("echo a #'b", "") == ""  # but one after a space is
+    assert text_module.quote_after('a \\"\\', '"') == '"'  # a trailing backslash continues the quote
 
 
 def test_split_commands_heredoc_terminator_must_follow():

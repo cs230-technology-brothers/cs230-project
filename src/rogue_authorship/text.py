@@ -1,17 +1,15 @@
 """Shell text to model inputs: split a paste into commands, clean them as the views do (views step 2), build windows."""
 
 import re
-import shlex
 from collections.abc import Sequence
 
 PS1 = re.compile(r"^(?:\([\w.-]+\) )?(?:[\w.-]+@[\w.-]+(?::[^\s$#]*)? ?[$#]|\[[\w.-]+@[\w.-]+ [^\]]*\][$#]|\$)(?: +|$)")
 PS2 = re.compile(r"^> ")
 HEREDOC = re.compile(r"(?<!<)<<(-?)\s*\\?(['\"]?)([\w.-]+)\2")
 CONTINUES = re.compile(r"(\\|\||&&)\s*$")
-QUOTING = re.compile(r"['\"\\]")
+# what can change the open quote ("" for none, or the quote character), per open quote: shlex's POSIX rules
+QUOTE_SCAN = {"": re.compile(r"""['"\\]|(?<!\S)#"""), "'": re.compile("'"), '"': re.compile(r'["\\]')}
 MAX_QUOTED_LINES = 200  # split_commands() gives up on a quote still open after this many lines
-QUOTE_BUDGET = 5_000_000  # characters split_commands() may re-parse for quotes per paste (about a second)
-QUOTE_MAX_CHARS = 65_536  # a longer command is not re-parsed for quotes: shlex is quadratic in a token's length
 CUT = re.compile(r"\S*\s*")  # on reversed text: the last word, then the whitespace before it
 
 
@@ -66,14 +64,22 @@ def clip(text: str, n: int = 100) -> str:
     return text if len(text) <= n else text[: n - 1] + "…"
 
 
-def quotes_closed(shell: str) -> bool:
-    """Whether every quote in shell is closed (shlex, POSIX mode, # comments as in bash)."""
-    # a # inside a word is not a comment in bash, but is in shlex
-    try:
-        shlex.split(re.sub(r"(?<=\S)#", "_", shell), comments=True)
-    except ValueError:
-        return False
-    return True
+def quote_after(line: str, quote: str) -> str:
+    """The quote open at the end of line ("" for none) given the one open at its start, by shlex's POSIX rules.
+
+    A # starts a comment where bash reads one, at the start of a word (shlex would also take one inside a word); a
+    backslash escapes the next character, and a trailing one continues the line (shlex would raise on it).
+    """
+    i = 0
+    while match := QUOTE_SCAN[quote].search(line, i):
+        char, i = match[0], match.end()
+        if char == "\\":
+            i += 1
+        elif char == "#":
+            break
+        else:  # a quote opens, or the open one closes
+            quote = "" if quote else char
+    return quote
 
 
 def split_commands(text: str) -> list[str]:
@@ -83,9 +89,8 @@ def split_commands(text: str) -> list[str]:
     bodies. Blank lines are dropped, comment-only lines are joined to the next command, and shell prompts
     (`user@host:path$ `, `[user@host dir]$ `, `$ `, an optional `(venv) `) are stripped; `> ` continuation
     prompts too when the paste has a prompt. A quote that never closes (by the end of the paste, or within
-    `MAX_QUOTED_LINES` lines) keeps its line alone. Quotes are tracked until `QUOTE_BUDGET` characters have been
-    re-parsed, and not in a command longer than `QUOTE_MAX_CHARS`; past either (only adversarial pastes reach them)
-    quotes count as closed, and lines continue on `\\`, `|`, `&&`, `||` and heredocs only.
+    `MAX_QUOTED_LINES` lines) keeps its line alone. Quotes are tracked in one pass over the lines, so the work is
+    linear in the paste (up to `MAX_QUOTED_LINES` lines are read again after a quote that never closes).
     """
     lines = text.replace("\r\n", "\n").splitlines()
     transcript = any(PS1.match(line) for line in lines)
@@ -95,13 +100,14 @@ def split_commands(text: str) -> list[str]:
     buffer: list[str] = []
     shell: list[str] = []
     heredocs: list[str] = []
-    closed, first, i, budget, chars = True, 0, 0, QUOTE_BUDGET, 0  # chars: length of "\n".join(shell)
+    quote, first, i = "", 0, 0  # quote: the one open at the end of shell ("" for none)
+    after: dict[tuple[int, bool, str], str] = {}  # quote_after() by line, first line of a command, quote before it
     last = {line: k for k, line in enumerate(stripped)}  # a heredoc terminator must come after its line
-    while i < len(lines) or (len(buffer) > 1 and not closed):
-        if not closed and (i == len(lines) or len(buffer) > MAX_QUOTED_LINES):
+    while i < len(lines) or (len(buffer) > 1 and quote):
+        if quote and (i == len(lines) or len(buffer) > MAX_QUOTED_LINES):
             # a quote that never closes: keep its line alone and split the rest again
             commands.append("\n".join([*comments, buffer[0]]))
-            comments, buffer, shell, heredocs, closed, i, chars = [], [], [], [], True, first + 1, 0
+            comments, buffer, shell, heredocs, quote, i = [], [], [], [], "", first + 1
             continue
         line, i = lines[i], i + 1
         if buffer:
@@ -120,19 +126,16 @@ def split_commands(text: str) -> list[str]:
                 heredocs.pop(0)
         else:
             shell.append(line)
-            chars += len(line) + (len(shell) > 1)
-            # quoting can only change on a line with a quote or backslash, or after a trailing backslash
-            if chars > min(budget, QUOTE_MAX_CHARS):
-                closed = True
-            elif QUOTING.search(line) or (len(shell) > 1 and shell[-2].endswith("\\")):
-                budget -= chars
-                closed = quotes_closed("\n".join(shell))
+            key = (i, len(buffer) == 1, quote)
+            if key not in after:
+                after[key] = quote_after(line, quote)
+            quote = after[key]
             # only a terminator that follows makes it a heredoc, not $((1 << 2)) or a quoted "<<"
             heredocs += [match[2] for match in HEREDOC.findall(line) if last.get(match[2], -1) >= i]
-        if heredocs or CONTINUES.search(shell[-1]) or not closed:
+        if heredocs or CONTINUES.search(shell[-1]) or quote:
             continue
         commands.append("\n".join([*comments, *buffer]))
-        comments, buffer, shell, chars = [], [], [], 0
+        comments, buffer, shell = [], [], []
     if comments or buffer:
         commands.append("\n".join([*comments, *buffer]))
     return commands
