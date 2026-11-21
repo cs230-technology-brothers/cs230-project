@@ -99,6 +99,27 @@ def test_tiny_run_refuses_another_scrubber(tiny_run, tmp_path):
         Predictor(run, device="cpu")
 
 
+@pytest.mark.parametrize(("name", "scrubbed"), [("20261024-131347", True), ("my-run", False)])
+def test_pinned_release_without_scrubber_key_scrubs_as_trained(tiny_run, tmp_path, name, scrubbed):
+    """The previous release's config.json predates SCRUBBER_VERSION; Predictor takes it from RELEASES."""
+    run = tmp_path / name
+    shutil.copytree(tiny_run, run)
+    config = json.loads((run / "config.json").read_text())
+    del config["SCRUBBER_VERSION"]
+    (run / "config.json").write_text(json.dumps(config))
+    predictor = Predictor(run, device="cpu")
+    assert predictor.config.get("SCRUBBER_VERSION") == (
+        release.RELEASES[f"authorship-{name}"]["scrubber_version"] if scrubbed else None
+    )
+    seen = predictor.predict("scp a /Users/bob/x", "one").loc[0, "seen"]
+    assert seen == ("scp a /Users/<REDACTED:home_user>/x" if scrubbed else "scp a /Users/bob/x")
+    assert Predictor(tiny_run, device="cpu").config["SCRUBBER_VERSION"] == config_version(tiny_run)  # unchanged
+
+
+def config_version(run: Path) -> str:
+    return json.loads((run / "config.json").read_text())["SCRUBBER_VERSION"]
+
+
 def release_run() -> Path:
     """The default release's run dir; the tests that need it skip where it is not pulled (CI)."""
     if not release.complete(RUN):

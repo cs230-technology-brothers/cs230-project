@@ -36,8 +36,9 @@ def clean(command: str, config: dict) -> str | None:
 
     None if a mask with a null replacement matches (the command is dropped) or nothing is left. The training views
     and Predictor both clean through here, so Predictor scrubs before it scores (a server, planned, must too). Runs
-    without the key are not scrubbed here. For the previous release (authorship-20261024-131347) that is a mismatch:
-    its tables were scrubbed when built, but its config.json has no key, so predicting with it sees raw text.
+    without the key are not scrubbed here. The previous release (authorship-20261024-131347) was trained on scrubbed
+    tables but its config.json has no key: Predictor adds it from `release.RELEASES` (clean() with that config as
+    is sees raw text).
     """
     if config.get("SCRUBBER_VERSION"):
         from rogue_data.scrub import scrub

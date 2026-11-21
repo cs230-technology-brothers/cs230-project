@@ -8,7 +8,7 @@ import pandas as pd
 import torch
 from scipy.special import expit, logit
 
-from rogue_authorship import UNITS, models, read_thresholds
+from rogue_authorship import UNITS, models, read_thresholds, release
 from rogue_authorship.text import clean, split_commands, windows_of
 
 COLUMNS = ["unit", "pasted", "seen", "P(AI)", "alert", "balanced", "tfidf"]
@@ -25,7 +25,9 @@ class Predictor:
     Fine-tuned weights load from safetensors only (no pickle). serving=True (the server) refuses a kind whose files
     are pickles (Model.pickle_free false: tfidf, setfit) and tfidf=True. The TF-IDF baselines are pickles (joblib)
     and are loaded only with tfidf=True; the TF-IDF column is left out without them or if the run has no
-    `tfidf_<unit>.joblib` files. Transformers score under bf16 autocast on a GPU with native
+    `tfidf_<unit>.joblib` files. A run named like a pinned release whose config.json has no `SCRUBBER_VERSION` takes
+    the release's `scrubber_version` from `release.RELEASES` (the previous release's tables were scrubbed, but its
+    config predates the key), so clean() scrubs as in training. Transformers score under bf16 autocast on a GPU with native
     bf16 support, as in training; fp32 on CPU and other GPUs.
     """
 
@@ -40,6 +42,10 @@ class Predictor:
     ) -> None:
         self.run_dir = Path(run_dir)
         self.config = json.loads((self.run_dir / "config.json").read_text())
+        pinned = release.RELEASES.get(release.tag_of(self.run_dir))
+        if not self.config.get("SCRUBBER_VERSION") and pinned:
+            # authorship-20261024-131347 predates the key, but its tables were scrubbed: scrub as it was trained
+            self.config["SCRUBBER_VERSION"] = pinned["scrubber_version"]
         if version := self.config.get("SCRUBBER_VERSION"):
             from rogue_data.scrub import SCRUBBER_VERSION
 
