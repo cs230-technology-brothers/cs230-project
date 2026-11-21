@@ -138,11 +138,26 @@ export function useSessions(filters: SessionFilters) {
   });
 }
 
+export const SESSION_POLL_MS = 10_000;
+const HOST_PAGES_MAX = 50; // 10,000 hosts; a lab is far below it
+
+/** Poll while a session is running (`ended_at` null); an ended one, or one not loaded yet, does not change. */
+export function livePollMs(endedAt: string | null | undefined): number | false {
+  return endedAt === null ? SESSION_POLL_MS : false;
+}
+
+/** The interval for what hangs off a session: it follows the session cached by `useSessionDetail`. */
+function useLivePoll(id: number) {
+  const qc = useQueryClient();
+  return () => livePollMs(qc.getQueryData<{ ended_at: string | null }>(["session", id])?.ended_at);
+}
+
 export function useSessionDetail(id: number) {
   return useQuery({
     queryKey: ["session", id],
     queryFn: () => must(api.GET("/api/v1/sessions/{id}", { params: { path: { id } } })),
     enabled: Number.isSafeInteger(id) && id > 0,
+    refetchInterval: (query) => livePollMs(query.state.data?.ended_at),
   });
 }
 
@@ -150,10 +165,12 @@ export const EVENT_PAGE = 500;
 
 /** Every command's band and trace point, never any text: the session strip and the Technical details chart. */
 export function useStrip(id: number) {
+  const refetchInterval = useLivePoll(id);
   return useQuery({
     queryKey: ["strip", id],
     queryFn: () => must(api.GET("/api/v1/sessions/{id}/strip", { params: { path: { id } } })),
     enabled: Number.isSafeInteger(id) && id > 0,
+    refetchInterval,
   });
 }
 
@@ -161,6 +178,7 @@ export const SCORED_KINDS: S["EventItem"]["kind"][] = ["typed_line", "shell_c"];
 
 /** `withExec` adds child `execve` argv, which is context only and never scored. */
 export function useEvents(id: number, withExec: boolean) {
+  const refetchInterval = useLivePoll(id);
   return useInfiniteQuery({
     queryKey: ["events", id, withExec],
     queryFn: ({ pageParam }) =>
@@ -179,13 +197,27 @@ export function useEvents(id: number, withExec: boolean) {
     initialPageParam: -1,
     getNextPageParam: (last) => last.next_after_seq ?? undefined,
     enabled: Number.isSafeInteger(id) && id > 0,
+    refetchInterval,
   });
 }
 
 export function useHosts(enabled = true) {
   return useQuery({
     queryKey: ["hosts"],
-    queryFn: () => must(api.GET("/api/v1/hosts", { params: { query: { limit: 200 } } })),
+    queryFn: async (): Promise<S["HostPage"]> => {
+      // Every page: the tiles, the counts and the host pickers all need the whole fleet, not the first 200.
+      const items: S["Host"][] = [];
+      let after: string | undefined;
+      for (let page = 0; page < HOST_PAGES_MAX; page++) {
+        const got = await must(
+          api.GET("/api/v1/hosts", { params: { query: { limit: 200, after } } }),
+        );
+        items.push(...got.items);
+        if (got.next_cursor === null) return { items, next_cursor: null };
+        after = got.next_cursor;
+      }
+      return { items, next_cursor: after ?? null };
+    },
     refetchInterval: 30_000,
     enabled,
   });
@@ -218,6 +250,8 @@ function useAlertMutation<V>(id: string, call: (v: V) => Promise<S["AlertDetail"
   const qc = useQueryClient();
   return useMutation({
     mutationFn: call,
+    // A poll of this alert that is already on its way would land after the triage result and put the old state back.
+    onMutate: () => qc.cancelQueries({ queryKey: ["alert", id] }),
     onSuccess: (detail) => {
       qc.setQueryData(["alert", id], detail);
       void qc.invalidateQueries({ queryKey: ["alerts"] });

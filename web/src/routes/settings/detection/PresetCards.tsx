@@ -17,7 +17,7 @@ export function ActiveSummary({
   if (active.version !== null) parts.push(`v${active.version}`);
   else parts.push("default");
   if (active.activated_by && active.activated_at) {
-    parts.push(`changed by ${active.activated_by} on ${shortUtc(active.activated_at)}`);
+    parts.push(`changed by ${active.activated_by} on ${shortUtc(active.activated_at)} UTC`);
   }
   if (active.note) parts.push(active.note);
   return (

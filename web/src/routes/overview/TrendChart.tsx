@@ -87,7 +87,7 @@ export function trendSummary(days: Day[]): string {
     `${count(alerts, "alert")} opened.`;
   const busiest = days.reduce<Day | null>((b, d) => (d.ai_like > (b?.ai_like ?? 0) ? d : b), null);
   if (busiest) text += ` Most AI-like sessions: ${shortDate(busiest.date)} (${busiest.ai_like}).`;
-  return text;
+  return `${text} Days are UTC.`;
 }
 
 /** Stacked bars per UTC day with an alerts-opened lane; the table under it carries the same numbers. */

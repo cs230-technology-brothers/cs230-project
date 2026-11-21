@@ -190,7 +190,8 @@ export function AlertsPage() {
     const ids = items.map((a) => a.id);
     if (seen.current?.key === viewKey) {
       const before = seen.current.ids;
-      const added = ids.filter((id) => !before.has(id));
+      // Only the first page can hold alerts that just arrived; a page added by "Load more" is old by definition.
+      const added = first.items.map((a) => a.id).filter((id) => !before.has(id));
       if (added.length) setFresh(new Set(added));
       for (const id of ids) before.add(id);
     } else {
@@ -199,17 +200,25 @@ export function AlertsPage() {
     }
   }, [first, items, q.isPlaceholderData, viewKey]);
 
+  // The timer below fires after the render that started it: it reads the parameters as they are by then, so a
+  // filter clicked inside the debounce window is kept.
+  const latest = useRef(params);
+  useEffect(() => {
+    latest.current = params;
+  });
   const setParam = (k: string, v: string | null, replace = false) => {
-    const next = new URLSearchParams(params);
+    const next = new URLSearchParams(latest.current);
     if (v === null) next.delete(k);
     else next.set(k, v);
     setParams(next, { replace });
   };
   // Typing updates the URL (and so the request) only after a pause.
+  const pushed = useRef(search);
   useEffect(() => {
     const wanted = text.trim();
     if (wanted === search) return;
     const t = setTimeout(() => {
+      pushed.current = wanted;
       setParam("q", wanted || null, true);
     }, SEARCH_DEBOUNCE_MS);
     return () => {
@@ -217,6 +226,13 @@ export function AlertsPage() {
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps -- setParam is rebuilt every render
   }, [text, search]);
+  // A `q` that changed from outside (the bell link, back/forward) replaces what is in the box.
+  useEffect(() => {
+    if (search !== pushed.current) {
+      pushed.current = search;
+      setText(search);
+    }
+  }, [search]);
   const counts = first?.counts;
   const filtered = sev !== null || search !== "" || assignee !== null;
   const aRef = first?.release?.calibration?.a_ref;

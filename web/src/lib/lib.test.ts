@@ -92,6 +92,18 @@ describe("sessionLikelihood (DESIGN.md bands)", () => {
   it("gives no band below the minimum count, and says why", () => {
     const few = { ...base, rolling_max: 3, n_kept: 2 };
     expect(sessionLikelihood(few, opts)).toEqual({ none: "too_short" });
+    // A score row with nothing kept on an ended session is "too short" as the server files it, not "scoring" for ever.
+    expect(sessionLikelihood({ ...base, n_kept: 0 }, { ...opts, nEvents: 12 })).toEqual({
+      none: "too_short",
+    });
+    expect(
+      sessionLikelihood({ ...base, n_kept: 0 }, { ...opts, nEvents: 12, ended: false }),
+    ).toEqual({
+      none: "scoring",
+    });
+    expect(sessionLikelihood(null, { ...opts, nMin: 5, nEvents: 12 })).toEqual({
+      none: "scoring",
+    });
     expect(sessionLikelihood(few, { ...opts, ended: false })).toEqual({ none: "not_enough_yet" });
     expect(sessionLikelihood(null, { ...opts, nMin: 5, nEvents: 1 })).toEqual({
       none: "too_short",

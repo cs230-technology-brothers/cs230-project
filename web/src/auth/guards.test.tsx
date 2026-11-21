@@ -1,3 +1,4 @@
+import { QueryClient } from "@tanstack/react-query";
 import { screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { axe } from "jest-axe";
@@ -120,8 +121,9 @@ describe("route guard", () => {
     expect(await axe(container)).toHaveNoViolations();
   });
 
-  it("signs out through the user menu and clears the session", async () => {
+  it("signs out through the user menu, sending the CSRF token, and clears the session", async () => {
     let signedIn = true;
+    let csrf: string | null = null;
     server.use(
       http.get("/api/v1/auth/session", () =>
         signedIn
@@ -129,7 +131,7 @@ describe("route guard", () => {
           : HttpResponse.json({ error: "unauthenticated" }, { status: 401 }),
       ),
       http.post("/api/v1/auth/logout", ({ request }) => {
-        expect(request.headers.get("x-csrf-token")).toBe("csrf-1");
+        csrf = request.headers.get("x-csrf-token");
         signedIn = false;
         return new HttpResponse(null, { status: 204 });
       }),
@@ -141,5 +143,31 @@ describe("route guard", () => {
     await waitFor(() => {
       expect(screen.getByRole("heading", { name: "Sign in" })).toBeInTheDocument();
     });
+    expect(csrf).toBe("csrf-1");
+  });
+
+  it("stays signed in and says so when the sign-out request fails", async () => {
+    server.use(
+      http.get("/api/v1/auth/session", () => HttpResponse.json(SESSION)),
+      http.post("/api/v1/auth/logout", () => new HttpResponse(null, { status: 500 })),
+      ...shell,
+    );
+    renderApp("/alerts");
+    await userEvent.click(await screen.findByLabelText(`Account menu, ${SESSION.user.email}`));
+    await userEvent.click(screen.getByRole("button", { name: "Sign out" }));
+    expect(await screen.findByRole("alert")).toHaveTextContent(
+      /couldn't sign out.*still signed in/i,
+    );
+    expect(screen.queryByRole("heading", { name: "Sign in" })).not.toBeInTheDocument();
+  });
+
+  it("drops the cached session details of the previous user on sign-out", async () => {
+    const { endSession, sessionKey } = await import("./session");
+    const qc = new QueryClient();
+    qc.setQueryData(["session", 7], { id: 7 });
+    qc.setQueryData(sessionKey, SESSION);
+    endSession(qc);
+    expect(qc.getQueryData(["session", 7])).toBeUndefined();
+    expect(qc.getQueryData(sessionKey)).toBeNull();
   });
 });

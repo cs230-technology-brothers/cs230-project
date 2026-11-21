@@ -150,6 +150,26 @@ describe("alerts queue", () => {
     expect(queries.filter((q) => q !== null && q !== "lab")).toEqual([]);
   });
 
+  it("keeps a filter chosen while the search is still waiting for its pause", async () => {
+    const seen: URLSearchParams[] = [];
+    server.use(
+      ...signedIn(),
+      http.get("/api/v1/alerts", ({ request }) => {
+        const u = new URL(request.url).searchParams;
+        if (u.get("limit") !== "1") seen.push(u);
+        return HttpResponse.json(alertPage([], 0));
+      }),
+    );
+    renderApp("/alerts");
+    await screen.findByText(/No open alerts/);
+    await userEvent.type(screen.getByRole("searchbox", { name: "Search" }), "web");
+    await userEvent.click(screen.getByLabelText("Closed")); // inside the 300 ms window
+    await waitFor(() => {
+      expect(seen.at(-1)?.get("q")).toBe("web");
+    });
+    expect(seen.at(-1)?.getAll("status")).toEqual(["closed"]);
+  });
+
   it("starts from the search in the link and clears it from the empty state", async () => {
     const queries: (string | null)[] = [];
     server.use(

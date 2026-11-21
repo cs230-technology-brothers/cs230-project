@@ -1,6 +1,6 @@
 // Untrusted text (commands, hostnames, usernames) must reach the DOM as text nodes only (architecture.md section 6).
 const names =
-  "dangerouslySetInnerHTML|innerHTML|outerHTML|insertAdjacentHTML|insertAdjacentElement|srcdoc";
+  "dangerouslySetInnerHTML|innerHTML|outerHTML|insertAdjacentHTML|insertAdjacentElement|srcdoc|srcDoc";
 
 export const bannedSyntax = [
   {

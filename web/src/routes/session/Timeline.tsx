@@ -153,7 +153,7 @@ export function Timeline({
         commandBand(e.p_ai, e.verdict, thresholds) === "very_likely");
 
   // Go to the requested command, loading pages until its row exists.
-  const { hasNextPage, isFetchingNextPage, fetchNextPage } = q;
+  const { hasNextPage, isFetchingNextPage, isFetchNextPageError, fetchNextPage } = q;
   useEffect(() => {
     if (!jump || handled.current === jump.n) return;
     const row = document.getElementById(`cmd-${jump.seq}`);
@@ -161,12 +161,22 @@ export function Timeline({
       handled.current = jump.n;
       row.scrollIntoView?.({ block: "center" });
       row.focus();
+    } else if (isFetchNextPageError) {
+      handled.current = jump.n; // the notice below offers Retry; asking again here would loop on a failing page
     } else if (hasNextPage) {
       if (!isFetchingNextPage) void fetchNextPage();
     } else if (!q.isPending) {
       handled.current = jump.n;
     }
-  }, [jump, events, hasNextPage, isFetchingNextPage, fetchNextPage, q.isPending]);
+  }, [
+    jump,
+    events,
+    hasNextPage,
+    isFetchingNextPage,
+    isFetchNextPageError,
+    fetchNextPage,
+    q.isPending,
+  ]);
   const visible = events.filter(shown);
   const runStart = new Set(
     visible

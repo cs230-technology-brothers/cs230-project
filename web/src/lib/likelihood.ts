@@ -67,6 +67,9 @@ export function sessionLikelihood(
   const kept = stats?.n_kept ?? (opts.alerted ? Infinity : 0);
   if (!stats || kept === 0) {
     if (opts.ended && (nMin === null || opts.nEvents < nMin)) return { none: "too_short" };
+    // A score row with nothing kept (all quarantined or unscorable) on an ended session never gets a band: the
+    // server files it under "Too short to judge", so "still scoring" would be wrong for ever.
+    if (opts.ended && stats) return { none: "too_short" };
     return { none: opts.nEvents === 0 ? "not_enough_yet" : "scoring" };
   }
   if (nMin !== null && kept < nMin) return { none: opts.ended ? "too_short" : "not_enough_yet" };

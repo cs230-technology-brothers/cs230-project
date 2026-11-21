@@ -1,9 +1,9 @@
-import { Fragment, type ReactNode } from "react";
+import { Fragment, useSyncExternalStore, type ReactNode } from "react";
 import { ApiError } from "../api/client";
 import type { S, Severity as Sev } from "../api/queries";
 import { age, prob, SEV_LABEL, stat, utc } from "../lib/format";
 import { BAND_CLS, BAND_LABEL, commandBand } from "../lib/likelihood";
-import { splitRedactions } from "../lib/redact";
+import { showInvisible, splitRedactions } from "../lib/redact";
 import { Icon, type IconName } from "./Icon";
 
 const SEV_LEVEL: Record<Sev, number> = { info: 1, low: 2, medium: 3, high: 4 };
@@ -108,14 +108,43 @@ export function TestBadge() {
   );
 }
 
+const CLOCK_MS = 30_000;
+let clockNow = Date.now();
+let clockTimer: ReturnType<typeof setInterval> | undefined;
+const clockListeners = new Set<() => void>();
+
+function subscribeClock(listener: () => void): () => void {
+  clockListeners.add(listener);
+  clockNow = Date.now(); // a first subscriber after a quiet spell must not start from a stale reading
+  clockTimer ??= setInterval(() => {
+    clockNow = Date.now();
+    clockListeners.forEach((l) => {
+      l();
+    });
+  }, CLOCK_MS);
+  return () => {
+    clockListeners.delete(listener);
+    if (clockListeners.size === 0) {
+      clearInterval(clockTimer);
+      clockTimer = undefined;
+    }
+  };
+}
+
+/** One shared clock that ticks every 30 s while any relative time is mounted, so "5 min ago" does not freeze. */
+function useNow(): number {
+  return useSyncExternalStore(subscribeClock, () => clockNow);
+}
+
 /**
  * "9 h ago" with the full UTC time for screen readers, and visible on keyboard focus of the row
  * (`tr:focus-within .when__full`), so it never depends on hover.
  */
 export function RelTime({ iso, now }: { iso: string; now?: number }) {
+  const clock = useNow();
   return (
     <time className="when" dateTime={iso} title={utc(iso)}>
-      <span>{age(iso, now)}</span>
+      <span>{age(iso, now ?? clock)}</span>
       <span className="when__full"> {utc(iso)}</span>
     </time>
   );
@@ -135,7 +164,7 @@ export function CommandText({ text }: { text: string }) {
     <code>
       {text.split("\n").map((line, i) => (
         <span className="ln" key={i}>
-          {splitRedactions(line).map((p, j) =>
+          {splitRedactions(showInvisible(line)).map((p, j) =>
             "redacted" in p ? (
               <Redaction key={j} kind={p.redacted} text={p.text} />
             ) : (

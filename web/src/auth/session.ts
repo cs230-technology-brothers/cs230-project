@@ -10,7 +10,7 @@ import type { components } from "../api/schema";
 
 export type Session = components["schemas"]["SessionOut"];
 
-export const sessionKey = ["session"] as const;
+export const sessionKey = ["auth", "session"] as const; // not ["session", …]: those are the session detail queries
 
 async function fetchSession(): Promise<Session | null> {
   const { data, response } = await api.GET("/api/v1/auth/session");
@@ -44,7 +44,10 @@ function adopt(queryClient: QueryClient, session: Session): void {
 export function endSession(queryClient: QueryClient): void {
   setCsrfToken(null);
   // clear() would detach the mounted session observers, so keep the session query and drop the rest.
-  queryClient.removeQueries({ predicate: (query) => query.queryKey[0] !== sessionKey[0] });
+  queryClient.removeQueries({
+    predicate: (query) =>
+      query.queryKey[0] !== sessionKey[0] || query.queryKey[1] !== sessionKey[1],
+  });
   queryClient.setQueryData(sessionKey, null);
 }
 
@@ -84,7 +87,9 @@ export function useLogout() {
       // A 401 means the session was already gone, which is the state we want.
       if (!response.ok && response.status !== 401) throw new ApiError(response.status, undefined);
     },
-    onSettled: () => {
+    // The client session ends only once the server has ended it (or says it is already gone): after a failed
+    // request the cookie is still valid, and showing the login page would be a sign-out that did not happen.
+    onSuccess: () => {
       endSession(queryClient);
     },
   });

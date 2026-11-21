@@ -681,6 +681,7 @@ table.timeline tbody tr:focus {
 }
 .ln {
   display: block;
+  unicode-bidi: plaintext; /* a stray bidi mark in a command must not reorder the line around it */
   position: relative;
   padding-left: 2.25ch;
   text-indent: -2.25ch;

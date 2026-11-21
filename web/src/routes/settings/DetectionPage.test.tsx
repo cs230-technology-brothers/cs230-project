@@ -14,7 +14,7 @@ describe("detection settings: summary and presets", () => {
 
     const now = (await screen.findByRole("heading", { name: "In force now" })).parentElement!;
     expect(now).toHaveTextContent(
-      "Balanced · v1 · changed by admin@lab.example on Oct 26, 09:00 · Initial setting",
+      "Balanced · v1 · changed by admin@lab.example on Oct 26, 09:00 UTC · Initial setting",
     );
     expect(
       await within(now).findByRole("button", { name: /Preliminary tuning/ }),

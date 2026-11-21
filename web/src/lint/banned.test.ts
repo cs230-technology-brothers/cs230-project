@@ -30,7 +30,9 @@ describe("HTML injection ban", () => {
     ["insert adjacent HTML call", "el.insertAdjacentHTML('beforeend', x);"],
     ["destructured innerHTML", "const { innerHTML } = el;"],
     ["document.write", "document.write(x);"],
-    ["srcdoc prop", "const a = <iframe srcDoc={x} srcdoc={x} />;"],
+    ["srcDoc prop (React spelling)", "const a = <iframe srcDoc={x} />;"],
+    ["srcdoc prop (HTML spelling)", "const a = <iframe srcdoc={x} />;"],
+    ["srcDoc property", "el.srcDoc = x;"],
   ])("rejects %s", async (_name, code) => {
     const found = await messages(code);
     expect(found.length).toBeGreaterThan(0);

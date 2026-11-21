@@ -5,6 +5,7 @@ import { useLogout, type Session } from "../auth/session";
 import { modelVersion } from "../lib/format";
 import { setShowTechnical, useShowTechnical } from "../prefs/technical";
 import { ThemeChoice } from "../theme/ThemeToggle";
+import { describeError } from "./bits";
 import { Icon } from "./Icon";
 
 /** One quiet line naming the detection model; details live on the Model page. Fetched only while open. */
@@ -79,6 +80,11 @@ export function UserMenu({ session }: { session: Session }) {
             <Icon name="log-out" />
             Sign out
           </button>
+          {logout.isError && (
+            <p className="menu-model__warn" role="alert">
+              Couldn't sign out: {describeError(logout.error)}. You are still signed in.
+            </p>
+          )}
         </div>
       </div>
     </details>

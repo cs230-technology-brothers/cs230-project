@@ -137,7 +137,7 @@ export function PolicyHistory({ canEdit, groupId = null }: { canEdit: boolean; g
                   <td>{v.created_by ?? "—"}</td>
                   <td>
                     <time dateTime={v.created_at ?? undefined} title={utc(v.created_at)}>
-                      {shortUtc(v.created_at)}
+                      {shortUtc(v.created_at)} UTC
                     </time>
                   </td>
                   <td>{v.note ?? "—"}</td>
