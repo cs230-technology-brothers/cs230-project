@@ -220,6 +220,25 @@ def test_set_values_are_type_checked(assignment, error):
         ("data.max_cmd_chars=0", r"data\.max_cmd_chars must be at least 1"),
         ("data.smoke_frac=7", r"data\.smoke_frac must be in"),
         ("eval.max_fpr=5", r"eval\.max_fpr must be in"),
+        ("data.fractions={train = 0.75, dev = 0.0, test = 0.25}", r"train and data\.fractions\.dev must be above 0"),
+        ("data.fractions={train = 0.0, dev = 0.5, test = 0.5}", r"train and data\.fractions\.dev must be above 0"),
+        ("data.fractions={train = nan, dev = 0.1, test = 0.1}", r"must be above 0|must sum to 1"),
+        ("tfidf.ngrams=[5, 1]", r"tfidf\.ngrams must be \[low, high\]"),
+        ("tfidf.ngrams=[0, 3]", r"tfidf\.ngrams must be \[low, high\]"),
+        ("tfidf.ngrams=[1, 2, 3]", r"tfidf\.ngrams must be \[low, high\]"),
+        ("tfidf.hash_features=0", r"tfidf\.hash_features must be above 0"),
+        ("audit.n_boot=0", r"audit\.n_boot must be above 0"),
+        ("audit.k=[]", r"audit\.k must list at least one value"),
+        ("finetune.epochs=0", r"finetune\.epochs must be above 0"),
+        ("finetune.batch_size=0", r"finetune\.batch_size must be above 0"),
+        ("finetune.lr=nan", r"finetune\.lr must be above 0"),
+        ("finetune.warmup=1", r"finetune\.warmup must be in \[0, 1\)"),
+        ("encoder.max_len=0", r"encoder\.max_len must be above 0"),
+        ("train.ai_per_human=0", r"train\.ai_per_human must be above 0"),
+        ("train.weight_decay=-1", r"train\.weight_decay must be at least 0"),
+        ("setfit.n=[]", r"setfit\.n must list at least one value"),
+        ("setfit.n=[16, 0]", r"setfit\.n must list at least one value, each at least 1"),
+        ("pretrain.mlm_probability=0", r"pretrain\.mlm_probability must be in"),
     ],
 )
 def test_values_out_of_range_are_refused(assignment, error):
@@ -235,6 +254,30 @@ def test_range_checks_accept_a_resolved_config_without_nulls(tmp_path, assignmen
     assert cfg.load(tmp_path / "config.resolved.toml", []) == cfg.normalized(config)
 
 
+@pytest.mark.parametrize(
+    ("assignment", "error"),
+    [
+        ('data.eval_only=["scopejudg"]', r"data\.eval_only names unknown sources scopejudg"),
+        ('data.baseline=["sead"]', r"data\.baseline names unknown sources sead"),
+        ('data.sources=["nl2bash", "nl2bsh"]', r"data\.sources names unknown sources nl2bsh"),
+        ('data.namespaces.github=["open_swe_trace"]', r"data\.namespaces\.github names unknown sources open_swe_trace"),
+        ('data.namespaces.mine=["nl2bash", "typo"]', r"data\.namespaces\.mine names unknown sources typo"),
+        ("data.namespaces.mine=3", r"data\.namespaces\.mine must be a list of strings"),
+    ],
+)
+def test_source_names_must_be_declared(assignment, error):
+    with pytest.raises(cfg.ConfigError, match=error):
+        cfg.load(DISTILBERT, [assignment])
+    if "namespaces" not in assignment and "sources" not in assignment:  # the replication's lists too
+        with pytest.raises(cfg.ConfigError, match=error):
+            cfg.load(cfg.CONFIGS / "liu_buford.toml", [assignment])
+
+
+def test_every_config_loads():
+    for path in sorted(cfg.CONFIGS.glob("*.toml")):
+        assert cfg.load(path)["name"]
+
+
 def test_type_check_allows_numbers_none_and_new_keys():
     config = cfg.load(
         DISTILBERT,
@@ -243,6 +286,9 @@ def test_type_check_allows_numbers_none_and_new_keys():
     assert config["finetune"]["lr"] == 1 and config["data"]["smoke"] is True
     lb = cfg.CONFIGS / "liu_buford.toml"
     assert cfg.load(lb, ["encoder.base_model=none"])["encoder"]["base_model"] == "none"
+    for value in ["3", "true", "[1, 2]"]:  # a reference of "none" does not exempt the key from its type
+        with pytest.raises(cfg.ConfigError, match=r'encoder\.base_model must be a string or "none"'):
+            cfg.load(lb, [f"encoder.base_model={value}"])
     with pytest.raises(cfg.ConfigError, match=r"few_shot\.seeds must be a list of integers"):
         cfg.load(lb, ["few_shot.seeds=0"])
 

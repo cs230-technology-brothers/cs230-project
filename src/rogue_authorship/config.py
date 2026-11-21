@@ -219,7 +219,7 @@ def check_types(config: dict, reference: dict, nullable: set[str], prefix: str =
         if key not in reference:
             continue
         ref = reference[key]
-        if dotted in nullable and (_null(value) is None or _null(ref) is None):  # "none" in the reference: any type
+        if dotted in nullable and (_null(value) is None or dotted == "data.sources"):  # validate() checks data.sources
             continue
         if isinstance(ref, dict) and isinstance(value, dict):
             check_types(value, ref, nullable, f"{dotted}.")
@@ -264,7 +264,8 @@ def validate(config: dict) -> dict:
         from rogue_authorship.replication import liu_buford
 
         check_types(config, reference, liu_buford.NULLABLE)
-        return liu_buford.validate(config)
+        check_source_ids(liu_buford.validate(config))
+        return config
     check_types(config, reference, NULLABLE | {"models.serve"})
     unknown = sorted(set(config) - set(TOP) - known_sections())
     if unknown:
@@ -295,6 +296,7 @@ def validate(config: dict) -> dict:
             raise ConfigError('data.sources must list distinct sources, or be "none" (every table found)')
         if both := sorted(set(sources) & set(config["data"]["baseline"])):
             raise ConfigError(f"data.sources lists baseline sources, which are never read: {', '.join(both)}")
+    check_source_ids(config)
     serve = _null(_get(config, "models.serve", None))
     if serve is not None and serve not in kinds:
         raise ConfigError(f"[models] serve = {serve!r} is not in kinds")
@@ -302,12 +304,57 @@ def validate(config: dict) -> dict:
     return config
 
 
+def source_ids() -> set[str]:
+    """The declared sources: modules of rogue_data/sources/ (the tests add their synthetic ones here)."""
+    from rogue_data.source import all_ids
+
+    return set(all_ids())
+
+
+def check_source_ids(config: dict) -> None:
+    """data.sources, data.eval_only, data.baseline and the members of data.namespaces must be source ids (modules in
+    rogue_data/sources/): a misspelt one would read a table nobody declared, or leave a source in training."""
+    ids = source_ids()
+    data = config["data"]
+    named = {"data.sources": _null(data.get("sources")) or [], "data.eval_only": data.get("eval_only", [])}
+    named["data.baseline"] = data.get("baseline", [])
+    for group, members in data.get("namespaces", {}).items():
+        if not isinstance(members, list) or not all(isinstance(m, str) for m in members):
+            raise ConfigError(f"data.namespaces.{group} must be a list of strings, got {members!r}")
+        named[f"data.namespaces.{group}"] = members
+    for key, names in named.items():
+        if unknown := sorted(set(names) - ids):
+            raise ConfigError(f"{key} names unknown sources {', '.join(unknown)} (not in rogue_data/sources/)")
+
+
+POSITIVE = [  # sizes, counts and rates that must be above 0
+    "tfidf.hash_features",
+    "encoder.vocab_size",
+    "encoder.max_len",
+    "pretrain.epochs",
+    "pretrain.batch_size",
+    "pretrain.lr",
+    "finetune.epochs",
+    "finetune.batch_size",
+    "finetune.lr",
+    "train.ai_per_human",
+    "setfit.batch_size",
+    "setfit.body_lr",
+    "setfit.iterations",
+    "audit.n_boot",
+]
+SHARES = ["pretrain.eval_frac", "pretrain.warmup", "finetune.warmup"]  # in [0, 1)
+
+
 def check_ranges(config: dict) -> None:
-    """Values of the right type that no run can use: fractions, sizes, shares."""
+    """Values of the right type that no run can use: fractions, sizes, counts, rates and shares. Comparisons are
+    written so that NaN fails them."""
     data = config["data"]
     fractions = data["fractions"]
     if set(fractions) != {"train", "dev", "test"} or min(fractions.values()) < 0:
         raise ConfigError("data.fractions must give train, dev and test, none below 0")
+    if not (fractions["train"] > 0 and fractions["dev"] > 0):  # written so that NaN is refused too
+        raise ConfigError("data.fractions.train and data.fractions.dev must be above 0")
     if abs(sum(fractions.values()) - 1) > 1e-9:
         raise ConfigError(f"data.fractions must sum to 1, not {sum(fractions.values())}")
     least = {"window": 2, "max_cmd_chars": 1, "max_window_chars": 1, "max_ai_trajectories": 1}
@@ -318,6 +365,22 @@ def check_ranges(config: dict) -> None:
         raise ConfigError(f"data.smoke_frac must be in (0, 1], not {data['smoke_frac']}")
     if not 0 < config["eval"]["max_fpr"] < 1:
         raise ConfigError(f"eval.max_fpr must be in (0, 1), not {config['eval']['max_fpr']}")
+    for key in POSITIVE:
+        if not _get(config, key) > 0:
+            raise ConfigError(f"{key} must be above 0, not {_get(config, key)}")
+    for key in SHARES:
+        if not 0 <= _get(config, key) < 1:
+            raise ConfigError(f"{key} must be in [0, 1), not {_get(config, key)}")
+    if not 0 < _get(config, "pretrain.mlm_probability") < 1:
+        raise ConfigError(f"pretrain.mlm_probability must be in (0, 1), not {_get(config, 'pretrain.mlm_probability')}")
+    if not _get(config, "train.weight_decay") >= 0:
+        raise ConfigError(f"train.weight_decay must be at least 0, not {_get(config, 'train.weight_decay')}")
+    ngrams = _get(config, "tfidf.ngrams")
+    if len(ngrams) != 2 or not 1 <= ngrams[0] <= ngrams[1]:
+        raise ConfigError(f"tfidf.ngrams must be [low, high] with 1 <= low <= high, not {ngrams}")
+    for key in ["setfit.n", "audit.k"]:
+        if not _get(config, key) or min(_get(config, key)) < 1:
+            raise ConfigError(f"{key} must list at least one value, each at least 1, not {_get(config, key)}")
 
 
 def sources(config: dict) -> list[str] | None:

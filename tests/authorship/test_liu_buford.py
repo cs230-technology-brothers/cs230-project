@@ -220,8 +220,8 @@ def test_load_rows_checks_restrictions_and_drops_canaries(data_dir, monkeypatch)
     data = data_dir  # test_views' synthetic raw tables (bot has canary rows)
     checked = []
     monkeypatch.setattr(views, "check_restrictions", lambda c: checked.append(c["EVAL_ONLY"]) or {})
-    monkeypatch.setattr(rogue_data.source, "all_ids", lambda: ["hum", "bot", "held", "base"])
     c = lb.flat(cfg.load(CONFIG)) | {"EVAL_ONLY": ["held"], "BASELINE": ["base"]}
+    monkeypatch.setattr(rogue_data.source, "all_ids", lambda: ["hum", "bot", "held", "base"])  # after load()
     rows, sources = lb.load_rows(c, data)
     assert checked == [["held"]]
     assert set(rows["source"]) == {"hum", "bot"}
@@ -244,8 +244,8 @@ def test_stream_windows_equals_make_windows(data_dir, tmp_path, monkeypatch, smo
         return windows[~windows["trajectory_id"].isin(["ai", "ak"])].reset_index(drop=True)
 
     monkeypatch.setattr(views, "check_restrictions", lambda c: {})
-    monkeypatch.setattr(rogue_data.source, "all_ids", lambda: ["hum", "bot", "held", "base"])
     c = lb.flat(cfg.load(CONFIG)) | {"EVAL_ONLY": ["held"], "BASELINE": ["base"], "WINDOW": 2}
+    monkeypatch.setattr(rogue_data.source, "all_ids", lambda: ["hum", "bot", "held", "base"])  # after load()
     c |= {"SMOKE": smoke, "SMOKE_FRAC": 0.5}
     expected = lb.make_windows(lb.load_rows(c, data_dir)[0], c)
     assert len(expected) == (30 if smoke else 60)  # hum: 20 trajectories of 2 commands, bot: 20 of 3 or 4
@@ -384,8 +384,8 @@ def test_load_rows_groups_nemotron_skill_tasks_by_title(tmp_path, monkeypatch):
     (tmp_path / "processed").mkdir()
     pq.write_table(pa.Table.from_pylist(records, schema=SCHEMA), tmp_path / "processed" / f"{source}.parquet")
     monkeypatch.setattr(views, "check_restrictions", lambda c: {})
-    monkeypatch.setattr(rogue_data.source, "all_ids", lambda: [source])
     c = lb.flat(cfg.load(CONFIG)) | {"EVAL_ONLY": [], "BASELINE": []}
+    monkeypatch.setattr(rogue_data.source, "all_ids", lambda: [source])  # after load()
     rows, _ = lb.load_rows(c, tmp_path)
     group = rows.groupby("trajectory_id")["group"].unique().str[0].to_dict()
     assert group == {"t1": "nemotron_skill:fix the server", "t2": "nemotron_skill:fix the server", "t3": "general-3"}
@@ -414,8 +414,8 @@ def test_rows_that_ran_keep_their_own_task_title_next_to_canary_rows(tmp_path, m
     (tmp_path / "processed").mkdir()
     pq.write_table(pa.Table.from_pylist(records, schema=SCHEMA), tmp_path / "processed" / f"{source}.parquet")
     monkeypatch.setattr(views, "check_restrictions", lambda c: {})
-    monkeypatch.setattr(rogue_data.source, "all_ids", lambda: [source])
     c = lb.flat(cfg.load(CONFIG)) | {"EVAL_ONLY": [], "BASELINE": []}
+    monkeypatch.setattr(rogue_data.source, "all_ids", lambda: [source])  # after load()
     expected = {"t1": "nemotron_skill:fix the server", "t2": "nemotron_skill:other task"}
     rows, _ = lb.load_rows(c, tmp_path)
     assert len(rows) == 4 and rows.groupby("trajectory_id")["group"].unique().str[0].to_dict() == expected

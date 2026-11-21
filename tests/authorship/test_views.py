@@ -305,6 +305,12 @@ def test_split_rows_checks_the_split_of_every_row(data_dir, monkeypatch):
     assert checked == [dict(zip(node, out["split"], strict=True))]  # what one entry per row gave
 
 
+def test_split_rows_reads_the_fractions_in_a_fixed_order(data_dir):
+    rows = views.clean_rows(views.load_rows(CONFIG, data_dir), CONFIG)
+    reordered = CONFIG | {"FRACTIONS": {"test": 0.25, "dev": 0.25, "train": 0.5}}  # an inline table in another order
+    pd.testing.assert_frame_equal(views.split_rows(rows, CONFIG), views.split_rows(rows, reordered))
+
+
 def test_check_links():
     links = [("a/1", "group:x"), ("b/1", "group:x"), ("c/1", "task:y")]
     views.check_links(links, {"a/1": "test", "b/1": "eval_only", "c/1": "train"})

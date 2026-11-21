@@ -299,7 +299,8 @@ def split_rows(rows: pd.DataFrame, config: dict) -> pd.DataFrame:
     first_member = roots.index.to_series().groupby(roots).transform("min")
     rows["component"] = node.map(first_member)
 
-    edges = dict(zip(config["FRACTIONS"], accumulate(config["FRACTIONS"].values()), strict=True))
+    splits = ["train", "dev", "test"]  # in this order, whatever the order of the config's keys
+    edges = dict(zip(splits, accumulate(config["FRACTIONS"][s] for s in splits), strict=True))
 
     def side(component):
         u = int(hashlib.sha256(f"{config['SALT']}{component}".encode()).hexdigest(), 16) / 2**256
