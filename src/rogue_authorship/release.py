@@ -2,7 +2,8 @@
 
 A release `authorship-<run>` has the asset `authorship-<run>.tar.gz`, which unpacks to `runs/authorship/<run>/`
 with only the files needed to use and evaluate the models (see bundle()). Downloads are cached in `runs/releases/`.
-The runs root (`runs/`) can be moved with the environment variable `ROGUE_RUNS_DIR`.
+The runs root (`runs/`, config.RUNS_ROOT, shared with training) can be moved with the environment variable
+`ROGUE_RUNS_DIR`.
 
 Unpacking writes `MANIFEST.sha256` (the SHA256 of every file, read from the verified tarball) into the run dir, and
 `ensure_run(tag, verify=True)` / verify_run() check the run dir against it before anything is loaded. A manifest
@@ -29,6 +30,7 @@ from typing import Any, TypedDict
 import pandas as pd
 
 from rogue_authorship import MODEL, UNITS, read_thresholds
+from rogue_authorship.config import RUNS_ROOT
 from rogue_authorship.models.base import HF_FILES
 
 
@@ -52,7 +54,6 @@ RELEASES: dict[str, Release] = {
 }
 DEFAULT_RELEASE = "authorship-20261114-153013"
 ROOT = Path(__file__).resolve().parents[2]
-RUNS_ROOT = Path(os.environ.get("ROGUE_RUNS_DIR") or ROOT / "runs")
 RUNS_DIR = RUNS_ROOT / "authorship"
 CACHE_DIR = RUNS_ROOT / "releases"
 MANIFEST = "MANIFEST.sha256"

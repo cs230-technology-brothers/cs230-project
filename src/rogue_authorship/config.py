@@ -16,6 +16,7 @@ kind's table reaches its code without changes here.
 import copy
 import json
 import math
+import os
 import re
 import tomllib
 from collections.abc import Sequence
@@ -24,6 +25,8 @@ from pathlib import Path
 from typing import Any
 
 ROOT = Path(__file__).resolve().parents[2]
+# the runs root of training (runs/authorship/), the replication (runs/replication/) and releases (runs/releases/)
+RUNS_ROOT = Path(os.environ.get("ROGUE_RUNS_DIR") or ROOT / "runs")
 CONFIGS = ROOT / "configs" / "authorship"
 SMOKE = CONFIGS / "smoke.toml"
 TOP = ["name", "description", "pipeline", "seed"]  # top-level keys; everything else is a table

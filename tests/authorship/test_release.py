@@ -340,10 +340,15 @@ def test_releases_were_scrubbed_by_this_scrubber(tag):
 
 
 def test_runs_dir_from_env(tmp_path):
+    """ROGUE_RUNS_DIR moves the runs root of releases, training and the replication alike."""
     code = "from rogue_authorship import release; print(release.RUNS_DIR); print(release.CACHE_DIR)"
+    code += "; from rogue_authorship import pipeline; print(pipeline.RUNS)"
+    code += "; from rogue_authorship.replication import liu_buford; print(liu_buford.RUNS)"
     env = {**os.environ, "ROGUE_RUNS_DIR": str(tmp_path / "r")}
     out = subprocess.run([sys.executable, "-c", code], env=env, capture_output=True, text=True, check=True).stdout
-    assert out.splitlines() == [str(tmp_path / "r" / "authorship"), str(tmp_path / "r" / "releases")]
+    assert out.splitlines() == [
+        str(tmp_path / "r" / name) for name in ["authorship", "releases", "authorship", "replication"]
+    ]
     env.pop("ROGUE_RUNS_DIR")
     out = subprocess.run([sys.executable, "-c", code], env=env, capture_output=True, text=True, check=True).stdout
     assert out.splitlines()[0] == str(release.ROOT / "runs" / "authorship")

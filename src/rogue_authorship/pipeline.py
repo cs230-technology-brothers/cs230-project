@@ -41,7 +41,7 @@ from rogue_authorship import metrics as m
 STAGES = ["views", "baselines", "models", "evaluate", "audit"]
 BASELINE_KINDS = {"probes", "tfidf"}  # kinds fit in the baselines stage (CPU); every other kind is a `models` kind
 ROOT = configs.ROOT
-RUNS = ROOT / "runs" / "authorship"
+RUNS = configs.RUNS_ROOT / "authorship"
 DATA = ROOT / "data"
 VIEW_FILES = [*(f"{unit}.parquet" for unit in UNITS), views.SEQUENCES, "pretrain_corpus.parquet"]
 LONG_METRICS = ["auroc", "ap", "macro_f1", "f1_human", "f1_ai", "tpr@f1", "tpr@fpr", "fpr@fpr"]

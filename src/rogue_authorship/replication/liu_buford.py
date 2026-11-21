@@ -32,7 +32,7 @@ import pandas as pd
 from rogue_authorship import config as configs
 
 STAGES = ["data", "pretrain", "few_shot", "sanity"]
-RUNS = configs.ROOT / "runs" / "replication"
+RUNS = configs.RUNS_ROOT / "replication"
 DATA = configs.ROOT / "data"
 SMOKE = configs.CONFIGS / "liu_buford_smoke.toml"
 # dotted key -> config.json key, in the order notebook 01 wrote them
