@@ -235,7 +235,7 @@ Dev AUROC per epoch (`*_log.csv`): commands 0.9955, 0.9968, 0.9972 (2,841 steps 
 
 **Headline metrics.** AUROC and macro F1 (at balanced) treat AI as the positive class. TPR and FPR are at the alert threshold. All thresholds come from dev. Every rate is over distinct cleaned texts, not over commands as typed: a text counts once per split and label, and a held-out text that is still in the deduplicated train set is dropped (`views.dedupe`). The rate per typed command, where every repeat of `ls` or `cd ..` counts, is not in these tables.
 
-*Summary, commands AUROC.* The eval_only rows are the only place where the human source was not in training (one source, `terminalbench_oracles`). There DistilBERT ranks commands no better than their length does, within retraining noise; on test, every source is also a training source, so a model that recognised sources would score as well.
+*Summary, commands AUROC.* The eval_only rows are the only place where the human source was not in training (one source, `terminalbench_oracles`). Pooled over those rows, DistilBERT ranks commands no better than their length does, within retraining noise (with the task held constant it keeps a small lead over length, on the PR #62 discussion's numbers; the measure waits for #16). On test, every source is also a training source, so a model that recognised sources would score as well.
 
 | Commands, AUROC | DistilBERT | TF-IDF | Length only |
 |---|---|---|---|
@@ -319,6 +319,7 @@ The published model carries these. Each fix changes its views, split, thresholds
 - **`terminalbench_oracles` is outside the `terminalbench` namespace** (`data.namespaces`). Effect: none on this split, where all 1,450 `terminal_wrench` runs that share a group with an oracle script also share its task text and so go to test; the protection rests on that wording staying identical.
 - **Thresholds from float32 scores.** `t_fpr` is chosen on the float32 softmax. If more than 1% of dev humans tie at exactly 1.0 the threshold becomes infinite and the alert never fires; `evaluate()` now warns. Effect: none on this release (its thresholds are finite).
 - **Scrubber limits.** `SCRUBBER_VERSION` `scrub-1d306be4c3ac` misses some secret shapes, keeps the tail of a secret containing a space, `$` or `@`, rewrites some ordinary text and is not fully idempotent (the list is in `src/rogue_data/scrub.py`). Effect: the training text keeps those secrets as typed, and the same rules run when scoring.
+- **One training run.** Two runs on the same views and seed differ by 0.03 on the eval_only AUROC, about DistilBERT's lead over TF-IDF there. Effect: model comparisons on eval_only are within noise; the retrain should run three seeds.
 - **The `<SANDBOX>` mask after a placeholder.** See the `<SANDBOX>` token above. Effect: home-directory paths are masked as sandbox paths.
 
 ## References
