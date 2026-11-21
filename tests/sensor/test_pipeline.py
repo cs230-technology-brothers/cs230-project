@@ -270,6 +270,51 @@ def test_reboot_closes_everything() -> None:
     assert sim.p.sessions == {} and sim.p.procs == {}
 
 
+def new_boot(boot_ns: int, realtime_ns: int) -> dict[str, Any]:
+    return {**hello("another-boot"), "clock": {"boot_ns": boot_ns, "realtime_ns": realtime_ns}}
+
+
+def test_a_reboot_restarts_the_idle_clock() -> None:
+    sim = Sim()
+    sim.ts = 10 * 86_400 * NS  # ten days of uptime
+    human_login(sim)
+    sim.type(100, "echo old boot")
+    sim.drain()
+    sim.ts = 5 * NS
+    sim.p.process(new_boot(sim.ts, 1_793_000_000 * NS + 10 * 86_400 * NS + 60 * NS))
+    sim.drain()
+    human_login(sim)
+    for minute in range(4):  # a line every 20 s, and the agent's 60 s sweep
+        for _ in range(3):
+            sim.tick(20)
+            sim.type(100, f"echo {minute}")
+        sim.p.sweep()
+    events, headers = sim.drain()
+    typed = {sid for sid, e in events if e["kind"] == "typed_line"}
+    assert len(typed) == 1 and len(by_kind(events, "typed_line")) == 12
+    assert all(h.get("end_reason") != "idle" for h in headers.values())
+
+
+def test_a_reboot_closes_the_old_sessions_on_the_old_boot_clock() -> None:
+    sim = Sim()  # boot clock 0 is realtime 1_793_000_000 s
+    sim.ts = 10 * 86_400 * NS
+    human_login(sim)
+    sim.type(100, "echo old boot")
+    events, _ = sim.drain()
+    last = max(e["ts"] for _, e in events)
+    sim.p.process(new_boot(5 * NS, 1_793_000_000 * NS + 10 * 86_400 * NS + 60 * NS))
+    _, headers = sim.drain()
+    assert {h["ended_at"] for h in headers.values() if h["end_reason"] == "exit"} >= {last}
+    assert all(h["ended_at"] <= last for h in headers.values())
+
+
+def test_send_errors_are_not_lost_frames() -> None:
+    sim = Sim()
+    counters = [(cp.COUNTER_IDS["exec_seen"], 10), (cp.COUNTER_IDS["send_errors"], 3)]
+    sim.p.process({"type": "stats", "ts": sim.tick(), "ncpu": 1, "counters": counters})
+    assert sim.p.capture_stats(0)["lost"] == 0  # capture requeues a frame whose write failed
+
+
 def test_context_execs_are_rate_limited_but_units_are_not() -> None:
     sim = Sim(exec_rate=0.0, exec_burst=2.0)
     sim.exec(500, ["node", "x"], parent=1)  # token 1

@@ -37,7 +37,8 @@ MAX_SESSIONS = 100_000
 MAX_LINE_BUFFER = 64 * 1024  # raw bytes of one interactive shell's pending lines
 EXEC_RATE = 20.0  # context execs per second per session, after the burst
 EXEC_BURST = 500.0
-LOST_COUNTERS = ("exec_ring_drops", "line_ring_drops", "queue_drops", "send_errors", "decode_errors")
+# send_errors is not here: capture puts a frame whose write failed back at the head of its queue (server.go).
+LOST_COUNTERS = ("exec_ring_drops", "line_ring_drops", "queue_drops", "decode_errors")
 REORDER_MAX_BYTES = 32 << 20
 RECORD_OVERHEAD = 512  # a decoded record's dict and ints, roughly
 ARG_OVERHEAD = 56  # one str object
@@ -269,16 +270,20 @@ class Pipeline:
 
     def _on_hello(self, rec: dict[str, Any]) -> None:
         self.hello = rec
-        self.clock = (rec["clock"]["boot_ns"], rec["clock"]["realtime_ns"])
+        clock = (rec["clock"]["boot_ns"], rec["clock"]["realtime_ns"])
         if rec["boot_id"] != self.boot_id:
             if self.boot_id:  # a reboot: every process and session of the old boot is gone
+                # Close them on the old boot's clock: their last_ts is a time on that boot.
                 for session in list(self.sessions.values()):
                     if session.ended is None:
                         self._close(session, session.last_ts, "exit")
                 self._dirty_procs.update(self.procs)
                 self._dirty_sessions.update(self.sessions)
                 self.procs, self.sessions, self.leaders, self.buffers = {}, {}, {}, {}
+                # The boot clock starts again; sweep() uses latest_ts as "now".
+                self.latest_ts = clock[0]
             self.boot_id = rec["boot_id"]
+        self.clock = clock
 
     def _on_heartbeat(self, rec: dict[str, Any]) -> None:
         self.clock = (rec["clock"]["boot_ns"], rec["clock"]["realtime_ns"])
