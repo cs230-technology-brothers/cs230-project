@@ -132,6 +132,11 @@ def predictor():
     return Predictor(release_run(), device="cpu", tfidf=True)
 
 
+def test_the_config_fixture_is_the_pulled_releases():
+    """tiny_run and the tests that read RELEASE_CONFIG take it for the default release's config.json."""
+    assert json.loads((release_run() / "config.json").read_text()) == json.loads(RELEASE_CONFIG.read_text())
+
+
 def test_serving_never_unpickles(monkeypatch):
     """tfidf=False (the default, and what a server should use) loads the weights from safetensors without any pickle."""
     release_run()

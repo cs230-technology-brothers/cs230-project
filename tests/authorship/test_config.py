@@ -34,8 +34,6 @@ def test_set_parses_toml_values():
     with pytest.raises(cfg.ConfigError, match="section.key=value"):
         cfg.apply_set(config, "a.x")
 
-    """distilbert.toml has run 20261114-153013's settings; release-20261114-153013.toml adds the tables it read."""
-
 
 def test_distilbert_matches_the_release_run_config():
     """configs/authorship/distilbert.toml is run 20261114-153013's config (the old notebook's config.json keys)."""
@@ -54,6 +52,8 @@ def test_distilbert_matches_the_release_run_config():
     assert flat["FRACTIONS"] == {"train": 0.8, "dev": 0.1, "test": 0.1} and flat["NGRAMS"] == [1, 5]
     assert flat["K"] == [*range(1, 21), 30, 50, 100, 200] and flat["SETFIT_N"] == [64]
     assert flat["MODELS_KINDS"] == ["probes", "tfidf", "hf_classifier", "setfit"]
+    packed = json.loads((cfg.ROOT / "tests/authorship/data/authorship-20261114-153013.config.json").read_text())
+    assert {k: flat[k] for k in legacy} == {k: packed[k] for k in legacy}  # every setting the release recorded
     assert "sources" not in flat and "DATA_SOURCES" not in flat  # config.json's `sources` is computed (COMPUTED)
     # the template reads every table; the release's config pins the tables the release read
     assert cfg.sources(cfg.load(DISTILBERT)) is None and cfg.sources(cfg.load(cfg.SMOKE)) is None
