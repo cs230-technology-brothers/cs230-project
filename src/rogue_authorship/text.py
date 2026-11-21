@@ -9,8 +9,9 @@ HEREDOC = re.compile(r"(?<!<)<<(-?)\s*\\?(['\"]?)([\w.-]+)\2")
 CONTINUES = re.compile(r"(\\|\||&&)\s*$")
 # what can change the open quote ("" for none, or the quote character), per open quote: shlex's POSIX rules
 QUOTE_SCAN = {"": re.compile(r"""['"\\]|(?<!\S)#"""), "'": re.compile("'"), '"': re.compile(r'["\\]')}
-MAX_PASTE_CHARS = 1_000_000  # Predictor.predict() refuses longer text: splitting and scoring stay within seconds
+MAX_PASTE_CHARS = 1_000_000  # Predictor.predict() refuses longer text; split_commands() takes < 1 s at this size
 MAX_QUOTED_LINES = 200  # split_commands() gives up on a quote still open after this many lines
+REREAD_CHARS = 1_000_000  # split_commands() stops tracking quotes once it has read more again than this or the paste
 CUT = re.compile(r"\S*\s*")  # on reversed text: the last word, then the whitespace before it
 
 
@@ -91,8 +92,10 @@ def split_commands(text: str) -> list[str]:
     bodies. Blank lines are dropped, comment-only lines are joined to the next command, and shell prompts
     (`user@host:path$ `, `[user@host dir]$ `, `$ `, an optional `(venv) `) are stripped; `> ` continuation
     prompts too when the paste has a prompt. A quote that never closes (by the end of the paste, or within
-    `MAX_QUOTED_LINES` lines) keeps its line alone. Quotes are tracked in one pass over the lines, so the work is
-    linear in the paste (up to `MAX_QUOTED_LINES` lines are read again after a quote that never closes).
+    `MAX_QUOTED_LINES` lines) keeps its line alone, and the lines after it are read again. Quotes are tracked in one
+    pass over the lines; once the text read again (lines plus newlines) exceeds the paste's length (at least
+    `REREAD_CHARS`), quotes are taken as closed for the rest of the paste. So the work stays within about two passes
+    over `max(paste, REREAD_CHARS)`, even for a paste crafted so that every line opens a quote that never closes.
     """
     lines = text.replace("\r\n", "\n").splitlines()
     transcript = any(PS1.match(line) for line in lines)
@@ -103,12 +106,14 @@ def split_commands(text: str) -> list[str]:
     shell: list[str] = []
     heredocs: list[str] = []
     quote, first, i = "", 0, 0  # quote: the one open at the end of shell ("" for none)
+    reread, budget = 0, max(len(text), REREAD_CHARS)  # characters read again after quotes that never close
     after: dict[tuple[int, bool, str], str] = {}  # quote_after() by line, first line of a command, quote before it
     last = {line: k for k, line in enumerate(stripped)}  # a heredoc terminator must come after its line
     while i < len(lines) or (len(buffer) > 1 and quote):
         if quote and (i == len(lines) or len(buffer) > MAX_QUOTED_LINES):
             # a quote that never closes: keep its line alone and split the rest again
             commands.append("\n".join([*comments, buffer[0]]))
+            reread += sum(len(line) + 1 for line in buffer[1:])
             comments, buffer, shell, heredocs, quote, i = [], [], [], [], "", first + 1
             continue
         line, i = lines[i], i + 1
@@ -128,10 +133,11 @@ def split_commands(text: str) -> list[str]:
                 heredocs.pop(0)
         else:
             shell.append(line)
-            key = (i, len(buffer) == 1, quote)
-            if key not in after:
-                after[key] = quote_after(line, quote)
-            quote = after[key]
+            if reread <= budget:
+                key = (i, len(buffer) == 1, quote)
+                if key not in after:
+                    after[key] = quote_after(line, quote)
+                quote = after[key]
             # only a terminator that follows makes it a heredoc, not $((1 << 2)) or a quoted "<<"
             heredocs += [match[2] for match in HEREDOC.findall(line) if last.get(match[2], -1) >= i]
         if heredocs or CONTINUES.search(shell[-1]) or quote:

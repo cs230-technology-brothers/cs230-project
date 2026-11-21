@@ -89,7 +89,7 @@ Limitations:
 - **Command output is not detected.** Paste commands only, or prompts plus commands. Output lines would be scored as commands.
 - A multi-line `for ...; do` / `done` without trailing `\` is split line by line.
 - Agent tool calls often hold a whole multi-line script as one command. Score those with `--mode one`.
-- **Long quotes.** Quotes are tracked in one pass over the lines; a quote that never closes (by the end of the paste, or within 200 lines, `MAX_QUOTED_LINES`) leaves its line as a command of its own, and the lines after it are split again. A trailing unescaped `\` continues the command. `predict()` refuses text over 1M characters (`MAX_PASTE_CHARS`).
+- **Long quotes.** Quotes are tracked in one pass over the lines; a quote that never closes (by the end of the paste, or within 200 lines, `MAX_QUOTED_LINES`) leaves its line as a command of its own, and the lines after it are split again. Once the text read again this way exceeds the paste's length (at least 1M characters, `REREAD_CHARS`), quotes are taken as closed for the rest of the paste, so a paste crafted to reopen a quote on every line still splits in under a second. A trailing `\` continues the command. `predict()` refuses text over 1M characters (`MAX_PASTE_CHARS`).
 
 `tests/authorship/test_text.py` has examples of each rule.
 

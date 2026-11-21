@@ -94,12 +94,25 @@ def test_split_commands_trailing_backslash_ends_the_paste():
     assert split_commands("echo a\\\\\nls") == ["echo a\\\\\nls"]  # an escaped backslash continues too, as before
 
 
-def test_split_commands_long_pastes_are_linear():
-    """Quotes are tracked in one pass: before, 2,000 lines of `echo a\\` took a minute and a 2 MB open quote 30 s."""
-    for text in ["echo a\\\n" * 100_000, "echo '" + "a" * 999_000 + "\nls", ("echo '" + "\nx" * 199 + "\n") * 2400]:
+def test_split_commands_long_pastes_are_fast():
+    """Quotes are tracked in one pass: before, 2,000 lines of `echo a\\` took a minute and a 2 MB open quote 30 s.
+
+    The last three open a quote on every line that never closes; without the re-read limit they took 17-21 s.
+    """
+    texts = ["echo a\\\n" * 100_000, "echo '" + "a" * 999_000 + "\nls", ("echo '" + "\nx" * 199 + "\n") * 2400]
+    texts += ["\\''\n" * 250_000, "\\'x'\n" * 200_000, ("\\'' " + "<<EOF " * 833 + "\n") * 200]
+    for text in texts:
         start = time.perf_counter()
         split_commands(text)
         assert time.perf_counter() - start < 2
+
+
+def test_split_commands_stops_tracking_quotes_after_the_reread_limit(monkeypatch):
+    """Every `\\'x'` opens a quote; the one opened 199 lines before the end closes in `echo 'a`."""
+    text = "\\'x'\n" * 300 + "echo 'a\nb'\n"
+    assert len(split_commands(text)) == 102  # within the limit (300 lines re-read ~200 times: 300 KB < 1 MB)
+    monkeypatch.setattr(text_module, "REREAD_CHARS", 0)  # the limit is now the paste's length, 1.5 KB
+    assert split_commands(text) == ["\\'x'"] * 300 + ["echo 'a", "b'"]  # past it quotes are taken as closed
 
 
 def test_quote_after():
