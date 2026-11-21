@@ -9,10 +9,9 @@ import torch
 from scipy.special import expit, logit
 
 from rogue_authorship import UNITS, models, read_thresholds, release
-from rogue_authorship.text import clean, split_commands, windows_of
+from rogue_authorship.text import MAX_PASTE_CHARS, clean, split_commands, windows_of
 
 COLUMNS = ["unit", "pasted", "seen", "P(AI)", "alert", "balanced", "tfidf"]
-MAX_PASTE_CHARS = 1_000_000  # predict() refuses longer text: splitting and scoring stay within seconds
 
 
 class Predictor:

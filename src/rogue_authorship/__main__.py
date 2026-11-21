@@ -7,17 +7,21 @@ import sys
 from pathlib import Path
 
 from rogue_authorship import release, views
-from rogue_authorship.text import clip
+from rogue_authorship.text import MAX_PASTE_CHARS, clip
 
 
 def predict(run: str | None, mode: str, file: str | None, tfidf: bool = False) -> None:
-    run_dir = release.ensure_run(run)
+    # the input first: a missing file or an over-long paste fails before the run is resolved (maybe downloaded)
     if file:
-        text = Path(file).read_text()
+        with open(file) as f:
+            text = f.read(MAX_PASTE_CHARS + 1)
     else:
         if sys.stdin.isatty():
             print("Paste shell commands, then press Ctrl-D on an empty line:", file=sys.stderr)
-        text = sys.stdin.read()
+        text = sys.stdin.read(MAX_PASTE_CHARS + 1)
+    if len(text) > MAX_PASTE_CHARS:
+        raise ValueError(f"the input is over the {MAX_PASTE_CHARS:,} characters one prediction takes: split it")
+    run_dir = release.ensure_run(run)
     from rogue_authorship.predict import Predictor  # imports torch, so only on demand
 
     predictor = Predictor(run_dir, tfidf=tfidf)  # joblib is pickle: only when asked (the run dir is not verified)

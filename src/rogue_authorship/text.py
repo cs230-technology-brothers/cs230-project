@@ -9,6 +9,7 @@ HEREDOC = re.compile(r"(?<!<)<<(-?)\s*\\?(['\"]?)([\w.-]+)\2")
 CONTINUES = re.compile(r"(\\|\||&&)\s*$")
 # what can change the open quote ("" for none, or the quote character), per open quote: shlex's POSIX rules
 QUOTE_SCAN = {"": re.compile(r"""['"\\]|(?<!\S)#"""), "'": re.compile("'"), '"': re.compile(r'["\\]')}
+MAX_PASTE_CHARS = 1_000_000  # Predictor.predict() refuses longer text: splitting and scoring stay within seconds
 MAX_QUOTED_LINES = 200  # split_commands() gives up on a quote still open after this many lines
 CUT = re.compile(r"\S*\s*")  # on reversed text: the last word, then the whitespace before it
 
