@@ -66,7 +66,7 @@ export function shortUtc(iso: string | null | undefined): string {
 
 /**
  * P(AI) with enough digits to sit on the right side of its threshold: two decimals in the middle, four near 0 or 1
- * (the command alert threshold of the current release is 0.9964, so "1.00" would hide a miss).
+ * (the command alert threshold of the default release is 0.9992, so "1.00" would hide a miss).
  */
 export function prob(p: number): string {
   if (p >= 0.99 || p < 0.01) {

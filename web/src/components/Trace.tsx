@@ -4,7 +4,7 @@ import { stat } from "../lib/format";
 import { Icon } from "./Icon";
 
 /**
- * The trace gutter (DESIGN.md "Trace strip", architecture.md Q9). The server's session statistic is a rolling mean R
+ * The trace strip scale (DESIGN.md "Trace strip", architecture.md Q9). The server's session statistic is a rolling mean R
  * of clipped log-odds over the last k scored commands, alerting at R ≥ T_R, plus a CUSUM S alerting at S ≥ h. The
  * two live on different scales, so the axis is threshold-normalised: the dashed rule is each statistic's own alert
  * level. Left of it, R runs from −clip up to T_R and S from 0 up to h; right of it, R runs from T_R to A_ref (so the

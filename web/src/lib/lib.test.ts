@@ -17,7 +17,9 @@ describe("splitRedactions", () => {
 });
 
 describe("prob", () => {
-  it("never rounds a score onto the other side of a 0.9964 threshold", () => {
+  it("never rounds a score onto the other side of a 0.9964 or 0.9992 threshold", () => {
+    expect(prob(0.9991)).toBe("0.9991");
+    expect(prob(0.9993)).toBe("0.9993");
     expect(prob(0.9963)).toBe("0.9963");
     expect(prob(0.99999)).toBe("> 0.9999");
     expect(prob(0.42)).toBe("0.42");
@@ -28,6 +30,7 @@ describe("prob", () => {
 describe("modelVersion", () => {
   it("turns a timestamped release tag into a dated version and leaves other tags alone", () => {
     expect(modelVersion("authorship-20261024-131347")).toBe("v2026-10-24");
+    expect(modelVersion("authorship-20261114-153013")).toBe("v2026-11-14");
     expect(modelVersion("custom-tag")).toBe("custom-tag");
   });
 });

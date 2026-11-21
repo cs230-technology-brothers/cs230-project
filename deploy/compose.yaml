@@ -1,4 +1,4 @@
-# ROGUE lab stack (architecture.md section 8, ADR 0001). Run through `just stack-*` from project/.
+# ROGUE lab stack (architecture.md section 8, ADR 0001). Run through `just stack-*` from the repository root.
 # Variables come from deploy/.env (`just stack-env`). No service uses env_file: each lists what it needs, so a secret
 # reaches only the services that use it. A `:?` reference aborts when the variable is unset or empty; `:-` does not.
 name: ${COMPOSE_PROJECT_NAME:-rogue}

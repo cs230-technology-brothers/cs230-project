@@ -1,4 +1,4 @@
-# rogue-web: the SPA build (Node stage) served by Caddy. Build from project/: docker build -f deploy/proxy/Dockerfile .
+# rogue-web: the SPA build (Node stage) served by Caddy. Build from the repository root: docker build -f deploy/proxy/Dockerfile .
 # Plain HTTP only (no TLS). The runtime stage has no Node.
 FROM node:22.23.4-bookworm-slim AS web
 WORKDIR /web
