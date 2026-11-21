@@ -13,7 +13,7 @@ format:
 lint:
     uv run ruff format --check
     uv run ruff check
-    uv run --group authorship ty check
+    uv run --group authorship --group notebooks ty check
     uv run nbstripout --keep-id --extra-keys metadata.language_info --verify notebooks/*.ipynb
 
 # Strip outputs, execution counts and all notebook metadata but kernelspec from notebooks/*.ipynb, in place

@@ -19,19 +19,19 @@ jobs:
         enable-cache: true
         cache-dependency-glob: uv.lock
 
-    # dev (default) and authorship, so ty resolves every import and tests/authorship runs; the free disk is printed
-    # before and after because the authorship group pins the CUDA torch wheels (several GB)
+    # dev (default), authorship and notebooks, so ty resolves every import (the notebooks' too) and tests/authorship
+    # runs; the free disk is printed before and after because the authorship group pins the CUDA torch wheels (~6 GB)
     - name: Install project
       run: |
         df -h /
-        uv sync --locked --group authorship
+        uv sync --locked --group authorship --group notebooks
         df -h /
 
     - name: Lint and type check
       run: |
         uv run ruff format --check
         uv run ruff check
-        uv run --group authorship ty check
+        uv run --group authorship --group notebooks ty check
         uv run nbstripout --keep-id --extra-keys metadata.language_info --verify notebooks/*.ipynb
 
     - name: Test
