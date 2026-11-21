@@ -202,7 +202,7 @@ def keywords_in(text: str) -> list[str]:
 # ----- data
 # DuckDB's defaults are 80% of RAM and every core. Past the limit it spills to its temp directory, but its sort of
 # the full tables ran out of memory below about 1.2 GB per thread, so more threads need a higher limit
-DUCKDB = {"memory_limit": "2GB", "threads": 1}
+DUCKDB: dict[str, str | float | list[str]] = {"memory_limit": "2GB", "threads": 1}
 BATCH = 100_000  # commands the data stage holds in pandas at a time
 
 
@@ -785,7 +785,7 @@ class FewShot:
         trainer.train()
         seconds = time.perf_counter() - start
         test = tokenized(self.tokenizer, self.test_set["text"], self.c["MAX_LEN"])
-        logits = torch.tensor(trainer.predict(test).predictions, dtype=torch.float32)
+        logits = torch.tensor(trainer.predict(test).predictions, dtype=torch.float32)  # ty: ignore[invalid-argument-type]
         return torch.softmax(logits, dim=-1)[:, 1].numpy(), seconds
 
     def setfit(self, sample: pd.DataFrame, seed: int) -> tuple[np.ndarray, float]:

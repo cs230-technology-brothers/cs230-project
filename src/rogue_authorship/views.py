@@ -54,7 +54,7 @@ SEQUENCES = "sequences.parquet"  # held-out commands in trajectory order before 
 SEQUENCE_COLUMNS = ["source", "trajectory_id", "command", "label", "split", "component"]
 # Large buffers: text comes out as large_string, the Arrow type pandas keeps `str` columns in. No memory_limit: with
 # the 20,000-trajectory cap read_raw() holds about 2.5 GiB in DuckDB, and without the cap it fails at a 4GB limit.
-DUCKDB = {"threads": 4, "arrow_large_buffer_size": True}
+DUCKDB: dict[str, str | float | list[str]] = {"threads": 4, "arrow_large_buffer_size": True}
 
 
 def check_restrictions(config: dict) -> dict[str, str]:
@@ -226,9 +226,9 @@ def load_rows(config: dict, data_dir: Path) -> pd.DataFrame:
 
 
 def _clean_all(commands: pd.Series, config: dict) -> list[str | None]:
-    commands = commands.tolist()
-    done = {command: clean(command, config) for command in set(commands)}
-    return [done[command] for command in commands]
+    texts = commands.tolist()
+    done = {text: clean(text, config) for text in set(texts)}
+    return [done[text] for text in texts]
 
 
 def clean_rows(rows: pd.DataFrame, config: dict, workers: int | None = None) -> pd.DataFrame:

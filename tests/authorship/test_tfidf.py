@@ -139,9 +139,9 @@ def test_hash_batch_rejects_a_missing_text_as_transform():
         with pytest.raises(Exception) as theirs:  # noqa: B017 (whatever transform() raises)
             vectorizer.transform(texts)
         with pytest.raises(theirs.type, match=re.escape(str(theirs.value))):
-            tfidf.hash_batch(vectorizer, texts)
+            tfidf.hash_batch(vectorizer, texts)  # ty: ignore[invalid-argument-type]
     texts = (b"ls -la", "ls\xa0-la")  # bytes, which transform() decodes
-    assert same_csr(tfidf.hash_batch(vectorizer, texts), vectorizer.transform(texts))
+    assert same_csr(tfidf.hash_batch(vectorizer, texts), vectorizer.transform(texts))  # ty: ignore[invalid-argument-type]
 
 
 @pytest.mark.parametrize("rows", [1, 7, 1000])

@@ -22,7 +22,8 @@ def truncate(text: str, n: int) -> str:
     """
     if len(text) <= n:
         return text
-    cut = CUT.match(text[: n + 1][::-1]).end()  # one match from the end, not a search from the start
+    match = CUT.match(text[: n + 1][::-1])  # one match from the end, not a search from the start; never None
+    cut = match.end() if match else 0
     return text[: n + 1 - cut] or text[:n]
 
 

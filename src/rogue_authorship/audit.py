@@ -356,7 +356,9 @@ class Audit:
         if "score_masked" not in vars(self):  # not computed for this: it would hash and keep every held-out row
             return scores(self.model_masked, self.hashed(texts))[codes]
         held = ~self.is_train
-        at = texts.get_indexer(self.cmds["text"][held])  # the distinct command each held-out row's text is, or -1
+        at = pd.Index(texts).get_indexer(
+            self.cmds["text"][held]
+        )  # the distinct command each held-out row's text is, or -1
         score = np.full(len(texts), np.nan, self.score_masked.dtype)
         score[at[at >= 0]] = self.score_masked[held][at >= 0]
         new = np.isnan(score)
