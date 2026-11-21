@@ -439,3 +439,19 @@ def test_evaluate_scores_a_subset_as_the_whole_rows_would(tmp_path):
         against = pd.concat([rows, test[~test["label"].isin(rows["label"])]])  # as evaluate() built it before
         expected = metrics.metrics(against["label"], against["score"], t)
         assert all(np.float64(new.loc[subset, k]).tobytes() == np.float64(v).tobytes() for k, v in expected.items())
+
+
+def test_evaluate_warns_when_dev_humans_tie_at_the_top(tmp_path, capsys):
+    """More than max_fpr of dev's humans at the top score (a float32 softmax of 1.0): t_fpr is inf, with a warning."""
+    label = np.array([0] * 98 + [1] * 100)
+    score = np.r_[np.linspace(0, 0.5, 96), [1.0, 1.0], np.full(100, 1.0)].astype(np.float32)
+    scored = pd.DataFrame(
+        {"id": [f"r{i}" for i in range(len(label))], "label": label, "score": score, "split": "dev", "source": "a"}
+    ).assign(matched=False, matched_set=None)
+    new = metrics.evaluate(tmp_path, "commands", "hf", scored, {"MAX_FPR": 0.01, "SEED": 0})
+    assert np.isinf(new["t_fpr"]).all() and (new.loc[new["subset"] == "dev", "tpr@fpr"] == 0).all()
+    assert "warning: commands hf: 2.04% of dev's humans share the top score" in capsys.readouterr().out
+    metrics.evaluate(
+        tmp_path, "commands", "hf", scored.assign(score=np.linspace(0, 1, len(label))), {"MAX_FPR": 0.01, "SEED": 0}
+    )
+    assert "warning" not in capsys.readouterr().out

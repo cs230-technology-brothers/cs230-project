@@ -75,6 +75,12 @@ def evaluate(run_dir: Path, unit: str, model: str, scored: pd.DataFrame, config:
     dev, test = scored[scored["split"] == "dev"], scored[scored["split"] == "test"]
     held = scored[scored["split"].isin(["test", "eval_only"])]
     t = dev_thresholds(dev["label"], dev["score"], config["MAX_FPR"])
+    if np.isinf(t["fpr"]):  # float32 softmax ties at 1.0; the retrain should threshold float64 expit(score())
+        tied = (dev["score"][dev["label"] == 0] >= dev["score"].max()).mean()
+        print(
+            f"warning: {unit} {model}: {tied:.2%} of dev's humans share the top score, more than max_fpr "
+            f"{config['MAX_FPR']}, so t_fpr is inf and tpr@fpr is 0"
+        )
     subsets = {
         "dev": dev,
         "test": test,
