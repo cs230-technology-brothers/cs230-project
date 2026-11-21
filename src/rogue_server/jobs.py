@@ -96,6 +96,20 @@ def extend_lease(conn: Connection, job_id: int, worker_id: str, lease_seconds: i
     return result.rowcount == 1
 
 
+def extend_leases(conn: Connection, job_ids: list[int], worker_id: str, lease_seconds: int = LEASE_SECONDS) -> int:
+    """Renew the leases of the jobs this worker claimed and has not started: they wait behind a long session."""
+    if not job_ids:
+        return 0
+    result = conn.execute(
+        text(
+            "UPDATE jobs SET locked_until = now() + make_interval(secs => :lease)"
+            " WHERE id = ANY(:ids) AND state = 'running' AND locked_by = :w AND locked_until > now()"
+        ),
+        {"ids": job_ids, "w": worker_id, "lease": lease_seconds},
+    )
+    return result.rowcount
+
+
 def finish(conn: Connection, job_id: int, worker_id: str) -> bool:
     """Fenced. A job marked dirty while it ran goes back to `queued`. False means the lease was lost."""
     result = conn.execute(

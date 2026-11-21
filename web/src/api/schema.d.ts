@@ -1250,6 +1250,10 @@ export interface components {
             runtime?: string | null;
             /** Scrub Quarantined */
             scrub_quarantined?: number | null;
+            /** Unscorable */
+            unscorable?: number | null;
+            /** Unscorable Share */
+            unscorable_share?: number | null;
         };
         /** AlertedOf */
         AlertedOf: {

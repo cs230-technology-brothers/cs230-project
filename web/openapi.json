@@ -976,6 +976,28 @@
               }
             ],
             "title": "Scrub Quarantined"
+          },
+          "unscorable": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Unscorable"
+          },
+          "unscorable_share": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Unscorable Share"
           }
         },
         "title": "AlertSnapshot",

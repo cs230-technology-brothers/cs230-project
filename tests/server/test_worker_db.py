@@ -124,22 +124,97 @@ def test_the_worker_heartbeats_and_a_stopped_worker_deregisters(engines: tuple[E
         assert conn.execute(text("SELECT count(*) FROM worker_heartbeats")).scalar() == 0
 
 
-def test_a_failing_scorer_fails_the_job_with_the_error_class_only(
+def test_a_failing_scorer_costs_the_failing_text_only_and_the_job_still_finishes(
     engines: tuple[Engine, Engine], worker: Worker
 ) -> None:
     api, worker_engine = engines
 
-    class Broken(FakeScorer):
-        def logodds(self, texts: list[str]) -> list[float]:
-            raise ValueError("secret command text")
+    class Picky(FakeScorer):
+        calls = 0
 
-    pk, _ = seed_session(api, [("typed_line", "ls")])
+        def logodds(self, texts: list[str]) -> list[float]:
+            self.calls += 1
+            if any("boom" in t for t in texts):
+                raise ValueError("secret command text")
+            return super().logodds(texts)
+
+    pk, ids = seed_session(api, [("typed_line", f"ls {i}") for i in range(5)] + [("typed_line", "boom")])
     enqueue(api, pk)
-    worker.scorer = Broken()
+    worker.scorer = Picky()
     assert worker.tick() == 1
     with worker_engine.connect() as conn:
         state = conn.execute(text("SELECT state, last_error FROM jobs WHERE key = :k"), {"k": str(pk)}).one()
-    assert tuple(state) == ("queued", "ValueError")
+        rows = conn.execute(
+            text("SELECT event_id, status, reason, logodds FROM scores WHERE event_id = ANY(:ids)"), {"ids": ids}
+        ).all()
+    assert state.state == "done"  # the whole session's job is not failed (and retried) for one text
+    by_event = {r.event_id: r for r in rows}
+    assert [by_event[i].status for i in ids] == ["scored"] * 5 + ["failed"]
+    assert (by_event[ids[5]].reason, by_event[ids[5]].logodds) == ("scorer_error", None)
+
+
+def test_a_scorer_that_cannot_prepare_an_event_marks_it_failed(engines: tuple[Engine, Engine], worker: Worker) -> None:
+    api, worker_engine = engines
+
+    class Cannot(FakeScorer):
+        def prepare(self, kind: str, text: str):
+            if text == "bad":
+                raise RuntimeError("secret command text")
+            return super().prepare(kind, text)
+
+    pk, ids = seed_session(api, [("typed_line", "ls"), ("typed_line", "bad")])
+    enqueue(api, pk)
+    worker.scorer = Cannot()
+    assert worker.tick() == 1
+    with worker_engine.connect() as conn:
+        rows = conn.execute(
+            text("SELECT event_id, status, reason FROM scores WHERE event_id = ANY(:ids) ORDER BY event_id"),
+            {"ids": ids},
+        ).all()
+    assert [tuple(r)[1:] for r in rows] == [("scored", None), ("failed", "prepare_error")]
+
+
+def test_the_lease_is_renewed_per_chunk_and_the_deadline_is_checked_per_event(
+    engines: tuple[Engine, Engine], worker: Worker, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    api, worker_engine = engines
+    pk, _ = seed_session(api, [("typed_line", f"ls {i}") for i in range(6)])
+    enqueue(api, pk)
+    # the batch size (64) is far above the six events: only the deadline can end a chunk
+    monkeypatch.setattr("rogue_server.worker.runner.CHUNK_SECONDS", 0.0)
+    renewed: list[int] = []
+    real = jobs.extend_lease
+
+    def counting(conn, job_id, worker_id, lease_seconds=jobs.LEASE_SECONDS):
+        renewed.append(job_id)
+        return real(conn, job_id, worker_id, lease_seconds)
+
+    monkeypatch.setattr(jobs, "extend_lease", counting)
+    assert worker.tick() == 1
+    assert len(renewed) == 6  # one chunk, so one renewal, per event
+    assert len(scored(worker_engine, pk)) == 6
+
+
+def test_a_long_job_renews_the_leases_of_the_jobs_waiting_behind_it(
+    engines: tuple[Engine, Engine], worker: Worker, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    api, worker_engine = engines
+    first, _ = seed_session(api, [("typed_line", f"ls {i}") for i in range(4)])
+    second, _ = seed_session(api, [("typed_line", "pwd")])
+    enqueue(api, first)
+    enqueue(api, second)
+    seen: dict[str, object] = {}
+    real = jobs.extend_leases
+
+    def spying(conn, ids, worker_id, lease_seconds=jobs.LEASE_SECONDS):
+        seen.setdefault("ids", list(ids))
+        return real(conn, ids, worker_id, lease_seconds)
+
+    monkeypatch.setattr(jobs, "extend_leases", spying)
+    assert worker.tick() == 2
+    waiting = seen["ids"]
+    assert isinstance(waiting, list) and len(waiting) == 1  # the other job, while the first one ran
+    assert scored(worker_engine, second)
 
 
 def test_housekeeping_runs_under_the_worker_role(migrated: Cluster, engines: tuple[Engine, Engine]) -> None:

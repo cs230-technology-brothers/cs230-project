@@ -23,6 +23,8 @@ log = logging.getLogger("rogue.worker")
 HOUSEKEEPING_EVERY = 60.0
 RETENTION_EVERY = 24 * 3600.0
 HOUSEKEEPING_LOCK = 5_207_002
+CHUNK_SECONDS = jobs.LEASE_SECONDS / 10  # a chunk is written (and the lease renewed) at least this often
+PULSE_EVERY = 10.0
 
 # Only typed lines and `sh -c` strings that no other captured unit contains are scored (copilot-instructions.md); a
 # nested unit gets a `skipped` row. An event is done once its part 0 has a row (all its rows are written together).
@@ -68,13 +70,15 @@ class Worker:
         self.policies = PolicyCache()
         self._last_housekeeping = 0.0
         self._last_retention = 0.0
+        self._last_pulse = 0.0
+        self._waiting: set[int] = set()  # claimed jobs that wait for this one: their leases are extended with it
 
     def run(self, stop: threading.Event) -> None:
         self.health.set_model_loaded(True)
         log.info("worker started %s", self.worker_id)
         while not stop.is_set():
             try:
-                done = self.tick()
+                done = self.tick(stop)
             except Exception as exc:  # a database outage must not kill the loop
                 log.error("tick failed (%s)", type(exc).__name__)
                 done = 0
@@ -83,16 +87,24 @@ class Worker:
         self.deregister()
         log.info("worker stopped")
 
-    def tick(self) -> int:
-        """One poll. Returns the number of jobs processed."""
+    def tick(self, stop: threading.Event | None = None) -> int:
+        """One poll. Returns the number of jobs processed. A set `stop` ends the pass between jobs; the jobs not yet
+        started keep their lease and are reaped when it ends."""
         self.heartbeat()
         self.health.beat()
         self.maybe_housekeeping()
         with self.engine.begin() as conn:
             claimed = jobs.claim(conn, self.worker_id, self.settings.rogue_worker_claim_sessions)
+        self._waiting = {job.id for job in claimed}
+        done = 0
         for job in claimed:
+            if stop is not None and stop.is_set():
+                break
+            self._waiting.discard(job.id)
             self.process(job)
-        return len(claimed)
+            done += 1
+        self._waiting.clear()
+        return done
 
     def process(self, job: jobs.Job) -> None:
         try:
@@ -117,21 +129,28 @@ class Worker:
         while position < len(events):
             chunk: list[tuple[Any, list[Prepared]]] = []
             n_texts = 0
+            started = time.monotonic()
             while position < len(events) and n_texts < batch_size:
+                # The deadline is checked per event, not per chunk: an event is split, unwrapped and cleaned in this
+                # loop, so a run of slow ones must still end the chunk (and renew the lease) in time.
+                if chunk and time.monotonic() - started >= CHUNK_SECONDS:
+                    break
                 event = events[position]
                 position += 1
-                parts = [NESTED] if event.nested_in is not None else scorer.prepare(event.kind, event.text)
+                parts = [NESTED] if event.nested_in is not None else self.prepare(event)
                 n_texts += sum(p.status == "scored" for p in parts)
                 chunk.append((event, parts))
             texts = [p.text for _, parts in chunk for p in parts if p.status == "scored" and p.text is not None]
-            values = iter(scorer.logodds(texts) if texts else [])
+            values = iter(self.logodds_isolated(texts))
             rows = []
             for event, parts in chunk:
                 for p in parts:
                     status, reason, value = p.status, p.reason, None
                     if status == "scored":
                         value = next(values)
-                        if not math.isfinite(value):
+                        if value is None:
+                            status, reason = "failed", "scorer_error"
+                        elif not math.isfinite(value):
                             status, reason, value = "failed", "nonfinite", None
                     rows.append(
                         {
@@ -152,12 +171,45 @@ class Worker:
                     raise LeaseLostError
                 conn.execute(INSERT_SCORE, rows)
                 jobs.extend_lease(conn, job.id, self.worker_id)
+                jobs.extend_leases(conn, sorted(self._waiting), self.worker_id)
+            self.pulse()
         with self.engine.begin() as conn:
             if not jobs.lock_own(conn, job.id, self.worker_id):
                 raise LeaseLostError
             alerts.update_session(conn, session_pk, scorer, self.policies)
             if not jobs.finish(conn, job.id, self.worker_id):
                 raise LeaseLostError
+
+    def pulse(self) -> None:
+        """Liveness per chunk, not per poll: a long session must not look like a hung worker (health endpoint and the
+        heartbeat row the API reads)."""
+        self.health.beat()
+        now = time.monotonic()
+        if now - self._last_pulse >= PULSE_EVERY:
+            self._last_pulse = now
+            self.heartbeat()
+
+    def prepare(self, event: Any) -> list[Prepared]:
+        """The pieces of one event. A scorer that raises for it marks that event `failed`; the batch goes on."""
+        try:
+            return self.scorer.prepare(event.kind, event.text)
+        except Exception as exc:
+            log.error("prepare failed (%s)", type(exc).__name__, extra={"event_id": event.id})
+            return [Prepared(0, "failed", None, "prepare_error")]
+
+    def logodds_isolated(self, texts: list[str]) -> list[float | None]:
+        """Log-odds per text; None for a text the model cannot score. A batch that raises is halved until the one
+        text that raises is alone, so one bad event costs one `failed` row and not the whole session's job."""
+        if not texts:
+            return []
+        try:
+            return list(self.scorer.logodds(texts))
+        except Exception as exc:
+            if len(texts) == 1:
+                log.error("scoring failed (%s)", type(exc).__name__)
+                return [None]
+            middle = len(texts) // 2
+            return self.logodds_isolated(texts[:middle]) + self.logodds_isolated(texts[middle:])
 
     def heartbeat(self) -> None:
         with self.engine.begin() as conn:

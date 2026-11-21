@@ -1,6 +1,8 @@
 """Scorers (architecture.md section 5). The fake one is a hash, so tests and CI stay model-free (no torch); the real one
-loads the pinned release, unwraps harness wrappers, splits and cleans exactly as in training and runs the commands
-model. A scorer turns an event's text into pieces (`prepare`) and the model texts of those pieces into log-odds."""
+loads the pinned release, unwraps harness wrappers, then splits with `rogue_authorship.text.split_commands` and cleans
+with `text.clean` and the release's config, as `Predictor.predict` does for pasted text (the training view of a typed
+line is one command; the split exists for `sh -c` strings and pastes), and runs the commands model. A scorer turns an
+event's text into pieces (`prepare`) and the model texts of those pieces into log-odds."""
 
 import hashlib
 import json
@@ -25,7 +27,7 @@ class Prepared:
     """One `split_commands` piece of an event: `text` (what the model sees) only when status is `scored`."""
 
     part: int
-    status: str  # scored, masked or skipped
+    status: str  # scored, masked, skipped or failed
     text: str | None = None
     reason: str | None = None
     unwrap_rule: str | None = None

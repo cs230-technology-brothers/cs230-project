@@ -74,14 +74,9 @@ def clipped(logodds: Sequence[float], clip: float) -> list[float]:
 
 
 def rolling_mean(values: Sequence[float], k: int) -> list[float]:
-    """R_n for n = 1..len(values): the mean of the last min(n, k) values."""
-    out, total = [], 0.0
-    for n, value in enumerate(values):
-        total += value
-        if n >= k:
-            total -= values[n - k]
-        out.append(total / min(n + 1, k))
-    return out
+    """R_n for n = 1..len(values): the mean of the last min(n, k) values. Each window is summed exactly (`fsum`): a
+    running sum that adds and subtracts drifts, so a long session's mean would depend on what came before."""
+    return [math.fsum(values[max(0, n - k + 1) : n + 1]) / min(n + 1, k) for n in range(len(values))]
 
 
 def cusum(values: Sequence[float], kappa: float) -> list[float]:

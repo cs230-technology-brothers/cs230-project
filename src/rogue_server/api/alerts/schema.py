@@ -43,6 +43,8 @@ class AlertSnapshot(BaseModel):
     a_ref: float | None = Field(None, validation_alias=AliasChoices("a_ref", "A_ref"))
     margin: float | None = None
     scrub_quarantined: int | None = None
+    unscorable: int | None = None  # pieces the model never saw (masked, unreadable wrapper, scorer failure)
+    unscorable_share: float | None = None  # of all the session's pieces; high means commands were hidden
 
 
 class AssigneeRef(BaseModel):

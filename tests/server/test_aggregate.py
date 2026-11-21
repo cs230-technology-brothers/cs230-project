@@ -17,6 +17,13 @@ def test_rolling_mean():
     assert aggregate.rolling_mean([2.0, -2.0], 1) == [2.0, -2.0]
 
 
+def test_rolling_mean_does_not_drift_after_a_large_value_leaves_the_window():
+    """A running sum that adds and subtracts keeps the rounding error of the 1e16 that passed through it."""
+    values = [1e16, 1.0, 1.0, 1.0, 1.0, 1.0]
+    assert aggregate.rolling_mean(values, 2)[-1] == 1.0
+    assert aggregate.rolling_mean(values, 3) == [1e16, 5e15 + 0.5, pytest.approx(1e16 / 3, rel=1e-12), 1.0, 1.0, 1.0]
+
+
 def test_cusum():
     assert aggregate.cusum([3, -5, 2, 2], 1) == [2, 0, 1, 2]
     assert aggregate.cusum([0.5, 0.5], 1) == [0, 0]

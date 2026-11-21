@@ -18,6 +18,7 @@ from rogue_server import suppression
 from rogue_server.aggregate import RANK, Decision, Policy, apply_policy, max_severity
 from rogue_server.policy_store import PolicyCache
 from rogue_server.suppression import Rule
+from rogue_server.unwrap import FAILED, MARKED
 from rogue_server.worker import suppress
 from rogue_server.worker.scorer import Scorer
 
@@ -28,6 +29,18 @@ KEPT_SCORES = text(
     ORDER BY e.seq, s.part
     """
 )
+UNSCORABLE = text(
+    """
+    SELECT count(*) AS n, min(e.seq) AS first_seq FROM scores s JOIN events e ON e.id = s.event_id
+    WHERE e.session_pk = :session_pk AND s.model_tag = :tag AND s.runtime = :runtime
+      AND (s.status IN ('masked', 'failed') OR (s.status = 'skipped' AND s.reason IN (:unwrap_failed, :unwrap_marker)))
+    """
+)
+# Pieces the model never saw: masked away by `clean`, a wrapper whose inner command could not be read, a unit the
+# scorer failed on. A few are normal; a session where they are at least UNSCORABLE_SHARE of its pieces (and at least
+# UNSCORABLE_MIN of them) is hiding its commands from the model, which the scrub-evasion switch of the policy covers.
+UNSCORABLE_MIN = 3
+UNSCORABLE_SHARE = 0.5
 UPSERT_SESSION_SCORE = text(
     """
     INSERT INTO session_scores (session_pk, model_tag, runtime, calibration_hash, policy_id, policy_version,
@@ -57,6 +70,11 @@ class Evidence:
     snapshot: dict[str, Any]
 
 
+def unscorable_share(unscorable: int, kept: int) -> float:
+    total = unscorable + kept
+    return unscorable / total if total else 0.0
+
+
 def evidence(
     decision: Decision,
     params: Policy,
@@ -65,6 +83,7 @@ def evidence(
     scrub_quarantined: int,
     first_quarantined_seq: int | None,
     snapshot_base: dict[str, Any],
+    unscorable: int = 0,
 ) -> Evidence | None:
     """The alert a policy decision calls for, with the snapshot that explains it, or None."""
     if decision.severity is None or decision.trigger is None:
@@ -85,6 +104,8 @@ def evidence(
         "a_ref": params.A_ref,
         "margin": decision.margin,
         "scrub_quarantined": scrub_quarantined,
+        "unscorable": unscorable,
+        "unscorable_share": round(unscorable_share(unscorable, stat.n), 3),
     }
     return Evidence(decision.severity, decision.trigger, trigger_seq, snapshot)
 
@@ -137,7 +158,10 @@ def update_session(conn: Connection, session_pk: int, scorer: Scorer, policies: 
         return
     chosen = (policies or PolicyCache()).resolve(conn, calibration, host_group(conn, session_pk))
     params = chosen.rule
-    decision = apply_policy(logodds, params, quarantined)
+    hidden = conn.execute(UNSCORABLE, {**key, "unwrap_failed": FAILED, "unwrap_marker": MARKED}).one()
+    unscorable = int(hidden.n)
+    hiding = unscorable >= UNSCORABLE_MIN and unscorable_share(unscorable, len(logodds)) >= UNSCORABLE_SHARE
+    decision = apply_policy(logodds, params, quarantined + (unscorable if hiding else 0))
     stat = decision.stat
     first = (
         conn.execute(
@@ -146,12 +170,15 @@ def update_session(conn: Connection, session_pk: int, scorer: Scorer, policies: 
         if quarantined
         else None
     )
+    if hiding and hidden.first_seq is not None:
+        first = hidden.first_seq if first is None else min(first, hidden.first_seq)
     found = evidence(
         decision,
         params,
         seqs=seqs,
         scrub_quarantined=quarantined,
         first_quarantined_seq=first,
+        unscorable=unscorable,
         snapshot_base={
             "release_tag": scorer.tag,
             "runtime": scorer.runtime,
@@ -226,6 +253,8 @@ def held_snapshot(held: Any, found: Evidence) -> dict[str, Any]:
         **kept,
         "n_kept": found.snapshot["n_kept"],
         "scrub_quarantined": found.snapshot["scrub_quarantined"],
+        "unscorable": found.snapshot["unscorable"],
+        "unscorable_share": found.snapshot["unscorable_share"],
         "current": current,
     }
 
