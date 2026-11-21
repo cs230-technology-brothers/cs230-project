@@ -1,8 +1,8 @@
 # ADR 0006: Model serving, session aggregation and calibration
 
-Status: Proposed (2026-10-25). Owner: app-engineer. Related: 0003 (redaction parity, added with the sensor), 0004 (queue); `docs/model.md`; session semantics in `architecture.md` section 5.
+Status: Proposed (2026-10-25). Owner: app-engineer. Related: [0003](0003-on-host-redaction-parity.md) (redaction parity), [0004](0004-datastore-and-jobs.md) (queue); `docs/model.md`; session semantics in `architecture.md` section 5.
 
-Implementation status (PR A): loading and verification, unwrapping, splitting, batch scoring, session aggregation, alerts and the calibration recipe are built (see "Implementation status" at the end). Window scoring, the `rescore` and `restat` jobs and the active-release runtime guard are planned. The text below keeps the figures of the release current when the ADR was written, `authorship-20261024-131347`; the default release is now `authorship-20261114-153013` (thresholds and calibration in `docs/model.md` and `architecture.md` section 5). Where the text says `ensure_run(<serving dir>, verify=True)`, the code calls `verify_run_against_release()` instead (see the notes under "Loading and hardware").
+Implementation status: loading and verification, unwrapping, splitting, batch scoring, session aggregation, alerts and the calibration recipe are built (see "Implementation status" at the end). Window scoring, the `rescore` and `restat` jobs and the active-release runtime guard are planned. The text below keeps the figures of the release current when the ADR was written, `authorship-20261024-131347`; the default release is now `authorship-20261114-153013` (thresholds and calibration in `docs/model.md` and `architecture.md` section 5). Where the text says `ensure_run(<serving dir>, verify=True)`, the code calls `verify_run_against_release()` instead (see the notes under "Loading and hardware").
 
 ## Context
 
@@ -74,7 +74,7 @@ The statistic is recomputed from stored command scores in `seq` order on every p
 - Recalibration (a new `calibrations` row for the same tag) enqueues a `restat` job that recomputes `session_scores` from stored scores and never re-runs the model.
 - Re-scoring and `restat` never open or close alerts for sessions with no new events. They are comparison tools on the Model view.
 
-## Implementation status (2026-10-25, updated for PR A)
+## Implementation status (2026-10-25)
 
 Built: loading and verification, unwrapping, splitting, batch scoring, session aggregation, alerts (including `scrub_evasion`) and the calibration recipe. Differences from the text above:
 

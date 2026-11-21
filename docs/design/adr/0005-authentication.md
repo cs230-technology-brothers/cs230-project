@@ -2,7 +2,7 @@
 
 Status: Proposed (2026-10-25). Owner: app-engineer. Related: 0001, 0004; ingest contract in `architecture.md` section 4.
 
-Implementation status (PR A): the server side of this decision is implemented: host and enrollment tokens, rotation and theft detection, analyst accounts, server-side sessions, CSRF, roles, lockout with trusted devices, and the rate limits, plus the admin and analyst screens in `web/`. The sensor half (storing the token, `rotation_id`, rotating on `rotate_after`) arrives with the sensor PR. Not built: the export routes and their 5/h limit, and the system-status route (both planned). Self-service password reset does not exist: an admin resets a password, and an admin who tries to reset their own account gets `409` (`self_reset`), so they use the change-password page.
+Implementation status: the server side of this decision is implemented: host and enrollment tokens, rotation and theft detection, analyst accounts, server-side sessions, CSRF, roles, lockout with trusted devices, and the rate limits, plus the admin and analyst screens in `web/`. The sensor half is implemented too (`src/rogue_sensor/client.py`): the agent stores the token in a `0600` file, saves the `rotation_id` before it rotates on `rotate_after`, and retries the same id after a crash. Not built: the export routes and their 5/h limit, and the system-status route (both planned). Self-service password reset does not exist: an admin resets a password, and an admin who tries to reset their own account gets `409` (`self_reset`), so they use the change-password page.
 
 ## Context
 

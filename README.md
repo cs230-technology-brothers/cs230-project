@@ -70,3 +70,36 @@ The first analyst is the bootstrap admin from `deploy/.env`, who must change the
 In compose every client reaches the api from the Docker `front` gateway IP, so the per-IP limit is effectively global;
 a signed-in browser keeps working through its `__Host-rogue_device` cookie. `just server-test` runs the server's
 database tests against a throwaway Postgres; `just web-test` runs the UI's tests.
+
+## Lab sensor
+
+The endpoint sensor is a privileged Go and eBPF capture binary (`sensor/`, `rogue-capture`) and an unprivileged Python
+agent (`src/rogue_sensor/`, `rogue-sensor`) that groups commands into sessions, redacts them and ships them to the
+server. Run it only on lab hosts. On the developer machine it runs only inside disposable lab-host containers, with
+capture scoped in the kernel to the container's cgroup:
+
+```bash
+just sensor-lint sensor-test  # go vet and go test in the sensor's Docker toolchain
+just sensor-package           # dist/sensor/rogue-sensor-<version>-linux-arm64.tar.gz (the server lists it)
+just lab-install ubuntu       # with the stack up: a lab-host container, install, enroll, status
+just lab-install-check ubuntu # typed and bash -c units, a redaction canary, restart, uninstall
+just lab-host-down            # remove the lab-host containers
+just stack-replay             # replay tests/fixtures/replay_sessions.jsonl through the ingest API, no kernel needed
+```
+
+On-host redaction: the agent runs the training scrubber (`rogue_data.scrub.scrub`, the same patterns and
+`SCRUBBER_VERSION` the model's data was built with) on every string it ships: typed lines, `sh -c` / `bash -c`
+strings, context `exec` argv and the process names in context. It scrubs before the text reaches the agent's spool
+on disk or the network, and the server scrubs again and quarantines any event that still had a hit. What it does not
+cover:
+
+- secrets that no pattern matches (a bare password typed as an argument, a token in an unknown format) are shipped
+  as typed;
+- before the agent scrubs, raw text exists in memory: the kernel ring buffers, the capture binary's send queue
+  (up to 16 MiB) and the local Unix socket between capture and agent. Neither writes it to disk;
+- the units' journal logs hold counters and errors only, never command text, but nothing stops another process on
+  the host from seeing the same commands (shell history files, `/proc/<pid>/cmdline`).
+
+See [docs/design/architecture.md](docs/design/architecture.md) section 3,
+[ADR 0003](docs/design/adr/0003-on-host-redaction-parity.md) and
+[capture-proto.md](docs/design/capture-proto.md).
