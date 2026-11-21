@@ -121,7 +121,7 @@ jobs:
     - name: Check web/openapi.json and the generated client types
       run: |
         uv run --group server python -m rogue_server.api.openapi /tmp/openapi.json
-        diff -u web/openapi.json /tmp/openapi.json
+        diff -u openapi.json /tmp/openapi.json
         npx openapi-typescript openapi.json -o /tmp/schema.d.ts
         diff -u src/api/schema.d.ts /tmp/schema.d.ts
       working-directory: web
