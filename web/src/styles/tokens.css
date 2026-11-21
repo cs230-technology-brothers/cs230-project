@@ -1,0 +1,138 @@
+/* Design tokens of docs/design/DESIGN.md ("Quiet Console"). Dark is the no-JS default; the inline script in
+   index.html sets data-theme. Change a token in DESIGN.md in the same PR; contrast ratios are recorded there. */
+
+/* Palette ramps: reference only. Components use the semantic tokens below, never a ramp step. */
+:root {
+  --cardinal-50: #fef3f2;
+  --cardinal-100: #fee3e2;
+  --cardinal-200: #fec8c7;
+  --cardinal-300: #f7a3a5;
+  --cardinal-400: #ea797a;
+  --cardinal-500: #d84d4d;
+  --cardinal-600: #b9292a;
+  --cardinal-700: #8c1515;
+  --cardinal-800: #6c1010;
+  --cardinal-900: #490d0b;
+
+  --neutral-0: #ffffff;
+  --neutral-25: #f6f5f2;
+  --neutral-50: #f2f1ec;
+  --neutral-100: #eae8e1;
+  --neutral-200: #dad7cb;
+  --neutral-300: #bdbab3;
+  --neutral-400: #9a9893;
+  --neutral-500: #767470;
+  --neutral-600: #55524c;
+  --neutral-700: #43423e;
+  --neutral-800: #373632;
+  --neutral-850: #302f2b;
+  --neutral-875: #2a2925;
+  --neutral-900: #242320;
+  --neutral-950: #1d1c19;
+}
+
+:root,
+:root[data-theme="dark"] {
+  color-scheme: dark;
+  --bg: var(--neutral-950);
+  --surface: var(--neutral-900);
+  --hover-bg: var(--neutral-875);
+  --elevated: var(--neutral-850);
+  --sel-bg: var(--neutral-800);
+  --text: #e3e0d5;
+  --text-2: #b9b4ab;
+  --divider: var(--neutral-700);
+  --control: var(--neutral-400);
+  --cardinal: var(--cardinal-700);
+  --brand: var(--cardinal-300);
+  --primary-bg: var(--cardinal-600);
+  --primary-hover: #a21f20;
+  --on-primary: #ffffff;
+  --danger: #ff8a7a;
+  --ok: #5fc49a;
+  --ai: #f9a44a;
+  --human: #67afd2;
+  --unc: #ababa9;
+  --sev-watch: var(--text-2);
+  --sev-low: #a6b168;
+  --sev-medium: #fec51d;
+  --sev-high: #ff8540;
+  --redact-bg: var(--neutral-700);
+  --redact-hatch: #4d4c48;
+  --redact-border: var(--neutral-400);
+  --track: var(--neutral-700);
+  --shadow-overlay: 0 8px 24px rgb(0 0 0 / 0.45), 0 1px 3px rgb(0 0 0 / 0.35);
+}
+
+:root[data-theme="light"] {
+  color-scheme: light;
+  --bg: var(--neutral-25);
+  --surface: var(--neutral-0);
+  --hover-bg: var(--neutral-50);
+  --elevated: var(--neutral-0);
+  --sel-bg: var(--neutral-100);
+  --text: #2e2d29;
+  --text-2: var(--neutral-600);
+  --divider: var(--neutral-200);
+  --control: var(--neutral-500);
+  --cardinal: var(--cardinal-700);
+  --brand: var(--cardinal-700);
+  --primary-bg: var(--cardinal-700);
+  --primary-hover: var(--cardinal-800);
+  --on-primary: #ffffff;
+  --danger: #b3261e;
+  --ok: #1b6b4a;
+  --ai: #964d09;
+  --human: #016895;
+  --unc: #544948;
+  --sev-watch: #5a5751;
+  --sev-low: #4b6a1c;
+  --sev-medium: #7a5a00;
+  --sev-high: #b33f00;
+  --redact-bg: #eaeaea;
+  --redact-hatch: #d5d5d4;
+  --redact-border: #6d6c69;
+  --track: #d5d5d4;
+  --shadow-overlay: 0 8px 24px rgb(46 45 41 / 0.14), 0 1px 3px rgb(46 45 41 / 0.1);
+}
+
+:root {
+  --font-ui: "Rogue Sans UI", "Source Sans 3", system-ui, sans-serif;
+  --font-mono: "Atkinson Hyperlegible Mono", ui-monospace, monospace;
+  --font-wordmark: "Source Serif 4 Wordmark", "Source Serif 4", Georgia, serif;
+
+  /* Type scale: 13px floor for anything a user must read. */
+  --fs-sm: 0.8125rem;
+  --fs-md: 0.875rem;
+  --fs-lg: 1rem;
+  --fs-xl: 1.25rem;
+  --fs-2xl: 1.5rem;
+
+  /* Spacing (4px base, plus the 2/6/10px half steps the dense tables use). */
+  --sp-0: 0.125rem;
+  --sp-1: 0.25rem;
+  --sp-1h: 0.375rem;
+  --sp-2: 0.5rem;
+  --sp-2h: 0.625rem;
+  --sp-3: 0.75rem;
+  --sp-4: 1rem;
+  --sp-5: 1.25rem;
+  --sp-6: 1.5rem;
+  --sp-8: 2rem;
+
+  --r-sm: 4px;
+  --r-md: 6px;
+  --r-lg: 8px;
+
+  --control-h: 2rem;
+  --control-h-sm: 1.75rem;
+  --row-pad-y: 0.4375rem;
+
+  --focus: var(--brand);
+  --focus-ring: 2px solid var(--focus);
+  --focus-offset: 2px;
+  --danger-tint: color-mix(in srgb, var(--danger) 12%, transparent);
+  --selection: color-mix(in srgb, var(--text) 26%, var(--surface));
+  --fresh: color-mix(in srgb, var(--text) 16%, var(--surface));
+  --wrap-mark: var(--text-2);
+}

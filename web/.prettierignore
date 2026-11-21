@@ -1,0 +1,9 @@
+dist
+node_modules
+playwright-report
+test-results
+package-lock.json
+openapi.json
+src/api/schema.d.ts
+# The inline theme script is CSP-hashed; its bytes are fixed by hand (see the proxy test)
+index.html
