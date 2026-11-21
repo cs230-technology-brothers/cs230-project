@@ -184,6 +184,22 @@ export function policyLabel(p: S["PolicyRef"]): string {
   return p.version === null ? p.name : `${p.name} v${String(p.version)}`;
 }
 
+/** "Model 20261114 · policy Balanced v1" next to the verdict, so it is on screen without scrolling to the footer. */
+export function ModelLine({
+  tag,
+  policy,
+}: {
+  tag: string | null | undefined;
+  policy?: S["PolicyRef"] | null;
+}) {
+  return (
+    <p className="summary-card__model meta" data-testid="model-line">
+      Model {tag ? modelVersion(tag) : "unknown"}
+      {policy ? ` · policy ${policyLabel(policy)}` : null}
+    </p>
+  );
+}
+
 /**
  * The one honesty line per page: which model judged this, and whether its tuning is preliminary. Numbers are in
  * Technical details.

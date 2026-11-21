@@ -66,6 +66,7 @@ describe("Technical details drawer", () => {
     expect(drawer).toHaveTextContent("Calibration hashc0ffee1234567890");
     expect(drawer).toHaveTextContent("Unwrap versionunwrap-2");
     expect(drawer).toHaveTextContent("Scrubber versionscrub-3");
+    expect(drawer).toHaveTextContent("Command thresholdsalert ≥ 0.9964 · balanced ≥ 0.5");
     expect(await axe(document.body)).toHaveNoViolations();
   });
 

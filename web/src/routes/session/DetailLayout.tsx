@@ -28,6 +28,7 @@ import {
 } from "../../components/bits";
 import {
   ModelFooter,
+  ModelLine,
   VerdictSentence,
   triggerLabel,
   useActivityLine,
@@ -451,6 +452,7 @@ export function DetailLayout({
       {lk && (
         <div className="summary-card">
           <VerdictSentence lk={lk} trigger={a?.trigger} activity={activity} />
+          <ModelLine tag={snap?.release_tag ?? s?.release?.tag} policy={a?.policy ?? s?.policy} />
           {inline && a?.trigger !== "scrub_evasion" && <InlineStats d={snap ?? s?.score} />}
         </div>
       )}

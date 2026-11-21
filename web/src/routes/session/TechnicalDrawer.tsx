@@ -12,7 +12,7 @@ import {
   traceScale,
 } from "../../components/Trace";
 import { triggerLabel } from "../../components/Evidence";
-import { count, stat } from "../../lib/format";
+import { count, prob, stat } from "../../lib/format";
 
 const num = (v: number | null | undefined) => (v === null || v === undefined ? "—" : String(v));
 
@@ -140,6 +140,7 @@ export function TechnicalDrawer({
   const raw = snap ?? score ?? null;
   const policy = a?.policy ?? s?.policy;
   const hash = snap?.calibration_hash ?? a?.calibration_hash ?? cal?.calibration_hash;
+  const commands = release?.thresholds?.commands ?? null;
   return (
     <Drawer title="Technical details" onClose={onClose}>
       <Detection a={a} s={s} cal={cal} />
@@ -174,6 +175,11 @@ export function TechnicalDrawer({
             <code>{snap?.release_tag ?? release?.tag ?? "—"}</code>
           </Fact>
           <Fact k="Runtime">{snap?.runtime ?? release?.runtime ?? "—"}</Fact>
+          <Fact k="Command thresholds">
+            {commands
+              ? `alert ≥ ${prob(commands.alert)} · balanced ≥ ${prob(commands.balanced)}`
+              : "—"}
+          </Fact>
           <Fact k="Calibration hash">{hash ? <code className="id">{hash}</code> : "—"}</Fact>
         </Facts>
         <CalibrationNote cal={cal} />

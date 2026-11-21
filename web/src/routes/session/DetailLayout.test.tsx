@@ -185,6 +185,15 @@ describe("one layout, two routes", () => {
 describe("policy in the model footer", () => {
   const BALANCED: S["PolicyRef"] = { name: "Balanced", version: 1, kind: "preset" };
 
+  it("puts the model and policy in the summary card next to the verdict, as well as in the footer", async () => {
+    server.use(...handlers({ ...ALERT_DETAIL, policy: BALANCED }));
+    renderApp(ALERT_PATH);
+    await screen.findByText(SCRIPT_TEXT);
+    const line = screen.getByTestId("model-line");
+    expect(line).toHaveTextContent("Model v2026-10-24 · policy Balanced v1");
+    expect(line.closest(".summary-card")).not.toBeNull();
+    expect(document.querySelector(".model-footer")).toHaveTextContent("policy Balanced v1");
+  });
   it("appends the policy an alert fired under", async () => {
     server.use(...handlers({ ...ALERT_DETAIL, policy: BALANCED }));
     renderApp(ALERT_PATH);
