@@ -196,6 +196,22 @@ struct {
 	__type(value, struct line_event);
 } line_scratch SEC(".maps");
 
+// task_struct.loginuid exists only with CONFIG_AUDITSYSCALL. Read it through this flavor so the object compiles
+// against a vmlinux.h without it and loads on such a kernel, where the login uid is unset (-1, as audit_get_loginuid
+// returns when it is not set).
+struct task_struct___audit {
+	kuid_t loginuid;
+} __attribute__((preserve_access_index));
+
+static __always_inline u32 task_loginuid(struct task_struct *task)
+{
+	struct task_struct___audit *t = (void *)task;
+
+	if (!bpf_core_field_exists(t->loginuid))
+		return (u32)-1;
+	return BPF_CORE_READ(t, loginuid.val);
+}
+
 static __always_inline void count(u32 idx)
 {
 	u64 *v = bpf_map_lookup_elem(&stats, &idx);
@@ -348,7 +364,7 @@ int BPF_PROG(on_exec, struct task_struct *task, pid_t old_pid, struct linux_binp
 	e->h.ns_tgid = pid_nr_inner(BPF_CORE_READ(task, group_leader, thread_pid));
 	e->h.ns_sid = pid_nr_inner(BPF_CORE_READ(task, signal, pids[PIDTYPE_SID]));
 	e->h.uid = (u32)bpf_get_current_uid_gid();
-	e->h.loginuid = BPF_CORE_READ(task, loginuid.val);
+	e->h.loginuid = task_loginuid(task);
 	e->h.mnt_ns = BPF_CORE_READ(task, nsproxy, mnt_ns, ns.inum);
 	inode = BPF_CORE_READ(bprm, file, f_inode);
 	e->h.dev = BPF_CORE_READ(inode, i_sb, s_dev);

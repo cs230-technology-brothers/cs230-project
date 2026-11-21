@@ -129,7 +129,7 @@ One successful `execve`/`execveat` (`tp_btf/sched_process_exec`) in scope.
 | 52 | u32 | `ns_tgid`: tgid in the process's own innermost pid namespace (the pid a container sees) |
 | 56 | u32 | `ns_sid`: session id, read in the session leader's innermost pid namespace |
 | 60 | u32 | `uid`: real uid, in the initial user namespace |
-| 64 | u32 | `loginuid` (4294967295 = unset, e.g. `docker exec`) |
+| 64 | u32 | `loginuid` (4294967295 = unset, e.g. `docker exec`, or a kernel without `CONFIG_AUDITSYSCALL`) |
 | 68 | u32 | `mnt_ns`: mount namespace inode number |
 | 72 | u32 | `dev_major` of the executed file's filesystem |
 | 76 | u32 | `dev_minor` |
