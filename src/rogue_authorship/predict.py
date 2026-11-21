@@ -26,8 +26,8 @@ class Predictor:
     and are loaded only with tfidf=True; the TF-IDF column is left out without them or if the run has no
     `tfidf_<unit>.joblib` files. A run named like a pinned release whose config.json has no `SCRUBBER_VERSION` takes
     the release's `scrubber_version` from `release.RELEASES` (the previous release's tables were scrubbed, but its
-    config predates the key), so clean() scrubs as in training. Transformers score under bf16 autocast on a GPU with native
-    bf16 support, as in training; fp32 on CPU and other GPUs.
+    config predates the key), so clean() scrubs as in training. Transformers score under bf16 autocast on a GPU with
+    native bf16 support, as in training; fp32 on CPU and other GPUs.
     """
 
     def __init__(
