@@ -7,7 +7,7 @@ import psycopg
 import pytest
 from sqlalchemy import Engine
 
-from rogue_server.migrate.grants import PURGE_FUNCTIONS
+from rogue_server.migrate.grants import PURGE_FUNCTIONS, WORKER_COLUMNS
 from rogue_server.migrate.roles import API, OWNER, WORKER
 
 from .cluster import Cluster, seed_session
@@ -52,6 +52,49 @@ def test_the_worker_sees_events_only_through_its_columns(migrated: Cluster, api_
         for hidden in ("batch_id", "redactions", "truncated", "*"):
             with pytest.raises(DENIED):
                 conn.execute(f"SELECT {hidden} FROM events")
+
+
+def _columns(migrated: Cluster, table: str) -> list[str]:
+    with migrated.connect(OWNER) as conn:
+        rows = conn.execute(
+            "SELECT column_name FROM information_schema.columns WHERE table_schema = 'public' AND table_name = %s",
+            (table,),
+        ).fetchall()
+    return [row[0] for row in rows]
+
+
+def test_the_worker_sees_sessions_only_through_its_columns(migrated: Cluster, api_engine: Engine) -> None:
+    seed_session(api_engine, [("typed_line", "ls")])
+    allowed = WORKER_COLUMNS["sessions"]
+    hidden = [column for column in _columns(migrated, "sessions") if column not in allowed]
+    # the process tree and the capture path are among the hidden columns, and so is every column added later
+    assert {"parent_session_id", "root_session_id", "session_id", "name_hmac"} <= set(hidden)
+    with migrated.connect(WORKER) as conn:
+        assert conn.execute(f"SELECT {', '.join(allowed)} FROM sessions").fetchall()
+    for column in (*hidden, "*"):
+        with migrated.connect(WORKER) as conn, pytest.raises(DENIED):
+            conn.execute(f"SELECT {column} FROM sessions")  # ty: ignore[no-matching-overload]
+
+
+def test_the_worker_cannot_read_hosts_at_all(migrated: Cluster, api_engine: Engine) -> None:
+    seed_session(api_engine, [("typed_line", "ls")])
+    assert {"kind", "capture_stats", "sensor_version", "last_ip"} <= set(_columns(migrated, "hosts"))
+    for column in (*_columns(migrated, "hosts"), "*", "count(*)"):
+        with migrated.connect(WORKER) as conn, pytest.raises(DENIED):
+            conn.execute(f"SELECT {column} FROM hosts")  # ty: ignore[no-matching-overload]
+
+
+def test_the_worker_still_resolves_the_facts_it_needs_about_a_session(migrated: Cluster, api_engine: Engine) -> None:
+    """The queries of worker/suppress.py and worker/alerts.py run under the column grants."""
+    pk, _ = seed_session(api_engine, [("typed_line", "ls")])
+    with migrated.connect(WORKER) as conn:
+        facts = conn.execute(
+            "SELECT s.host_id, s.uid, m.group_id FROM sessions s "
+            "LEFT JOIN host_group_members m ON m.host_id = s.host_id WHERE s.id = %s",
+            (pk,),
+        ).fetchall()
+        assert len(facts) == 1
+        assert conn.execute("SELECT scrub_quarantined FROM sessions WHERE id = %s", (pk,)).fetchone() == (0,)
 
 
 def test_the_worker_can_only_append_to_the_audit_log(migrated: Cluster) -> None:

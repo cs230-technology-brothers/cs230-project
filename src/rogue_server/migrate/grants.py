@@ -49,9 +49,9 @@ API_TABLES: dict[str, str] = {
 
 # rogue_worker: no privilege on event_context, session_context, ingest_batches, users, host_tokens,
 # enrollment_tokens, auth_sessions, trusted_devices and rate_limits, so capture context never reaches the model.
+# Of `sessions` it reads four columns (WORKER_COLUMNS) and of `hosts` none: the process tree, the capture-path
+# columns and the sensor's health numbers stay out of its reach too.
 WORKER_TABLES: dict[str, str] = {
-    "sessions": "SELECT",
-    "hosts": "SELECT",
     "jobs": "SELECT, INSERT, UPDATE, DELETE",
     "scores": "SELECT, INSERT, UPDATE, DELETE",
     "window_scores": "SELECT, INSERT, UPDATE, DELETE",
@@ -89,6 +89,9 @@ NOTIFIER_COLUMNS: dict[str, tuple[str, ...]] = {
     "events": ("id", "session_pk", "seq", "kind", "text", "status", "nested_in"),  # redacted text, opt-in rules only
 }
 WORKER_EVENT_COLUMNS = ("id", "session_pk", "seq", "ts", "kind", "text", "status", "nested_in")
+# What worker/alerts.py and worker/suppress.py read: the host and user id of a session (rule matching, the host's
+# group) and its scrub-quarantine count (the evasion alert).
+WORKER_COLUMNS: dict[str, tuple[str, ...]] = {"sessions": ("id", "host_id", "uid", "scrub_quarantined")}
 WORKER_RULE_HIT_COLUMNS = ("hit_count", "last_hit_at")
 PURGE_FUNCTIONS = (
     "purge_expired_events(integer)",
@@ -122,6 +125,8 @@ def apply(conn: Connection) -> None:
         conn.execute(text(f"GRANT SELECT ({', '.join(names)}) ON {table} TO {NOTIFIER}"))
     columns = ", ".join(WORKER_EVENT_COLUMNS)
     conn.execute(text(f"GRANT SELECT ({columns}) ON events TO {WORKER}"))
+    for table, names in WORKER_COLUMNS.items():
+        conn.execute(text(f"GRANT SELECT ({', '.join(names)}) ON {table} TO {WORKER}"))
     hit_columns = ", ".join(WORKER_RULE_HIT_COLUMNS)
     conn.execute(text(f"GRANT UPDATE ({hit_columns}) ON suppression_rules TO {WORKER}"))
     for function in PURGE_FUNCTIONS:
