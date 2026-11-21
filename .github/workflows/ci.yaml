@@ -137,6 +137,14 @@ jobs:
       run: npm test
       working-directory: web
 
+    # The only test that needs a production build: the CSP hash of the inline script survives the build.
+    - name: Build and check the built page
+      run: |
+        npm run build
+        cd ..
+        uv run --group server pytest tests/server/test_compose.py -q -rs -k built_page
+      working-directory: web
+
   # The server image (CPU torch, no training packages) builds and loads the pinned release; the proxy image tests
   # build their own images.
   image:
