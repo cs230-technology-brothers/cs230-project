@@ -50,6 +50,7 @@ FINGERPRINTS = "fingerprints.json"  # in predictions/: {"<unit>__<name>": the mo
 # {"fit" | "scored": {"<unit>__<name>": views_sha256()}, "state": {"<path in the run dir>": views_sha256()}};
 # runs before it have none, and runs before "state" have no "state"
 VIEWS_USED = "views_used.json"
+UNKNOWN = "unknown"  # the record of what a session finds without one when it starts without views: never matches
 MANIFEST = "MANIFEST.sha256"  # release.MANIFEST: marks a pulled release
 
 
@@ -283,11 +284,15 @@ class Pipeline:
         if record:
             (self.run_dir / VIEWS_USED).write_text(json.dumps(used, indent=2, sort_keys=True) + "\n")
 
-    def adopt_views(self) -> None:
+    def adopt_views(self, record: str | None = None) -> None:
         """Give the trained models and saved predictions a session finds without a views_used.json record (runs from
         before it) one, as fingerprints.json is adopted, so that later changes of the views are caught. Predictions get
         the current views; a model gets its predictions' record (it was fit no later than they were scored), else the
-        current views. Called at the start of a session whose views were already there."""
+        current views. Called at the start of a session whose views were already there.
+
+        record=UNKNOWN, at the start of a session without views: what it finds was made from views that are gone, so
+        the views it builds will not match them (models and states are refused, predictions and audit tables redone).
+        """
         used = self.views_used()
         everything = [*self.instances("baselines"), *self.instances("models")]
         keys = {f"{model.unit}__{model.name}": model for model in everything}
@@ -296,16 +301,18 @@ class Pipeline:
         ]
         fit = [k for k, model in keys.items() if k not in used["fit"] and model.path(self.run_dir) is not None]
         fit = [k for k in fit if keys[k].trained(self.run_dir)]
+        if record is not None:
+            audit.adopt(self.run_dir, record)
         if not scored and not fit:
             return
         for key in scored:
-            used["scored"][key] = self.views_hash()
+            used["scored"][key] = record or self.views_hash()
         for key in fit:
-            used["fit"][key] = used["scored"].get(key, self.views_hash())
+            used["fit"][key] = used["scored"].get(key, record or self.views_hash())
         (self.run_dir / VIEWS_USED).write_text(json.dumps(used, indent=2, sort_keys=True) + "\n")
         print(
             f"{VIEWS_USED}: recorded {len(fit)} trained model(s) and {len(scored)} saved prediction(s) "
-            "found without a record"
+            f"found without a record{' as made from views that are gone' if record == UNKNOWN else ''}"
         )
 
     def preflight(self, stages: list[str], force: bool) -> None:
@@ -451,8 +458,10 @@ class Pipeline:
         session = {"started": now(), "argv": sys.argv[1:], "stages": stages or STAGES}
         print(f"run dir: {self.run_dir} | git {self.flat.get('git')} | seed {self.config['seed']}", flush=True)
         try:
-            if self.has_views():  # views a session builds are new: what it finds was not made from them
+            if self.has_views():
                 self.adopt_views()
+            else:  # views a session builds are new: what it finds was not made from them
+                self.adopt_views(UNKNOWN)
             requested, checked = [s for s in STAGES if stages is None or s in stages], False
             for stage in requested:
                 if stage != "views" and not self.has_views():

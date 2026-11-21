@@ -497,6 +497,16 @@ class Audit:
         return features.reset_index(), errors
 
 
+def adopt(run_dir: Path, record: str) -> None:
+    """Record the audit tables found without a record as made from `record` (pipeline.UNKNOWN: views that are gone)."""
+    out = Path(run_dir) / "audit"
+    path = out / MADE_FROM
+    made = json.loads(path.read_text()) if path.exists() else {}
+    found = {s: record for s, table in SECTIONS.items() if s not in made and (out / table).exists()}
+    if found:
+        path.write_text(json.dumps(made | found, indent=2, sort_keys=True) + "\n")
+
+
 def run(
     run_dir: Path,
     config: dict,

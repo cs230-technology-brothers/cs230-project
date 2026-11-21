@@ -8,8 +8,8 @@ import pandas as pd
 import pytest
 from test_views import data_dir, write_source  # noqa: F401 (a fixture)
 
+from rogue_authorship import audit, metrics, pipeline, views
 from rogue_authorship import config as cfg
-from rogue_authorship import metrics, pipeline, views
 
 SETS = [
     "data.scrub=false",
@@ -168,6 +168,25 @@ def test_a_session_adopts_records_for_what_it_finds_without_one(run, config, cap
     commands.to_parquet(run_dir / "commands.parquet", index=False)
     with pytest.raises(ValueError, match="commands__tfidf was fit on other views"):
         run(config)
+
+
+def test_what_a_session_finds_without_views_or_records_is_never_current(run, config, capsys):
+    """A run from before views_used.json whose views were moved away: the views the session builds may differ from
+    the ones its models, predictions and audit tables were made from, so they are recorded as unknown."""
+    run_dir = run(config)
+    (run_dir / pipeline.VIEWS_USED).unlink()
+    (run_dir / "audit").mkdir()
+    (run_dir / "audit" / "bootstrap.csv").write_text("x\n")
+    for unit in pipeline.UNITS:
+        (run_dir / f"{unit}.parquet").unlink()
+    capsys.readouterr()
+    with pytest.raises(ValueError, match="commands__tfidf was fit on other views .*unknown"):
+        run(config)
+    assert "found without a record as made from views that are gone" in capsys.readouterr().out
+    used = json.loads((run_dir / pipeline.VIEWS_USED).read_text())
+    assert set(used["fit"].values()) == set(used["scored"].values()) == {pipeline.UNKNOWN}
+    assert len(used["scored"]) == 12
+    assert json.loads((run_dir / "audit" / audit.MADE_FROM).read_text()) == {"bootstrap": pipeline.UNKNOWN}
 
 
 def test_refusals_come_before_anything_is_refit_or_rescored(run, config):
