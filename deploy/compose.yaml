@@ -1,0 +1,278 @@
+# ROGUE lab stack (architecture.md section 8, ADR 0001). Run through `just stack-*` from project/.
+# Variables come from deploy/.env (`just stack-env`). No service uses env_file: each lists what it needs, so a secret
+# reaches only the services that use it. A `:?` reference aborts when the variable is unset or empty; `:-` does not.
+name: ${COMPOSE_PROJECT_NAME:-rogue}
+
+x-server: &server
+  image: rogue-server:${ROGUE_IMAGE_TAG:-dev}
+  build:
+    context: ..
+    dockerfile: deploy/Dockerfile
+    args:
+      TORCH_FLAVOR: ${TORCH_FLAVOR:-cpu}
+  read_only: true
+  tmpfs: [/tmp]
+  cap_drop: [ALL]
+  security_opt: [no-new-privileges:true]
+
+x-postgres-command: &postgres-command
+  - postgres
+  - -c
+  - log_statement=none
+  - -c
+  - log_parameter_max_length=0
+  - -c
+  - log_parameter_max_length_on_error=0
+  - -c
+  - log_min_duration_statement=-1
+
+services:
+  db:
+    image: postgres:17.11-bookworm
+    command: *postgres-command
+    environment:
+      POSTGRES_USER: ${POSTGRES_USER:?}
+      POSTGRES_DB: ${POSTGRES_DB:?}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?}
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+    networks: [backend]
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U \"$$POSTGRES_USER\" -d \"$$POSTGRES_DB\""]
+      interval: 5s
+      timeout: 3s
+      retries: 20
+    restart: unless-stopped
+    cap_drop: [ALL]
+    cap_add: [CHOWN, SETUID, SETGID, DAC_OVERRIDE, FOWNER]
+    security_opt: [no-new-privileges:true]
+
+  migrate:
+    <<: *server
+    command: ["python", "-m", "rogue_server.migrate"]
+    environment:
+      ROGUE_ENV: ${ROGUE_ENV:-production}
+      ROGUE_PUBLIC_URL: ${ROGUE_PUBLIC_URL:?}
+      ROGUE_BIND_ADDR: ${ROGUE_BIND_ADDR:-127.0.0.1}
+      ROGUE_LOG_LEVEL: ${ROGUE_LOG_LEVEL:-info}
+      ROGUE_DB_ADMIN_URL: postgresql+psycopg://${POSTGRES_USER:?}:${POSTGRES_PASSWORD:?}@db:5432/${POSTGRES_DB:?}
+      DATABASE_URL: postgresql+psycopg://rogue_owner:${ROGUE_DB_OWNER_PASSWORD:?}@db:5432/${POSTGRES_DB:?}
+      ROGUE_DB_OWNER_PASSWORD: ${ROGUE_DB_OWNER_PASSWORD:?}
+      ROGUE_DB_API_PASSWORD: ${ROGUE_DB_API_PASSWORD:?}
+      ROGUE_DB_WORKER_PASSWORD: ${ROGUE_DB_WORKER_PASSWORD:?}
+      ROGUE_DB_NOTIFIER_PASSWORD: ${ROGUE_DB_NOTIFIER_PASSWORD:?}
+      ROGUE_BOOTSTRAP_ADMIN_EMAIL: ${ROGUE_BOOTSTRAP_ADMIN_EMAIL:-}
+      ROGUE_BOOTSTRAP_ADMIN_PASSWORD: ${ROGUE_BOOTSTRAP_ADMIN_PASSWORD:-}
+      ROGUE_DEV_ENROLL_TOKEN: ${ROGUE_DEV_ENROLL_TOKEN:-}
+      ROGUE_MODEL_RELEASE: ${ROGUE_MODEL_RELEASE:-}
+    depends_on:
+      db: {condition: service_healthy}
+    networks: [backend]
+    restart: "no"
+
+  models:
+    <<: *server
+    command: ["python", "-m", "rogue_server.models"]
+    user: ${ROGUE_MODELS_USER:-10001:10001}
+    environment:
+      ROGUE_ENV: ${ROGUE_ENV:-production}
+      ROGUE_MODEL_RELEASE: ${ROGUE_MODEL_RELEASE:-}
+      GH_TOKEN: ${GH_TOKEN:-}
+      DO_NOT_TRACK: ${DO_NOT_TRACK:-1}
+      HF_HUB_DISABLE_TELEMETRY: ${HF_HUB_DISABLE_TELEMETRY:-1}
+    volumes:
+      - ${ROGUE_MODELS_SOURCE:-model-cache}:/app/runs
+    networks: [egress]
+    restart: "no"
+
+  api:
+    <<: *server
+    command: ["python", "-m", "rogue_server.api"]
+    environment:
+      ROGUE_ENV: ${ROGUE_ENV:-production}
+      ROGUE_PUBLIC_URL: ${ROGUE_PUBLIC_URL:?}
+      ROGUE_BIND_ADDR: ${ROGUE_BIND_ADDR:-127.0.0.1}
+      FORWARDED_ALLOW_IPS: ${FORWARDED_ALLOW_IPS:-${ROGUE_EDGE_SUBNET:-172.29.77.0/24}}
+      ROGUE_LOG_LEVEL: ${ROGUE_LOG_LEVEL:-info}
+      DATABASE_URL: postgresql+psycopg://rogue_api:${ROGUE_DB_API_PASSWORD:?}@db:5432/${POSTGRES_DB:?}
+      ROGUE_SECRET_KEY: ${ROGUE_SECRET_KEY:?}
+      ROGUE_NAME_HMAC_KEY: ${ROGUE_NAME_HMAC_KEY:?}
+      ROGUE_MODEL_RELEASE: ${ROGUE_MODEL_RELEASE:-}
+      ROGUE_SESSION_IDLE_MINUTES: ${ROGUE_SESSION_IDLE_MINUTES:-120}
+      ROGUE_SESSION_ABSOLUTE_HOURS: ${ROGUE_SESSION_ABSOLUTE_HOURS:-12}
+      ROGUE_DEVICE_COOKIE_DAYS: ${ROGUE_DEVICE_COOKIE_DAYS:-90}
+      ROGUE_ENROLLMENT_TTL_HOURS: ${ROGUE_ENROLLMENT_TTL_HOURS:-24}
+      ROGUE_HOST_TOKEN_TTL_DAYS: ${ROGUE_HOST_TOKEN_TTL_DAYS:-90}
+      ROGUE_TOKEN_ROTATION_GRACE_HOURS: ${ROGUE_TOKEN_ROTATION_GRACE_HOURS:-24}
+      ROGUE_INGEST_MAX_BODY_KB: ${ROGUE_INGEST_MAX_BODY_KB:-1024}
+      ROGUE_INGEST_MAX_INFLATED_KB: ${ROGUE_INGEST_MAX_INFLATED_KB:-4096}
+      ROGUE_INGEST_MAX_EVENTS: ${ROGUE_INGEST_MAX_EVENTS:-1000}
+      ROGUE_SCRUB_POOL_SIZE: ${ROGUE_SCRUB_POOL_SIZE:-4}
+      ROGUE_SCRUB_BUDGET_RETRIES: ${ROGUE_SCRUB_BUDGET_RETRIES:-3}
+      ROGUE_INGEST_MAX_INFLIGHT_PER_HOST: ${ROGUE_INGEST_MAX_INFLIGHT_PER_HOST:-2}
+      ROGUE_SENSOR_SERVER_URL: ${ROGUE_SENSOR_SERVER_URL:-}
+      ROGUE_SENSOR_DIST_DIR: /dist/sensor
+      # Only to say in the status whether mail is configured; the credentials never reach the api.
+      ROGUE_SMTP_HOST: ${ROGUE_SMTP_HOST:-}
+      ROGUE_SMTP_PORT: ${ROGUE_SMTP_PORT:-}
+      ROGUE_SMTP_SECURITY: ${ROGUE_SMTP_SECURITY:-starttls}
+      ROGUE_SMTP_FROM: ${ROGUE_SMTP_FROM:-}
+    # Sensor packages, when there are any (the sensor's own toolchain builds them into dist/sensor): listed in the Add
+    # host dialog and served at /downloads/sensor/ (through the proxy's allow-list). Without packages the list is empty.
+    # The parent is mounted so that replacing dist/sensor keeps the mount valid; stack_check.py creates ../dist.
+    volumes:
+      - ../dist:/dist:ro
+    depends_on:
+      migrate: {condition: service_completed_successfully}
+    networks: [edge, backend]
+    healthcheck:
+      # No curl in the image; urlopen raises on a 503, so the exit code follows /readyz.
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/readyz', timeout=3)"]
+      interval: 10s
+      timeout: 5s
+      retries: 6
+      start_period: 10s
+    restart: unless-stopped
+
+  worker:
+    <<: *server
+    command: ["python", "-m", "rogue_server.worker"]
+    environment:
+      ROGUE_ENV: ${ROGUE_ENV:-production}
+      ROGUE_PUBLIC_URL: ${ROGUE_PUBLIC_URL:?}
+      ROGUE_BIND_ADDR: ${ROGUE_BIND_ADDR:-127.0.0.1}
+      ROGUE_LOG_LEVEL: ${ROGUE_LOG_LEVEL:-info}
+      DATABASE_URL: postgresql+psycopg://rogue_worker:${ROGUE_DB_WORKER_PASSWORD:?}@db:5432/${POSTGRES_DB:?}
+      ROGUE_MODEL_RELEASE: ${ROGUE_MODEL_RELEASE:-}
+      ROGUE_MODELS_SOURCE: ${ROGUE_MODELS_SOURCE:-model-cache}
+      ROGUE_DEVICE: ${ROGUE_DEVICE:-cpu}
+      ROGUE_SCORER: ${ROGUE_SCORER:-real}
+      ROGUE_SCORE_BATCH: ${ROGUE_SCORE_BATCH:-64}
+      ROGUE_WORKER_CLAIM_SESSIONS: ${ROGUE_WORKER_CLAIM_SESSIONS:-8}
+      ROGUE_WORKER_POLL_SECONDS: ${ROGUE_WORKER_POLL_SECONDS:-2}
+      ROGUE_RETENTION_DAYS: ${ROGUE_RETENTION_DAYS:-30}
+      ROGUE_AUDIT_RETENTION_DAYS: ${ROGUE_AUDIT_RETENTION_DAYS:-365}
+      ROGUE_INGEST_BATCH_RETENTION_DAYS: ${ROGUE_INGEST_BATCH_RETENTION_DAYS:-30}
+      ROGUE_EXPORT_DIR: ${ROGUE_EXPORT_DIR:-/exports}
+      OMP_NUM_THREADS: ${OMP_NUM_THREADS:-4}
+      DO_NOT_TRACK: ${DO_NOT_TRACK:-1}
+      HF_HUB_DISABLE_TELEMETRY: ${HF_HUB_DISABLE_TELEMETRY:-1}
+      HF_HUB_OFFLINE: ${HF_HUB_OFFLINE:-1}
+      TRANSFORMERS_OFFLINE: ${TRANSFORMERS_OFFLINE:-1}
+    volumes:
+      - ${ROGUE_MODELS_SOURCE:-model-cache}:/app/runs:ro
+    depends_on:
+      migrate: {condition: service_completed_successfully}
+      models: {condition: service_completed_successfully}
+    networks: [backend]  # internal: no egress
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:9101/healthz', timeout=3)"]
+      interval: 10s
+      timeout: 5s
+      retries: 6
+      start_period: 10s
+    stop_grace_period: 30s
+    restart: unless-stopped
+
+  # Email delivery: reads alerts and rules, queues and sends the outbox. The only service with the SMTP credentials,
+  # and with a route out (the `mail` network); no model, no context tables (the rogue_notifier role).
+  notifier:
+    <<: *server
+    command: ["python", "-m", "rogue_server.notifier"]
+    environment:
+      ROGUE_ENV: ${ROGUE_ENV:-production}
+      ROGUE_PUBLIC_URL: ${ROGUE_PUBLIC_URL:?}
+      ROGUE_BIND_ADDR: ${ROGUE_BIND_ADDR:-127.0.0.1}
+      ROGUE_LOG_LEVEL: ${ROGUE_LOG_LEVEL:-info}
+      DATABASE_URL: postgresql+psycopg://rogue_notifier:${ROGUE_DB_NOTIFIER_PASSWORD:?}@db:5432/${POSTGRES_DB:?}
+      ROGUE_SMTP_HOST: ${ROGUE_SMTP_HOST:-}
+      ROGUE_SMTP_PORT: ${ROGUE_SMTP_PORT:-}
+      ROGUE_SMTP_SECURITY: ${ROGUE_SMTP_SECURITY:-starttls}
+      ROGUE_SMTP_USERNAME: ${ROGUE_SMTP_USERNAME:-}
+      ROGUE_SMTP_PASSWORD: ${ROGUE_SMTP_PASSWORD:-}
+      ROGUE_SMTP_FROM: ${ROGUE_SMTP_FROM:-}
+      ROGUE_NOTIFY_MAX_PER_RULE_HOUR: ${ROGUE_NOTIFY_MAX_PER_RULE_HOUR:-10}
+      ROGUE_NOTIFY_POLL_SECONDS: ${ROGUE_NOTIFY_POLL_SECONDS:-5}
+    depends_on:
+      migrate: {condition: service_completed_successfully}
+    networks: [backend, mail]
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:9101/healthz', timeout=3)"]
+      interval: 10s
+      timeout: 5s
+      retries: 6
+      start_period: 10s
+    stop_grace_period: 30s
+    restart: unless-stopped
+
+  # Development only (`mail` profile, on by COMPOSE_PROFILES in the dev .env): a mail catcher for the notifier. It
+  # accepts any mail on :1025 (the `mail` network only, never published) and keeps it in memory; its web UI and API
+  # are published on 127.0.0.1:8025 and nowhere else.
+  mailpit:
+    image: axllent/mailpit:v1.32.0
+    profiles: [mail]
+    command: ["--max", "500", "--smtp", "0.0.0.0:1025", "--listen", "0.0.0.0:8025"]
+    ports:
+      - "127.0.0.1:8025:8025"
+    networks: [mail]
+    healthcheck:
+      test: ["CMD", "/mailpit", "readyz"]
+      interval: 10s
+      timeout: 5s
+      retries: 6
+      start_period: 5s
+    read_only: true
+    tmpfs:
+      - /tmp # its message store is a temporary SQLite file
+    cap_drop: [ALL]
+    security_opt: [no-new-privileges:true]
+    restart: unless-stopped
+
+  proxy:
+    image: rogue-web:${ROGUE_IMAGE_TAG:-dev}
+    build:
+      context: ..
+      dockerfile: deploy/proxy/Dockerfile
+    environment:
+      ROGUE_HOSTNAME: ${ROGUE_HOSTNAME:?}
+      ROGUE_HTTP_PORT: ${ROGUE_HTTP_PORT:-8080}
+      ROGUE_PUBLIC_URL: ${ROGUE_PUBLIC_URL:?}
+      ROGUE_INGEST_MAX_BODY_KB: ${ROGUE_INGEST_MAX_BODY_KB:-1024}
+    ports:
+      - "${ROGUE_BIND_ADDR:-127.0.0.1}:${ROGUE_HTTP_PORT:-8080}:8080"
+    # Caddy's data and config dirs are scratch space (no PKI without TLS).
+    tmpfs:
+      - /data:uid=65532,gid=65532,mode=0700
+      - /config:uid=65532,gid=65532,mode=0700
+    depends_on:
+      api: {condition: service_healthy}
+    networks:
+      front:
+        aliases: ["${ROGUE_HOSTNAME:?}"]
+      edge: {}
+    healthcheck:
+      test: ["CMD", "wget", "-q", "--spider", "http://127.0.0.1:2019/config/"]
+      interval: 10s
+      timeout: 5s
+      retries: 6
+      start_period: 5s
+    read_only: true
+    cap_drop: [ALL]
+    security_opt: [no-new-privileges:true]
+    restart: unless-stopped
+
+networks:
+  front: {}
+  # A fixed subnet, so the api trusts X-Forwarded-* from the proxy's network only.
+  edge:
+    internal: true
+    ipam:
+      config:
+        - subnet: ${ROGUE_EDGE_SUBNET:-172.29.77.0/24}
+  backend: {internal: true}
+  egress: {}
+  mail: {}  # the notifier's way to the mail server (and the dev mail catcher)
+
+volumes:
+  pgdata: {}
+  model-cache: {}
