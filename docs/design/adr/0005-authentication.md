@@ -2,6 +2,8 @@
 
 Status: Proposed (2026-10-25). Owner: app-engineer. Related: 0001, 0004; ingest contract in `architecture.md` section 4.
 
+Implementation status (PR A): the server side of this decision is implemented: host and enrollment tokens, rotation and theft detection, analyst accounts, server-side sessions, CSRF, roles, lockout with trusted devices, and the rate limits, plus the admin and analyst screens in `web/`. The sensor half (storing the token, `rotation_id`, rotating on `rotate_after`) arrives with the sensor PR. Not built: the export routes and their 5/h limit, and the system-status route (both planned). Self-service password reset does not exist: an admin resets a password, and an admin who tries to reset their own account gets `409` (`self_reset`), so they use the change-password page.
+
 ## Context
 
 Two kinds of callers: sensors (machines, bearer token, ingest only) and analysts (browsers, the SPA). Ingest carries redacted but still sensitive command text, so a stolen host token must be revocable and a stolen analyst session must not reach ingest. Lab deployment first; an external IdP is not assumed.
@@ -37,8 +39,8 @@ Two kinds of callers: sensors (machines, bearer token, ingest only) and analysts
   4. JSON required on every unsafe cookie route: any other `Content-Type` gets `415`, with or without a body.
 
   Rotating `ROGUE_SECRET_KEY` invalidates CSRF tokens only (the SPA refetches), not sessions.
-- **Roles:** `analyst` reads hosts, sessions, alerts, the model page; triages, labels and notes alerts. `admin` adds host and token management, users, export, audit log, system status. Checked by a router-level dependency; the default is deny, and a test enumerates all routes and fails on any without an auth dependency.
-- **Throttling and lockout** (`api/auth/lockout.py`, counted in `rate_limits`; the error and timing are identical for unknown users, which are counted the same way, and a dummy hash runs). No self-service password reset in v1; an admin resets.
+- **Roles:** `analyst` reads hosts, sessions, alerts, the model page; triages, labels and notes alerts. `admin` adds host and token management, users, the audit log, and (planned) export and system status. Checked by a router-level dependency; the default is deny, and a test enumerates all routes and fails on any without an auth dependency.
+- **Throttling and lockout** (`api/auth/lockout.py`, counted in `rate_limits`; the error and timing are identical for unknown users, which are counted the same way, and a dummy hash runs). No self-service password reset in v1; an admin resets (an admin resetting their own account gets `409`).
   - **Untrusted attempts** (no device cookie, or one that is unknown, expired or of another user):
     - Per (user, client IP): 5 failed passwords inside a fixed 15-minute window lock that pair until the window ends.
     - Per account: 50 failures an hour from all IPs stop untrusted logins for the rest of that hour, with one audit row (`login.account_backstop`). The backstop applies to untrusted attempts only.
@@ -59,7 +61,7 @@ Two kinds of callers: sensors (machines, bearer token, ingest only) and analysts
 | `POST /ingest/enroll` | 10/h | IP | failures count double |
 | `POST /ingest/batches` | 120 requests/min | host | every authenticated request counts, failures twice; 60 stored batches/min; at most 2 in flight; `429` with `Retry-After` |
 | `POST /ingest/token/rotate` | 5/h | host | |
-| Analyst API | 600/min | user | coarse; exports 5/h |
+| Analyst API | 600/min | user | coarse; exports 5/h (planned, with exports) |
 
 Counters live in Postgres (`rate_limits`, fixed windows), because in-memory limiters break with several stateless replicas. Coarse per-IP limits and WAF rules belong to the edge in the cloud. Body size limits apply at the proxy and again in the app (see `architecture.md`).
 

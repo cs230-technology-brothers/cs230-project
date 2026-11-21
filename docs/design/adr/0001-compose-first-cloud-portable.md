@@ -2,9 +2,11 @@
 
 Status: Proposed (2026-10-25). Owner: app-engineer. Related: 0004 (datastore, jobs), 0005 (auth), 0006 (model serving).
 
+Implementation status (PR A, the server and web UI): the decision is implemented for `db`, `migrate`, `models`, `api`, `worker`, `proxy` and the `notifier` and `mail` (mailpit) services added since, and for the TLS and config rules below (`deploy/compose.yaml`, `deploy/Dockerfile`). Not in this branch: `replay` (sensor PR), `worker-gpu` and `just stack-gpu` (planned), the api metrics port `:9100` (planned; the worker serves `:9101/healthz`), `export` and the `/exports` download route (planned; the directory exists), the cloud mapping and Terraform (planned, unverified). The one image does not carry `rogue_sensor` or the `gh` CLI: `models` runs `python -m rogue_server.models`, which downloads with `GH_TOKEN` over HTTPS and verifies and extracts the release. Paths below that start with `project/` are relative to the repository root in this branch.
+
 ## Context
 
-Sensors run on separate lab VMs and send redacted sessions over the network, so the ingest endpoint is exposed beyond localhost and must use TLS whenever it crosses a network. The compose stack itself serves plain HTTP on loopback; TLS is terminated outside compose (see TLS below). The lab starts on one host with docker compose; AWS or GCP may follow. The model is a pinned private GitHub release (`rogue_authorship.release.ensure_run()`), and the worker runs on CPU unless a GPU is present. Nothing in the app code may assume compose.
+Sensors run on separate lab VMs and send redacted sessions over the network, so the ingest endpoint is exposed beyond localhost and must use TLS whenever it crosses a network. The compose stack itself serves plain HTTP on loopback; TLS is terminated outside compose (see TLS below). The lab starts on one host with docker compose; AWS or GCP may follow. The model is a pinned private GitHub release (`rogue_authorship.release`; the `models` service downloads it), and the worker runs on CPU unless a GPU is present. Nothing in the app code may assume compose.
 
 ## Decision
 
@@ -48,7 +50,7 @@ Sensors run on separate lab VMs and send redacted sessions over the network, so 
 
 ### Migrations
 
-`migrate` is a one-shot, idempotent job (advisory lock, so concurrent runs are safe). It connects first with `ROGUE_DB_ADMIN_URL` (the Postgres superuser in compose, the RDS or Cloud SQL admin in the cloud; given to no other service) to create or update the three roles and their passwords from env, then runs Alembic as `rogue_owner` and applies the grants (0004). The path is the same in compose and in the cloud, with no `docker-entrypoint-initdb.d` script. `api` and `worker` start after it completes, and `/readyz` fails while the schema is not at head. Migrations stay compatible with the previous app version (expand, then contract) so a cloud rolling deploy can run `migrate` first.
+`migrate` is a one-shot, idempotent job (advisory lock, so concurrent runs are safe). It connects first with `ROGUE_DB_ADMIN_URL` (the Postgres superuser in compose, the RDS or Cloud SQL admin in the cloud; given to no other service) to create or update the four roles (`rogue_owner`, `rogue_api`, `rogue_worker`, `rogue_notifier`) and their passwords from env, then runs Alembic as `rogue_owner` and applies the grants (0004). The path is the same in compose and in the cloud, with no `docker-entrypoint-initdb.d` script. `api` and `worker` start after it completes, and `/readyz` fails while the schema is not at head. Migrations stay compatible with the previous app version (expand, then contract) so a cloud rolling deploy can run `migrate` first.
 
 ### Cloud mapping
 
@@ -64,7 +66,7 @@ Sensors run on separate lab VMs and send redacted sessions over the network, so 
 
 Unchanged in the cloud: image, env variable names, ports, `/healthz` and `/readyz`, one-shot commands, the schema. Changed: values, where secrets come from, TLS termination (re-encrypted to the container), the model delivery step (below). `FORWARDED_ALLOW_IPS` lists the ALB subnets; behind Cloud Run's front end there is no such subnet, and the right value is unverified. Exports go to a compose bind mount (`/exports`) until `ROGUE_EXPORT_DIR` can be a bucket URL; the export-download route is compose-only until then.
 
-Model delivery: bake the release into the worker image at build time (GitHub token as a BuildKit `--secret`) or populate a volume in a pre-start task. `ensure_run()` does not verify an existing run dir today, so the worker must verify every extracted file against the per-file SHA256 manifest that `pull` writes from the verified tarball at startup, whatever the delivery path (0006); the pin is not an integrity check by itself.
+Model delivery: bake the release into the worker image at build time (GitHub token as a BuildKit `--secret`) or populate a volume in a pre-start task. `ensure_run()` does not verify an existing run dir today, so the worker must verify every extracted file against the per-file SHA256 manifest that `pull` writes from the verified tarball at startup, whatever the delivery path (0006); the pin is not an integrity check by itself. (As built: the `models` service and the worker call `verify_run_against_release()`, which checks the serving dir against the pinned tarball itself.)
 
 Terraform is deferred (`deploy/terraform/{aws,gcp}` later); it implements this contract, so adopting it needs no app change.
 

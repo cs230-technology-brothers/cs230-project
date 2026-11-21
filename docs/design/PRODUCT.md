@@ -10,7 +10,7 @@ web
 
 ## Stack
 
-Analyst UI: React + Vite + TypeScript (strict), in `web/`, wrapped by `just` recipes (from the project instructions). Brand-direction samples: static HTML/CSS, the design samples (kept outside the repo).
+Status: built. Analyst UI: React + Vite + TypeScript (strict), in `web/`, wrapped by `just` recipes (from the project instructions). Brand-direction samples: static HTML/CSS, the design samples (kept outside the repo). + Vite + TypeScript (strict), in `web/`, wrapped by `just` recipes (from the project instructions). Brand-direction samples: static HTML/CSS, the design samples (kept outside the repo).
 
 ## Users
 
@@ -20,7 +20,7 @@ Analyst UI: React + Vite + TypeScript (strict), in `web/`, wrapped by `just` rec
 
 ## Product Purpose
 
-ROGUE (**R**ecognizing **O**perators vs. **G**enerative agents on **U**nix **E**ndpoints) classifies Linux shell commands as human-written or AI-generated. An eBPF endpoint sensor captures shell commands per session, redacts them on the host and ships them to a web application, which scores sessions with a pinned model release and raises alerts on likely AI-agent activity. Success: an analyst can tell within seconds why a session alerted, how sure the model is, and where in the session an agent took over.
+ROGUE (**R**ecognizing **O**perators vs. **G**enerative agents on **U**nix **E**ndpoints) classifies Linux shell commands as human-written or AI-generated. An eBPF endpoint sensor (PR B) is to capture shell commands per session, redact them on the host and ship them to a web application, which scores sessions with a pinned model release and raises alerts on likely AI-agent activity (built in this branch). Success: an analyst can tell within seconds why a session alerted, how sure the model is, and where in the session an agent took over.
 
 ## Positioning
 
@@ -35,8 +35,9 @@ The detector scores the command text itself, as typed or as handed to `sh -c`, w
 
 ## Capabilities and Constraints
 
-- Views today: Alerts, Sessions, Hosts, Model. Planned: Overview, Activity, Settings.
-- Every alert names the detection model ("Detection model v2026-10-24") and detection policy it fired under. Thresholds, release tag and raw statistics are one click away in Technical details.
+- Status: this branch builds the server and the web UI (Overview, Alerts, Activity, Hosts, Settings). The eBPF sensor arrives with the sensor PR (PR B); until then no real host sends data, and the sections below that describe capture are the design it will meet.
+- Views: Overview, Alerts, Activity (all sessions), Hosts, Settings (detection policy, host groups, suppressions, notifications, users, audit log, model). All are built.
+- Every alert and session names the detection model ("Model v2026-11-14") and detection policy it was judged under. Thresholds, release tag and raw statistics are one click away in Technical details. The summary-card line and the drawer's command thresholds are being added to the app (see DESIGN.md "Session detail page").
 - Only interactive lines and `sh -c` / `bash -c` strings are scored; execve argv is context only.
 - Context signals (capture path) are a separate signal and never mix with the AI likelihood.
 - Command text renders as literal text, never HTML. Redaction placeholders are typed and legible.
@@ -51,8 +52,8 @@ The detector scores the command text itself, as typed or as handed to `sh -c`, w
 
 ## Evidence on Hand
 
-- Released model `authorship-20261024-131347` and its release notes ([releases.md](../releases.md)).
-- No real captured lab sessions yet; all UI content so far is invented sample data. Do not present it as measured results.
+- The default model release `authorship-20261114-153013` and its release notes ([releases.md](../releases.md), [model.md](../model.md)). The previous release `authorship-20261024-131347` is still pinned.
+- No real captured lab sessions yet; the sensor is not in this branch. Content in the design samples is invented sample data. Do not present it as measured results.
 
 ## Product Principles
 
