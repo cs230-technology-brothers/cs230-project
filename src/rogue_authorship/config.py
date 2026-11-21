@@ -354,11 +354,11 @@ def check_ranges(config: dict) -> None:
     written so that NaN fails them."""
     data = config["data"]
     fractions = data["fractions"]
-    if set(fractions) != {"train", "dev", "test"} or min(fractions.values()) < 0:
+    if set(fractions) != {"train", "dev", "test"} or not all(value >= 0 for value in fractions.values()):
         raise ConfigError("data.fractions must give train, dev and test, none below 0")
     if not (fractions["train"] > 0 and fractions["dev"] > 0):  # written so that NaN is refused too
         raise ConfigError("data.fractions.train and data.fractions.dev must be above 0")
-    if abs(sum(fractions.values()) - 1) > 1e-9:
+    if not abs(sum(fractions.values()) - 1) <= 1e-9:
         raise ConfigError(f"data.fractions must sum to 1, not {sum(fractions.values())}")
     least = {"window": 2, "max_cmd_chars": 1, "max_window_chars": 1, "max_ai_trajectories": 1}
     for key, low in least.items():
@@ -369,15 +369,15 @@ def check_ranges(config: dict) -> None:
     if not 0 < config["eval"]["max_fpr"] < 1:
         raise ConfigError(f"eval.max_fpr must be in (0, 1), not {config['eval']['max_fpr']}")
     for key in POSITIVE:
-        if not _get(config, key) > 0:
-            raise ConfigError(f"{key} must be above 0, not {_get(config, key)}")
+        if not (math.isfinite(_get(config, key)) and _get(config, key) > 0):
+            raise ConfigError(f"{key} must be above 0 and finite, not {_get(config, key)}")
     for key in SHARES:
-        if not 0 <= _get(config, key) < 1:
+        if not (math.isfinite(_get(config, key)) and 0 <= _get(config, key) < 1):
             raise ConfigError(f"{key} must be in [0, 1), not {_get(config, key)}")
     if not 0 < _get(config, "pretrain.mlm_probability") < 1:
         raise ConfigError(f"pretrain.mlm_probability must be in (0, 1), not {_get(config, 'pretrain.mlm_probability')}")
-    if not _get(config, "train.weight_decay") >= 0:
-        raise ConfigError(f"train.weight_decay must be at least 0, not {_get(config, 'train.weight_decay')}")
+    if not (math.isfinite(_get(config, "train.weight_decay")) and _get(config, "train.weight_decay") >= 0):
+        raise ConfigError(f"train.weight_decay must be at least 0 and finite, not {_get(config, 'train.weight_decay')}")
     ngrams = _get(config, "tfidf.ngrams")
     if len(ngrams) != 2 or not 1 <= ngrams[0] <= ngrams[1]:
         raise ConfigError(f"tfidf.ngrams must be [low, high] with 1 <= low <= high, not {ngrams}")
