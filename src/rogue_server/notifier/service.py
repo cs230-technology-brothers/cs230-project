@@ -200,7 +200,7 @@ class Notifier:
         self.settings = settings
         self.engine = engine
         self.health = health
-        self._last_retention = 0.0
+        self._last_retention: float | None = None  # monotonic time of the last purge; None until the first one
 
     def run(self, stop: threading.Event) -> None:
         self.health.set_model_loaded(True)  # no model here; the flag only says the process is ready
@@ -397,7 +397,9 @@ class Notifier:
         )
 
     def housekeeping(self) -> None:
-        if time.monotonic() - self._last_retention < RETENTION_EVERY:
+        # monotonic() counts from boot on Linux, so it is small on a host that has just started: compare only after
+        # the first purge, which runs on the first tick.
+        if self._last_retention is not None and time.monotonic() - self._last_retention < RETENTION_EVERY:
             return
         self._last_retention = time.monotonic()
         with self.engine.begin() as conn:

@@ -6,6 +6,7 @@ import re
 import secrets
 import uuid
 from collections.abc import Iterator
+from types import SimpleNamespace
 from typing import Any
 
 import psycopg
@@ -14,7 +15,7 @@ from sqlalchemy import Engine, text
 from sqlalchemy.exc import IntegrityError
 
 from rogue_server.migrate.roles import API, NOTIFIER, OWNER, WORKER
-from rogue_server.notifier import smtp
+from rogue_server.notifier import service, smtp
 from rogue_server.notifier.service import Notifier
 from rogue_server.settings import Settings
 from rogue_server.worker.health import WorkerHealth
@@ -659,7 +660,7 @@ def test_a_queued_row_of_a_rule_that_was_disabled_or_deleted_is_skipped(
 
 
 def test_delivery_rows_past_the_retention_are_deleted_and_queued_ones_stay(
-    migrated: Cluster, engines: tuple[Engine, Engine, Engine], smtp_server: FakeSmtp
+    migrated: Cluster, engines: tuple[Engine, Engine, Engine], smtp_server: FakeSmtp, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     api, notifier_engine, owner = engines
     add_rule(owner)
@@ -673,8 +674,11 @@ def test_delivery_rows_past_the_retention_are_deleted_and_queued_ones_stay(
         owner,
         "UPDATE notification_outbox SET status = 'failed' WHERE id = (SELECT id FROM notification_outbox LIMIT 1)",
     )
-    notifier._last_retention = 0.0  # the first tick ran it just now
-    notifier.housekeeping()
+    # A new process on a host that booted 10 s ago (monotonic() counts from boot, as on a fresh CI runner): its first
+    # housekeeping still runs. Real clocks hide this on any machine that has been up for an hour.
+    monkeypatch.setattr(service, "time", SimpleNamespace(monotonic=lambda: 10.0))
+    fresh = notifier_for(migrated, notifier_engine, smtp_server)
+    fresh.housekeeping()
     assert [r.status for r in outbox(owner)] == ["queued"]
 
 
