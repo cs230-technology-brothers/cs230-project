@@ -1,11 +1,14 @@
 #!/bin/sh
 # Assemble the sensor package. Runs in the rogue-sensor-build container (`just sensor-package`), with /src (read-only)
 # holding the git-archived package inputs plus sensor/bin/rogue-capture, the Python download cache at /cache and the
-# output directory at /out. Deterministic for the same
+# output directory at /out. EXPECT_SCRUBBER is the scrubber version of the model release the package is built for
+# (the default release's pin in rogue_authorship/release.py): the build fails when the bundled rogue_data.scrub
+# reports another SCRUBBER_VERSION, because the server would store every event of such a sensor as unscored.
+# Deterministic for the same
 # inputs: sorted entries, every mtime SOURCE_DATE_EPOCH, owner 0:0, gzip -n. No bytecode: marshal output of modules
 # the compiling interpreter has imported varies between runs, so it would break that; `rogue-sensor` runs with -B.
 set -eu
-: "${VERSION:?}" "${ARCH:?}" "${SOURCE_DATE_EPOCH:?}" "${COMMIT:?}"
+: "${VERSION:?}" "${ARCH:?}" "${SOURCE_DATE_EPOCH:?}" "${COMMIT:?}" "${EXPECT_SCRUBBER:?}"
 . /src/sensor/package/python.lock
 case $ARCH in
     arm64) url=$PYTHON_ARM64_URL sha=$PYTHON_ARM64_SHA256 ;;
@@ -42,9 +45,10 @@ rm -rf "$py/include" "$py/share" "$py/lib/pkgconfig" "$py/lib"/itcl* "$py/lib"/t
 find "$stdlib" -name tests -type d -prune -exec rm -rf {} +
 find "$py" -name __pycache__ -type d -prune -exec rm -rf {} +
 
-# --- The agent: rogue_sensor and the scrubber modules only, as a plain package dir on the bundled Python's path.
+# --- The agent: rogue_sensor and the training scrubber (rogue_data/scrub.py, stdlib only) as a plain package dir on
+# the bundled Python's path. rogue_data/__init__.py imports only pathlib; nothing else of rogue_data is shipped.
 tar -C /src/src --exclude=__pycache__ -cf - rogue_sensor | tar -C "$stage/lib" -xf -
-for f in __init__.py scrub.py scrub_load.py scrub_stub.py; do
+for f in __init__.py scrub.py; do
     cp "/src/src/rogue_data/$f" "$stage/lib/rogue_data/$f"
 done
 echo "../../../../lib" >"$stdlib/site-packages/rogue.pth"
@@ -61,12 +65,15 @@ chmod 0755 "$stage/bin/rogue-capture" "$stage/bin/rogue-sensor" "$stage/install.
 "$py/bin/python3" -I -B -c '
 import json, getpass, shlex, socket, sqlite3, ssl, tomllib, urllib.request, uuid, zlib
 import rogue_sensor.cli, rogue_sensor.agent
-from rogue_data.scrub_load import load
-s = load(allow_stub=False)
-text, _ = s.scrub("export AWS_ACCESS_KEY_ID=AKIA" + "IOSFODNN7EXAMPLE")
-assert s.real and "IOSFODNN7EXAMPLE" not in text, "the bundled scrubber does not redact"
+from rogue_data.scrub import scrub
+text, found = scrub("export AWS_ACCESS_KEY_ID=AKIA" + "IOSFODNN7EXAMPLE")
+assert "IOSFODNN7EXAMPLE" not in text and found["aws_access_key"] == 1, "the bundled scrubber does not redact"
 '
-scrubber=$("$py/bin/python3" -I -B -c 'from rogue_data.scrub_load import load; print(load(allow_stub=False).version)')
+scrubber=$("$py/bin/python3" -I -B -c 'from rogue_data.scrub import SCRUBBER_VERSION; print(SCRUBBER_VERSION)')
+if [ "$scrubber" != "$EXPECT_SCRUBBER" ]; then
+    echo "the bundled scrubber is $scrubber, the model release expects $EXPECT_SCRUBBER: refusing to package" >&2
+    exit 1
+fi
 proto=$("$py/bin/python3" -I -B -c 'from rogue_sensor.capture_proto import PROTO; print(PROTO)')
 cat >"$stage/VERSION" <<EOF
 version=$VERSION

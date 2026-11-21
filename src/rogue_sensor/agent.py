@@ -20,7 +20,7 @@ from pathlib import Path
 from typing import Any
 
 from rogue_sensor import capture_proto as cp
-from rogue_sensor.build import ENVELOPE_SLACK, Limits, envelope
+from rogue_sensor.build import ENVELOPE_SLACK, Limits, clamp_future, envelope, future_ceiling
 from rogue_sensor.client import (
     ClientError,
     Ingest,
@@ -148,6 +148,7 @@ class Shipper(threading.Thread):
         self.spool: Spool | None = None
         self.last_sent = 0.0
         self.failures = 0
+        self.future_clamped = 0  # times capped because the host clock ran more than a day ahead of the server
         self.rng = random.Random()
 
     def run(self) -> None:
@@ -212,8 +213,13 @@ class Shipper(threading.Thread):
             log("new host token found; shipping resumes")
             return
 
-    def make(self, sessions: list[dict[str, Any]]) -> dict[str, Any]:
+    def make(self, sessions: list[dict[str, Any]], ceiling: datetime | None = None) -> dict[str, Any]:
         assert self.spool is not None
+        if ceiling is not None:
+            clamped = clamp_future(sessions, ceiling)
+            if clamped:
+                self.future_clamped += clamped
+                log("capped times more than a day ahead of the server clock", times=clamped)
         meta = {key: value for key in META_KEYS if (value := self.spool.get(key)) is not None}
         stats = capture_stats(meta, int(self.spool.get("spool_dropped", 0)))
         return envelope(
@@ -237,8 +243,9 @@ class Shipper(threading.Thread):
             now = time.monotonic()
             heartbeat = now - self.last_sent >= HEARTBEAT_S
             if heartbeat or spool.ready(events=FLUSH_EVENTS, size=FLUSH_BYTES, age_s=FLUSH_AGE_S):
+                ceiling = future_ceiling(ingest.server_now())
                 pending = spool.form_batch(
-                    self.make,
+                    lambda sessions: self.make(sessions, ceiling),
                     max_events=min(limits.max_events, 1000),
                     max_sessions=limits.max_sessions,
                     max_bytes=min(limits.max_body_bytes, limits.max_inflated_bytes) - ENVELOPE_SLACK,
@@ -251,6 +258,8 @@ class Shipper(threading.Thread):
         self.last_sent = time.monotonic()
         self.failures = 0
         record: dict[str, Any] = {"batch_id": batch_id, "outcome": outcome, "bytes": len(body), "at": _now()}
+        if self.future_clamped:
+            record["future_clamped"] = self.future_clamped
         if reply is not None:
             for name in ("accepted", "duplicates", "unresolved_causes"):
                 record[name] = reply.get(name)

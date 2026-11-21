@@ -8,7 +8,6 @@ from typing import Any
 import pytest
 from fastapi.testclient import TestClient
 
-from rogue_data import scrub_load
 from rogue_sensor import replay
 from rogue_sensor.client import Response
 from rogue_sensor.state import State
@@ -47,7 +46,6 @@ def run_replay(
     environ = {replay.ENROLL_ENV: enroll_token} if enroll_token else {}
     summary = replay.run(
         args,
-        scrubber=scrub_load.load(allow_stub=True),
         transport=transport,
         sleep=lambda _seconds: None,
         environ=environ,

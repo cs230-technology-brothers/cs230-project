@@ -14,7 +14,7 @@ import pyarrow as pa
 import pyarrow.parquet as pq
 import pytest
 
-from rogue_data.scrub_stub import stub_scrub
+from rogue_data.scrub import scrub as real_scrub
 from rogue_sensor.build import SCRUB_SLACK, Builder, Limits, encode, name_hmac, prepare_text, session_id
 from rogue_sensor.inputs import InputError, ReplayEvent, ReplaySession, kind_of_row, read_sessions
 
@@ -40,7 +40,7 @@ def builder(limits: Limits | None = None, spacing: float = 1.0, tty: str = "true
         host_id=HOST,
         sensor_version="0.1.0",
         scrubber_version="v",
-        scrub=stub_scrub,
+        scrub=real_scrub,
         hmac_key="k" * 40,
         limits=limits or Limits(),
         now=NOW,
@@ -169,7 +169,7 @@ def test_name_hmac_is_the_first_16_hex_of_hmac_sha256() -> None:
 
 
 def test_text_is_scrubbed_and_the_redaction_counts_filled() -> None:
-    text, redactions, truncated = prepare_text(f"export K={FAKE_KEY} && echo {FAKE_KEY}", stub_scrub, 1000)
+    text, redactions, truncated = prepare_text(f"export K={FAKE_KEY} && echo {FAKE_KEY}", real_scrub, 1000)
     assert FAKE_KEY not in text
     assert text.count("<REDACTED:aws_access_key>") == 2
     assert (redactions, truncated) == ({"aws_access_key": 2}, False)
@@ -177,7 +177,7 @@ def test_text_is_scrubbed_and_the_redaction_counts_filled() -> None:
 
 def test_long_text_is_cut_at_whitespace_and_marked_truncated() -> None:
     raw = "word " * 100
-    text, _, truncated = prepare_text(raw, stub_scrub, 22)
+    text, _, truncated = prepare_text(raw, real_scrub, 22)
     assert truncated is True
     assert text == "word word word word"
     assert len(text.encode()) <= 22
@@ -185,7 +185,7 @@ def test_long_text_is_cut_at_whitespace_and_marked_truncated() -> None:
 
 def test_text_is_scrubbed_before_it_is_cut_so_a_cut_cannot_leave_a_secret_fragment() -> None:
     raw = f"KEY={FAKE_KEY}"
-    text, redactions, truncated = prepare_text(raw, stub_scrub, 14)
+    text, redactions, truncated = prepare_text(raw, real_scrub, 14)
     assert truncated is True
     assert "AKIA" not in text  # cutting first would have left `AKIAIOSFOD`, which no pattern matches
     assert redactions == {"aws_access_key": 1}
@@ -194,7 +194,7 @@ def test_text_is_scrubbed_before_it_is_cut_so_a_cut_cannot_leave_a_secret_fragme
 
 def test_text_that_grows_when_scrubbed_is_cut_again() -> None:
     raw = "x=" + "AKIAIOSFODNN7EXAMPLE " * 5
-    text, redactions, truncated = prepare_text(raw, stub_scrub, 60)
+    text, redactions, truncated = prepare_text(raw, real_scrub, 60)
     assert len(text.encode()) <= 60
     assert truncated is True
     assert FAKE_KEY not in text
@@ -206,7 +206,7 @@ def test_the_scrubber_sees_a_bounded_window_past_the_limit() -> None:
 
     def scrub(text: str) -> tuple[str, Counter[str]]:
         seen.append(len(text))
-        return stub_scrub(text)
+        return real_scrub(text)
 
     text, redactions, truncated = prepare_text(f"KEY={FAKE_KEY} " + "w " * 100_000, scrub, 14)
     assert seen == [14 + SCRUB_SLACK]
@@ -219,7 +219,7 @@ def test_a_secret_fragment_at_the_window_end_is_never_shipped() -> None:
     raw = pad + " echo " + FAKE_KEY + " tail"  # the window ends two characters before the key does
 
     def shrinking(text: str) -> tuple[str, Counter[str]]:
-        return stub_scrub(text.replace(pad, ""))
+        return real_scrub(text.replace(pad, ""))
 
     text, _, truncated = prepare_text(raw, shrinking, 100)
     assert truncated is True
@@ -228,7 +228,7 @@ def test_a_secret_fragment_at_the_window_end_is_never_shipped() -> None:
 
 
 def test_nul_is_dropped_and_lone_surrogates_become_the_replacement_character() -> None:
-    text, _, _ = prepare_text("a\x00b\ud800c", stub_scrub, 100)
+    text, _, _ = prepare_text("a\x00b\ud800c", real_scrub, 100)
     assert text == "ab\ufffdc"
     text.encode("utf-8")  # encodes cleanly
 

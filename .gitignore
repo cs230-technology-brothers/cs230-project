@@ -230,3 +230,6 @@ data/processed/*.parquet.partial
 
 # Training run outputs and checkpoints
 runs/
+
+# Compose secret files (deploy/secrets/replay_enroll_token)
+deploy/secrets/

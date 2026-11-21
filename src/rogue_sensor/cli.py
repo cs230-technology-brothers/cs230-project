@@ -34,7 +34,7 @@ from pathlib import Path
 from typing import Any
 from urllib.parse import quote, urlsplit
 
-from rogue_data.scrub_load import Scrubber, ScrubberUnavailableError, load
+from rogue_data.scrub import SCRUBBER_VERSION, scrub
 from rogue_sensor.agent import (
     DEFAULT_SOCKET,
     DEFAULT_STATE_DIR,
@@ -98,16 +98,6 @@ def settings(args: argparse.Namespace) -> Settings:
         state_dir=Path(args.state_dir or config.get("state_dir") or DEFAULT_STATE_DIR),
         allow_insecure_http=getattr(args, "allow_insecure_http", False) or config.get("allow_insecure_http", False),
     )
-
-
-def scrubber_or_exit(allow_stub: bool) -> Scrubber:
-    try:
-        scrubber = load(allow_stub=allow_stub)
-    except ScrubberUnavailableError as error:
-        raise ClientError(f"{error}; the agent never ships unscrubbed text") from None
-    if not scrubber.real:
-        print(f"warning: using the dev stub scrubber ({scrubber.version}); not for real data", file=sys.stderr)
-    return scrubber
 
 
 # -- the installed service (install.sh layout) ---------------------------------------------------------------------
@@ -344,13 +334,9 @@ def enroll_state(args: argparse.Namespace) -> int:
     config = ingest.fetch_config()
     assert ingest.host is not None
     print(f"enrolled as host {ingest.host['host_id']} at {url}; state in {conf.state_dir}", file=sys.stderr)
-    try:
-        ours = load(allow_stub=False).version
-    except ScrubberUnavailableError:
-        ours = None
-    if config.get("scrubber_version") != ours:
+    if config.get("scrubber_version") != SCRUBBER_VERSION:
         raise ClientError(
-            f"the server expects scrubber {config.get('scrubber_version')}, this sensor has {ours}:"
+            f"the server expects scrubber {config.get('scrubber_version')}, this sensor has {SCRUBBER_VERSION}:"
             " install the sensor package that matches the server's model release"
         )
     return EXIT_OK
@@ -362,14 +348,13 @@ def enroll_state(args: argparse.Namespace) -> int:
 def cmd_agent_run(args: argparse.Namespace) -> int:
     conf = settings(args)
     os.umask(0o077)
-    scrubber = scrubber_or_exit(args.allow_stub)
     agent = Agent(
         state_dir=conf.state_dir,
         socket_path=conf.socket,
         server=conf.server,
         ca_file=conf.ca_file,
-        scrub=scrubber.scrub,
-        scrubber_version=scrubber.version,
+        scrub=scrub,
+        scrubber_version=SCRUBBER_VERSION,
         allow_insecure_http=conf.allow_insecure_http,
     )
     for signum in (signal.SIGTERM, signal.SIGINT):
@@ -424,10 +409,7 @@ def cmd_status(args: argparse.Namespace) -> int:
             status = read_status(conf.state_dir)
         except StateError as error:
             raise ClientError(f"{error} (run as root: sudo rogue-sensor status)") from None
-        try:
-            status["scrubber_version"] = load(allow_stub=True).version
-        except ScrubberUnavailableError:
-            status["scrubber_version"] = None
+        status["scrubber_version"] = SCRUBBER_VERSION
     if not args.here:
         status["units"] = unit_states()
     if args.json:
@@ -475,18 +457,9 @@ def cmd_selftest(args: argparse.Namespace) -> int:
     except ClientError as error:
         check("config", False, str(error))
         conf = Settings(server=None, ca_file=None, socket=DEFAULT_SOCKET, state_dir=DEFAULT_STATE_DIR)
-    try:
-        scrubber = load(allow_stub=args.allow_stub)
-        text, found = scrubber.scrub(f"export AWS_ACCESS_KEY_ID={CANARY}")
-        redacted = CANARY not in text and sum(found.values()) > 0
-        check(
-            "scrubber",
-            redacted and (scrubber.real or args.allow_stub),
-            f"{scrubber.version}, canary redacted: {redacted}",
-        )
-    except ScrubberUnavailableError as error:
-        scrubber = None
-        check("scrubber", False, str(error))
+    text, found = scrub(f"export AWS_ACCESS_KEY_ID={CANARY}")
+    redacted = CANARY not in text and sum(found.values()) > 0
+    check("scrubber", redacted, f"{SCRUBBER_VERSION}, canary redacted: {redacted}")
     sock = conf.socket
     try:
         info = sock.stat()
@@ -519,7 +492,7 @@ def cmd_selftest(args: argparse.Namespace) -> int:
                 ingest = Ingest(url, AgentState(state_dir), transport=transport, max_attempts=1)
                 ingest.user_agent = USER_AGENT
                 config = ingest.fetch_config()
-                same = scrubber is not None and config.get("scrubber_version") == scrubber.version
+                same = config.get("scrubber_version") == SCRUBBER_VERSION
                 check("token", True, "host token accepted")
                 check("scrubber version", same, f"server {config.get('scrubber_version')}")
         except ReenrollRequiredError as error:
@@ -579,7 +552,6 @@ def parser() -> argparse.ArgumentParser:
     run.add_argument("--server", help="server origin (must match the enrollment)")
     run.add_argument("--ca-file", help="CA bundle for https")
     run.add_argument("--socket", type=Path, help=f"capture socket (default {DEFAULT_SOCKET})")
-    run.add_argument("--allow-stub", action="store_true", help="dev only: run with the stub scrubber")
     insecure(run)
     run.set_defaults(func=cmd_agent_run)
 
@@ -594,7 +566,6 @@ def parser() -> argparse.ArgumentParser:
     selftest.add_argument("--server", help="server origin (default: the enrolled one)")
     selftest.add_argument("--ca-file", help="CA bundle for https")
     selftest.add_argument("--socket", type=Path, help=f"capture socket (default {DEFAULT_SOCKET})")
-    selftest.add_argument("--allow-stub", action="store_true", help="accept the stub scrubber")
     insecure(selftest)
     selftest.add_argument("--here", action="store_true", help=argparse.SUPPRESS)  # as this user
     selftest.set_defaults(func=cmd_selftest)

@@ -35,8 +35,8 @@ docker ps -q --filter "name=^$lab\$" | grep -q . || { echo "no $lab: run just la
 
 # --- Install: the capture binary, the agent's packages (stdlib only), users, dirs and the config.
 docker cp -q sensor/bin/rogue-capture "$lab":/usr/local/sbin/rogue-capture
-tar -C src --exclude=__pycache__ -cf - rogue_sensor rogue_data/__init__.py rogue_data/scrub.py \
-    rogue_data/scrub_load.py rogue_data/scrub_stub.py | docker exec -i "$lab" sh -euc 'rm -rf /opt/rogue; mkdir -p /opt/rogue; tar -C /opt/rogue -xf -'
+tar -C src --exclude=__pycache__ -cf - rogue_sensor rogue_data/__init__.py rogue_data/scrub.py |
+    docker exec -i "$lab" sh -euc 'rm -rf /opt/rogue; mkdir -p /opt/rogue; tar -C /opt/rogue -xf -'
 docker exec -i "$lab" sh -euc '
     getent group rogue >/dev/null || groupadd --system rogue
     id rogue >/dev/null 2>&1 || useradd --system -g rogue -M -s /usr/sbin/nologin rogue

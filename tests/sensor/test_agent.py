@@ -15,8 +15,7 @@ from typing import Any
 
 import pytest
 
-from rogue_data.scrub import scrub
-from rogue_data.scrub_load import load
+from rogue_data.scrub import SCRUBBER_VERSION, scrub
 from rogue_sensor import agent as agent_mod
 from rogue_sensor import capture_proto as cp
 from rogue_sensor import cli
@@ -62,7 +61,7 @@ def reply(status: int = 200, body: Any = None, **headers: str) -> Response:
 
 
 def config() -> dict[str, Any]:
-    return {"limits": {}, "scrubber_version": load(allow_stub=False).version, "name_hmac_key": HMAC_KEY}
+    return {"limits": {}, "scrubber_version": SCRUBBER_VERSION, "name_hmac_key": HMAC_KEY}
 
 
 def enrolled(state_dir: Path, url: str = "http://localhost:8080") -> None:

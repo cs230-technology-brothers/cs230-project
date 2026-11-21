@@ -13,7 +13,7 @@ from typing import Any
 
 import pytest
 
-from rogue_data import scrub_load, scrub_stub
+from rogue_data import scrub as training_scrub
 from rogue_sensor import replay
 from rogue_sensor.client import (
     ClientError,
@@ -259,17 +259,6 @@ def test_a_readable_token_file_gets_a_warning(tmp_path: Path, capsys: pytest.Cap
     assert "readable by others" in capsys.readouterr().err
 
 
-def test_the_stub_must_be_allowed_and_a_missing_scrubber_exits_with_usage_error(
-    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str], tmp_path: Path
-) -> None:
-    def refuse(*, allow_stub: bool) -> Any:
-        raise scrub_load.ScrubberUnavailableError("rogue_data.scrub is not importable")
-
-    monkeypatch.setattr(replay, "load", refuse)
-    assert replay.main([str(tmp_path / "x.jsonl")]) == replay.EXIT_USAGE
-    assert "--allow-stub" in capsys.readouterr().err
-
-
 # -- URL rule -------------------------------------------------------------------------------------------------------
 
 
@@ -507,24 +496,18 @@ def test_the_client_imports_without_the_server_package_or_its_dependencies() -> 
     assert subprocess.run([sys.executable, "-c", code], check=False).returncode == 0
 
 
-def test_the_stub_is_one_module_for_both_sides() -> None:
+def test_the_sensor_side_and_the_server_redact_with_the_same_training_scrubber() -> None:
+    from rogue_sensor import cli
     from rogue_server import scrub as server_scrub
 
-    sensor_side = scrub_load.load(allow_stub=True)
-    if server_scrub.REAL:
-        pytest.skip("rogue_data.scrub is installed: both sides load the real one")
-    assert sensor_side.version == server_scrub.SCRUBBER_VERSION == scrub_stub.STUB_VERSION
-    assert sensor_side.kinds == server_scrub.KINDS == list(scrub_stub.STUB_PATTERNS)
-    assert server_scrub.scrub is scrub_stub.stub_scrub
-    sample = "token=abcdefgh1234 Bearer abcdefghijklmnopqrstuvwx AKIAIOSFODNN7EXAMPLE"
-    assert sensor_side.scrub(sample) == server_scrub.scrub(sample)
+    assert replay.scrub is cli.scrub is server_scrub.scrub is training_scrub.scrub
+    assert replay.SCRUBBER_VERSION == cli.SCRUBBER_VERSION == server_scrub.SCRUBBER_VERSION
+    assert list(training_scrub.PATTERNS) == server_scrub.KINDS
 
 
-def test_without_the_real_scrubber_the_stub_needs_allow_stub() -> None:
-    if scrub_load.load(allow_stub=True).real:
-        pytest.skip("rogue_data.scrub is installed")
-    with pytest.raises(scrub_load.ScrubberUnavailableError):
-        scrub_load.load(allow_stub=False)
+def test_the_replay_client_has_no_stub_scrubber_option() -> None:
+    with pytest.raises(SystemExit):
+        replay.parser().parse_args(["x.jsonl", "--allow-stub"])
 
 
 def test_the_cli_defaults_do_not_derive_kind_or_tty_from_the_labels() -> None:

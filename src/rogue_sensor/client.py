@@ -4,6 +4,7 @@ Dependency-free (`urllib`), so the client runs without the `server` dependency g
 the name HMAC key or any text; errors carry a status or a reason code only.
 """
 
+import contextlib
 import gzip
 import ipaddress
 import json
@@ -17,7 +18,7 @@ import urllib.request
 import uuid
 from collections.abc import Callable, Mapping
 from dataclasses import dataclass
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
 from typing import Any
 from urllib.parse import urlsplit
 
@@ -173,6 +174,7 @@ class Ingest:
         self.user_agent = USER_AGENT
         self.host: dict[str, Any] | None = state.load_host()
         self.config: dict[str, Any] | None = None
+        self.server_offset: timedelta | None = None  # server clock minus ours, from the last live reply
 
     # -- low level -------------------------------------------------------------------------------------------------
 
@@ -205,6 +207,18 @@ class Ingest:
             self.log(f"{method} {path}: {reason}, retrying in {delay:.1f}s")
             self.sleep(delay)
         raise ClientError(f"{method} {path} failed after {self.max_attempts} attempts ({reason})")
+
+    def _observe(self, data: Mapping[str, Any]) -> None:
+        """Note the server's clock from a live reply's `server_time` (config and batch replies carry it)."""
+        value = data.get("server_time")
+        if not isinstance(value, str):
+            return
+        with contextlib.suppress(ValueError, OverflowError):  # a malformed time leaves the last offset
+            self.server_offset = parse_time(value) - self.now()
+
+    def server_now(self) -> datetime:
+        """Our estimate of the server's clock: ours until a live reply has shown the offset."""
+        return self.now() + (self.server_offset or timedelta(0))
 
     def _token(self) -> str:
         if self.host is None:
@@ -254,6 +268,7 @@ class Ingest:
         if reply.status != 200:
             raise ClientError(f"/config failed ({reply.code()})")
         self.config = reply.json()
+        self._observe(self.config)
         self.state.save_config(self.config)
         return self.config
 
@@ -295,7 +310,9 @@ class Ingest:
         self._auth_failed(reply)
         if reply.status in (200, 202):
             self.state.drop_pending(batch_id)
-            return "sent", reply.json()
+            data = reply.json()
+            self._observe(data)
+            return "sent", data
         if reply.status in QUARANTINE_STATUSES:
             sessions, events = count_batch(body)
             self.state.quarantine(batch_id, reply.status, reply.code(), sessions=sessions, events=events)

@@ -23,6 +23,10 @@ MAX_REDACTION_COUNT = 4096
 ENVELOPE_SLACK = 2048  # bytes kept free for the batch envelope
 SCRUB_SLACK = 4096  # characters past the text limit that still go through the scrubber
 SURROGATES = re.compile("[\ud800-\udfff]")
+# The server refuses a whole batch whose `started_at` or event `ts` is more than a day ahead of its clock
+# (architecture.md section 4); times are capped an hour short of that, for clock drift between the check and the send.
+MAX_FUTURE = timedelta(days=1)
+FUTURE_MARGIN = timedelta(hours=1)
 
 
 @dataclass(frozen=True)
@@ -214,6 +218,33 @@ def envelope(
         "capture_stats": capture_stats,
         "sessions": sessions,
     }
+
+
+def future_ceiling(server_now: datetime) -> datetime:
+    """The latest time a batch may carry: below the server's one-day bound, with `FUTURE_MARGIN` to spare."""
+    return server_now + MAX_FUTURE - FUTURE_MARGIN
+
+
+def clamp_future(sessions: list[dict[str, Any]], ceiling: datetime) -> int:
+    """Cap every session and event time later than `ceiling` (a host clock far ahead of the server's), in place, so
+    the server stores the batch instead of refusing it; the batch's own `sent_at` keeps the host clock, so the skew
+    still shows on the host. Returns the number of times changed."""
+    capped = iso(ceiling)
+    changed = 0
+
+    def cap(holder: dict[str, Any], name: str) -> None:
+        nonlocal changed
+        value = holder.get(name)
+        if isinstance(value, str) and datetime.fromisoformat(value) > ceiling:
+            holder[name] = capped
+            changed += 1
+
+    for session in sessions:
+        cap(session, "started_at")
+        cap(session, "ended_at")
+        for event in session.get("events", []):
+            cap(event, "ts")
+    return changed
 
 
 def encode(batch: dict[str, Any]) -> bytes:

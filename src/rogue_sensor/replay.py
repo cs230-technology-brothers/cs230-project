@@ -22,8 +22,8 @@ from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
 
-from rogue_data.scrub_load import Scrubber, ScrubberUnavailableError, load
-from rogue_sensor.build import Builder, Limits, encode
+from rogue_data.scrub import SCRUBBER_VERSION, scrub
+from rogue_sensor.build import Builder, Limits, encode, future_ceiling
 from rogue_sensor.client import ClientError, Ingest, ReenrollRequiredError, Transport, UrllibTransport, check_url
 from rogue_sensor.inputs import ROW_KINDS, InputError, read_sessions
 from rogue_sensor.state import State, StateError
@@ -114,9 +114,6 @@ def parser() -> argparse.ArgumentParser:
     )
     p.add_argument("--enroll-token-file", type=Path, help=f"file holding the rge_ token (else ${ENROLL_ENV})")
     p.add_argument("--re-enroll", action="store_true", help="drop the stored host token and enroll again")
-    p.add_argument(
-        "--allow-stub", action="store_true", help="use the dev stub scrubber when rogue_data.scrub is not importable"
-    )
     p.add_argument("--seed", type=int, default=DEFAULT_SEED, help="seed of the retry jitter (default: %(default)s)")
     return p
 
@@ -163,7 +160,6 @@ def _tally(summary: Summary, outcome: str, response: dict[str, Any] | None) -> N
 def run(
     args: argparse.Namespace,
     *,
-    scrubber: Scrubber,
     transport: Transport | None = None,
     sleep: Callable[[float], None] = time.sleep,
     now: Callable[[], datetime] = lambda: datetime.now(UTC),
@@ -200,9 +196,9 @@ def run(
     if ingest.host is None:
         ingest.enroll(read_enroll_token(args.enroll_token_file, environ), SENSOR_VERSION)
     config = ingest.fetch_config()
-    if config.get("scrubber_version") != scrubber.version:
+    if config.get("scrubber_version") != SCRUBBER_VERSION:
         log(
-            f"warning: scrubber version {scrubber.version} differs from the server's {config.get('scrubber_version')}:"
+            f"warning: scrubber version {SCRUBBER_VERSION} differs from the server's {config.get('scrubber_version')}:"
             " the server will store these events as unscored"
         )
     if ingest.rotation_due():
@@ -210,6 +206,11 @@ def run(
         config = ingest.config or config
     assert ingest.host is not None
     host_id = ingest.host["host_id"]
+    server_now = ingest.server_now()
+    ceiling = future_ceiling(server_now)
+    for number, session in enumerate(sessions, 1):  # the server would refuse the whole batch (422): stop before it
+        if any(event.ts is not None and event.ts > ceiling for event in session.events):
+            raise InputError(f"session {number}: a 'ts' is more than a day ahead of the server clock")
 
     def deliver(batch_id: str, body: bytes, event_count: int) -> None:
         outcome, response = ingest.send_batch(batch_id, body)
@@ -227,11 +228,11 @@ def run(
     builder = Builder(
         host_id=host_id,
         sensor_version=SENSOR_VERSION,
-        scrubber_version=scrubber.version,
-        scrub=scrubber.scrub,
+        scrubber_version=SCRUBBER_VERSION,
+        scrub=scrub,
         hmac_key=config["name_hmac_key"],
         limits=Limits.from_config(config),
-        now=now(),
+        now=server_now,
         spacing=args.pace if args.pace > 0 else 1.0,
         tty=args.tty,
     )
@@ -246,17 +247,7 @@ def run(
 def main(argv: Sequence[str] | None = None) -> int:
     args = parser().parse_args(argv)
     try:
-        scrubber = load(allow_stub=args.allow_stub)
-    except ScrubberUnavailableError as error:
-        print(
-            f"error: {error}. Install the repo wheel that has it, or pass --allow-stub for the dev stub.",
-            file=sys.stderr,
-        )
-        return EXIT_USAGE
-    if not scrubber.real:
-        print(f"warning: using the dev stub scrubber ({scrubber.version}); not for real data", file=sys.stderr)
-    try:
-        summary = run(args, scrubber=scrubber)
+        summary = run(args)
     except ReenrollRequiredError as error:
         print(f"error: {error}", file=sys.stderr)
         return EXIT_REENROLL
