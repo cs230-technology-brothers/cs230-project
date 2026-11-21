@@ -8,17 +8,19 @@ lab:
 format:
     uv run ruff format
 
-# Fails if a notebook has outputs or execution counts (`just nb-strip` fixes it): outputs can hold data/local text
+# A notebook with outputs or execution counts fails (`just nb-strip` fixes it): outputs can hold data/local text
+# ruff format check, ruff check, ty and the notebook strip check
 lint:
     uv run ruff format --check
     uv run ruff check
     uv run --group authorship ty check
-    uv run nbstripout --keep-id --verify notebooks/*.ipynb
+    uv run nbstripout --keep-id --extra-keys metadata.language_info --verify notebooks/*.ipynb
 
 # Strip outputs, execution counts and all notebook metadata but kernelspec from notebooks/*.ipynb, in place
 nb-strip:
     uv run nbstripout --keep-id --extra-keys metadata.language_info notebooks/*.ipynb
 
+# Run all tests, with the authorship dependency group
 test:
     uv run --group authorship pytest
 
@@ -54,16 +56,16 @@ models-manifest tag="":
 authorship-predict *args:
     uv run --group authorship python -m rogue_authorship predict "$@"
 
-# Train a config's models into runs/authorship/<timestamp>/, e.g. `just authorship-train
-# configs/authorship/distilbert.toml` (`--smoke`: a few minutes; `--run <name>`: resume a run; `--stages
-# evaluate,audit`: redo stages; `--set section.key=value`); the config comes first. See docs/training.md
+# The config comes first, then `--smoke` (a few minutes), `--run <name>` (resume a run), `--stages evaluate,audit`
+# (redo stages), `--set section.key=value`. See docs/training.md
+# Train a config into runs/authorship/<timestamp>/, e.g. `just authorship-train configs/authorship/distilbert.toml`
 [positional-arguments]
 authorship-train config *args:
     @case "$1" in -*) echo "usage: just authorship-train <config.toml> [--smoke] [--run <name>] [--stages a,b] [--set k=v]" >&2; exit 2;; esac
     uv run --group authorship python -m rogue_authorship train "$@"
 
-# Liu & Buford replication into runs/replication/<timestamp>/, e.g. `just liu-buford-train
-# configs/authorship/liu_buford.toml`; the config comes first, then the flags of authorship-train
+# The config comes first, then the flags of authorship-train
+# Liu & Buford replication into runs/replication/<timestamp>/, e.g. `just liu-buford-train configs/authorship/liu_buford.toml`
 [positional-arguments]
 liu-buford-train config *args:
     @case "$1" in -*) echo "usage: just liu-buford-train <config.toml> [--smoke] [--run <name>] [--stages a,b] [--set k=v]" >&2; exit 2;; esac
@@ -78,8 +80,8 @@ authorship-audit run *args:
 authorship-compare run_a run_b:
     uv run --group authorship python -m rogue_authorship compare {{run_a}} {{run_b}}
 
-# Rebuild a run's training views (commands.parquet, windows.parquet) from the raw tables of `just data`:
-# [run or release tag] [--out dir]
+# Writes commands.parquet and windows.parquet
+# Rebuild a run's training views from the raw tables of `just data`: [run or release tag] [--out dir]
 authorship-views *args:
     uv run --group authorship python -m rogue_authorship views {{args}}
 
