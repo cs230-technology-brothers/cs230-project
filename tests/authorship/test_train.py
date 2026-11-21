@@ -138,10 +138,80 @@ def test_a_resume_refuses_models_fit_on_other_views(run, config, capsys):
     with pytest.raises(ValueError, match="fit on other views"):
         run(config, ["evaluate"])
     (run_dir / pipeline.VIEWS_USED).write_text(json.dumps(used | {"fit": {}}))  # fit before records were kept
+    with pytest.raises(ValueError, match="commands__tfidf was fit on other views"):  # adopted from its predictions
+        run(config)
+    assert json.loads((run_dir / pipeline.VIEWS_USED).read_text())["fit"]["commands__tfidf"] == current
+    for unit in ["commands", "windows"]:
+        (run_dir / f"tfidf_{unit}.joblib").unlink()
     capsys.readouterr()
-    run(config)  # a plain resume (explicit --stages re-score anyway)
-    assert "evaluate: commands__length was scored on other views, re-scoring" in capsys.readouterr().out
+    run(config)  # a plain resume refits them (explicit --stages re-score anyway)
+    out = capsys.readouterr().out
+    assert "baselines: commands__tfidf fit" in out
+    assert "evaluate: commands__length was scored on other views, re-scoring" in out
     assert json.loads((run_dir / pipeline.VIEWS_USED).read_text())["scored"]["commands__length"] != current
+
+
+def test_a_session_adopts_records_for_what_it_finds_without_one(run, config, capsys):
+    """A run from before views_used.json: its models and predictions are recorded with the views a session finds,
+    and a change of the views after that is caught."""
+    run_dir = run(config)
+    (run_dir / pipeline.VIEWS_USED).unlink()
+    capsys.readouterr()
+    run(config)
+    assert "recorded 2 trained model(s) and 12 saved prediction(s) found without a record" in capsys.readouterr().out
+    used = json.loads((run_dir / pipeline.VIEWS_USED).read_text())
+    current = pipeline.views_sha256(run_dir)
+    assert set(used["fit"]) == {"commands__tfidf", "windows__tfidf"} and set(used["fit"].values()) == {current}
+    assert len(used["scored"]) == 12 and set(used["scored"].values()) == {current}
+    commands = pd.read_parquet(run_dir / "commands.parquet")
+    commands.loc[commands.index[0], "text"] += " changed"
+    commands.to_parquet(run_dir / "commands.parquet", index=False)
+    with pytest.raises(ValueError, match="commands__tfidf was fit on other views"):
+        run(config)
+
+
+def test_refusals_come_before_anything_is_refit_or_rescored(run, config):
+    """The views of every model the stages keep are checked before the first fit or score."""
+    run_dir = run(config)
+    used = json.loads((run_dir / pipeline.VIEWS_USED).read_text())
+    commands = pd.read_parquet(run_dir / "commands.parquet")
+    commands.loc[commands.index[0], "text"] += " changed"
+    commands.to_parquet(run_dir / "commands.parquet", index=False)
+    # as if commands__tfidf were refit and re-scored on the new views: only windows__tfidf is stale
+    now = pipeline.views_sha256(run_dir)
+    used["fit"]["commands__tfidf"] = now
+    used["scored"] = {k: now for k in used["scored"]}
+    (run_dir / pipeline.VIEWS_USED).write_text(json.dumps(used))
+    (run_dir / "tfidf_commands.joblib").unlink()
+    before = mtimes(run_dir)
+    with pytest.raises(ValueError, match="windows__tfidf was fit on other views"):
+        run(config)
+    with pytest.raises(ValueError, match="windows__tfidf was fit on other views"):
+        run(config, ["evaluate"])
+    after = mtimes(run_dir)
+    assert not (run_dir / "tfidf_commands.joblib").exists()  # not refit
+    assert {p for p in before if before[p] != after[p]} <= {
+        p for p in before if p.name in ("config.json", "config.resolved.toml", "meta.json")
+    }
+
+
+def test_evaluate_refuses_an_untrained_model_before_scoring(run, config):
+    run_dir = run(config)
+    (run_dir / "tfidf_windows.joblib").unlink()
+    (run_dir / "predictions" / "windows__tfidf.parquet").unlink()
+    results = (run_dir / "results.csv").read_bytes()
+    with pytest.raises(FileNotFoundError, match="windows__tfidf is not trained"):
+        run(config, ["evaluate"])
+    assert (run_dir / "results.csv").read_bytes() == results
+
+
+def test_dev_without_both_labels_is_refused_before_fitting(run, config, capsys):
+    config = cfg.load(
+        cfg.CONFIGS / "distilbert.toml", [*SETS, "data.fractions={train = 0.97, dev = 0.01, test = 0.02}"]
+    )
+    with pytest.raises(ValueError, match="dev needs human and AI rows .*checked before fitting"):
+        run(config)
+    assert "===== baselines" not in capsys.readouterr().out
 
 
 def test_a_fit_refuses_state_started_on_other_views(run, config, monkeypatch):
@@ -221,7 +291,10 @@ def test_compare(run, config, capsys):
     shutil.copytree(b, b.parent / "c")
     windows = pd.read_parquet(b / "windows.parquet")
     windows.assign(split=windows["split"].iloc[::-1].to_numpy()).to_parquet(b.parent / "c" / "windows.parquet")
-    with pytest.raises(ValueError, match="views"):
+    with pytest.raises(ValueError, match=r"c's results were scored on other views \(commands__comment, "):
+        pipeline.compare(str(a), str(b.parent / "c"))  # views_used.json: the results are not of these views
+    (b.parent / "c" / pipeline.VIEWS_USED).unlink()  # a run from before the record
+    with pytest.raises(ValueError, match=r"their views \(commands/windows rows and split\) differ"):
         pipeline.compare(str(a), str(b.parent / "c"))
 
 

@@ -263,11 +263,11 @@ class Pipeline:
                 f"{str(self.views_hash())[:12]}): start a new run"
             )
 
-    def check_state(self, model: models.Model) -> None:
+    def check_state(self, model: models.Model, record: bool = True) -> None:
         """Refuse a model's leftover training state (checkpoints, mlm/, tokenizer/) started on other views.
 
-        A path is recorded with the views when a fit starts without it; a path left by a run from before these
-        records passes, as models do in check_fit_views.
+        A path is recorded with the views when a fit starts without it (record); a path left by a run from before
+        these records passes, as models do in check_fit_views.
         """
         used = self.views_used()
         state = used.setdefault("state", {})
@@ -280,7 +280,60 @@ class Pipeline:
                     f"{name}/ in {self.run_dir} was started on other views than the current ones (views_sha256 "
                     f"{was[:12]}, now {str(self.views_hash())[:12]}): delete it or start a new run"
                 )
+        if record:
+            (self.run_dir / VIEWS_USED).write_text(json.dumps(used, indent=2, sort_keys=True) + "\n")
+
+    def adopt_views(self) -> None:
+        """Give the trained models and saved predictions a session finds without a views_used.json record (runs from
+        before it) one, as fingerprints.json is adopted, so that later changes of the views are caught. Predictions get
+        the current views; a model gets its predictions' record (it was fit no later than they were scored), else the
+        current views. Called at the start of a session whose views were already there."""
+        used = self.views_used()
+        everything = [*self.instances("baselines"), *self.instances("models")]
+        keys = {f"{model.unit}__{model.name}": model for model in everything}
+        scored = [
+            k for k in keys if k not in used["scored"] and (self.run_dir / "predictions" / f"{k}.parquet").exists()
+        ]
+        fit = [k for k, model in keys.items() if k not in used["fit"] and model.path(self.run_dir) is not None]
+        fit = [k for k in fit if keys[k].trained(self.run_dir)]
+        if not scored and not fit:
+            return
+        for key in scored:
+            used["scored"][key] = self.views_hash()
+        for key in fit:
+            used["fit"][key] = used["scored"].get(key, self.views_hash())
         (self.run_dir / VIEWS_USED).write_text(json.dumps(used, indent=2, sort_keys=True) + "\n")
+        print(
+            f"{VIEWS_USED}: recorded {len(fit)} trained model(s) and {len(scored)} saved prediction(s) "
+            "found without a record"
+        )
+
+    def preflight(self, stages: list[str], force: bool) -> None:
+        """Before the first fit or score of a session: every unit's dev holds both labels (the thresholds need them),
+        and the requested stages find no model they keep, and no state a fit would reuse, from other views, nor a model
+        evaluate needs that nothing trains. A refusal then comes before anything is refit or re-scored."""
+        for unit in UNITS:
+            frame = pd.read_parquet(self.run_dir / f"{unit}.parquet", columns=["split", "label"])
+            if frame.loc[frame["split"] == "dev", "label"].nunique() < 2:
+                raise ValueError(f"{unit}: dev needs human and AI rows to set the thresholds (checked before fitting)")
+        refit = set()
+        for stage in [s for s in ("baselines", "models") if s in stages]:
+            for model in self.instances(stage):
+                key = f"{model.unit}__{model.name}"
+                if model.trained(self.run_dir) and not (force and stage == "baselines"):
+                    self.check_fit_views(key)
+                else:
+                    refit.add(key)
+                    self.check_state(model, record=False)
+        if "evaluate" in stages:
+            for model in [*self.instances("baselines"), *self.instances("models")]:
+                key = f"{model.unit}__{model.name}"
+                if key in refit:
+                    continue
+                if model.trained(self.run_dir):
+                    self.check_fit_views(key)
+                elif not (self.run_dir / "predictions" / f"{key}.parquet").exists():
+                    raise FileNotFoundError(f"{key} is not trained: run its fit stage first")
 
     def has_views(self) -> bool:
         return all((self.run_dir / f"{unit}.parquet").exists() for unit in UNITS)
@@ -383,14 +436,20 @@ class Pipeline:
         session = {"started": now(), "argv": sys.argv[1:], "stages": stages or STAGES}
         print(f"run dir: {self.run_dir} | git {self.flat.get('git')} | seed {self.config['seed']}", flush=True)
         try:
-            for stage in [s for s in STAGES if stages is None or s in stages]:
+            if self.has_views():  # views a session builds are new: what it finds was not made from them
+                self.adopt_views()
+            requested, checked = [s for s in STAGES if stages is None or s in stages], False
+            for stage in requested:
                 if stage != "views" and not self.has_views():
                     print("===== views (missing: built first)", flush=True)
                     seed_everything(self.config["seed"])
                     self.views(force=False)
+                force = stages is not None
+                if stage in ("baselines", "models", "evaluate") and not checked:
+                    self.preflight(requested, force)
+                    checked = True
                 print(f"===== {stage}", flush=True)
                 seed_everything(self.config["seed"])
-                force = stages is not None
                 if stage == "views":
                     self.views(force)
                 elif stage in ("baselines", "models"):
@@ -461,6 +520,10 @@ def compare(run_a: str, run_b: str) -> pd.DataFrame:
     """Two runs' metrics side by side; refuses runs built from different data or views."""
     dirs = [resolve_run(run_a), resolve_run(run_b)]
     flats = [configs.read_run(d) for d in dirs]
+    for d in dirs:  # views_used.json: the views each model's results were scored on
+        scored = json.loads((d / VIEWS_USED).read_text())["scored"] if (d / VIEWS_USED).exists() else {}
+        if (now := views_sha256(d)) and (stale := sorted(k for k, used in scored.items() if used != now)):
+            raise ValueError(f"cannot compare: {d.name}'s results were scored on other views ({', '.join(stale)})")
     for what, values in [
         ("raw data (data_sha256)", [data_hash(f) for f in flats]),
         ("views (commands/windows rows and split)", [views_sha256(d) for d in dirs]),
