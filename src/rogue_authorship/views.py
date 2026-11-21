@@ -78,8 +78,11 @@ def raw_files(config: dict, data_dir: Path) -> list[Path]:
     """The built raw tables in data_dir/{processed,local}/, except BASELINE sources.
 
     If the config lists the run's `sources`, only theirs, and FileNotFoundError names any that are missing.
-    ValueError if a source read has a table in both dirs (which one a run read would be unclear).
+    ValueError if a source read has a table in both dirs (which one a run read would be unclear), or a table read is
+    named after no declared source (config.source_ids(): a stray or backup file, which no restriction check covers).
     """
+    from rogue_authorship import config as configs
+
     data_dir = Path(data_dir)
     files = [f for d in DATA_DIRS for f in sorted((data_dir / d).glob("*.parquet")) if f.stem not in config["BASELINE"]]
     if "sources" in config:
@@ -96,7 +99,23 @@ def raw_files(config: dict, data_dir: Path) -> list[Path]:
         raise ValueError(f"tables in more than one of {data_dir}/{{{','.join(DATA_DIRS)}}}/: {', '.join(both)}")
     if not files:
         raise FileNotFoundError(f"no raw tables in {data_dir}/{{{','.join(DATA_DIRS)}}}/; {HELP}")
+    if unknown := sorted(set(stems) - configs.source_ids()):
+        raise ValueError(
+            f"tables in {data_dir} named after no source in rogue_data/sources/: {', '.join(unknown)}; move them out, "
+            "or list the sources to read in the config's data.sources"
+        )
     return files
+
+
+def check_file_sources(files: list[Path]) -> None:
+    """ValueError unless every row of each table has its file's stem as `source` (a copy of another source's table
+    under a new name would put its rows in twice)."""
+    db = duckdb.connect(config=DUCKDB)
+    query = "select distinct filename, source from read_parquet($files, filename = true, union_by_name = true)"
+    found = db.execute(query, {"files": [str(f) for f in files]}).fetchall()
+    wrong = sorted(f"{Path(name).name} ({source})" for name, source in found if source != Path(name).stem)
+    if wrong:
+        raise ValueError(f"tables whose `source` is not their file's name: {', '.join(wrong)}")
 
 
 def data_sha256(config: dict, data_dir: Path) -> dict[str, str]:
@@ -196,6 +215,9 @@ def check_eval_only(config: dict, files: list[Path], rows: pd.DataFrame) -> None
     if "sources" in config:
         print(f"EVAL_ONLY source(s) not in the run's sources, left out: {', '.join(absent)}", flush=True)
         return
+    if config["SMOKE"]:  # smoke numbers mean nothing: a clone without a table (issue #60) can still smoke-test
+        print(f"smoke: EVAL_ONLY source(s) without usable rows here, left out: {', '.join(absent)}", flush=True)
+        return
     tables = {f.stem for f in files}
     named = ", ".join(s if s in tables else f"{s} (no raw table)" for s in absent)
     raise FileNotFoundError(
@@ -207,22 +229,31 @@ def check_eval_only(config: dict, files: list[Path], rows: pd.DataFrame) -> None
 def load_rows(config: dict, data_dir: Path) -> pd.DataFrame:
     """Step 1: every usable row of raw_files(), at most MAX_AI_TRAJECTORIES per AI source (by SALT, not SEED); with
     SMOKE, SMOKE_FRAC of each source's trajectories (seeded). A source the config lists must have usable rows, and
-    so must an EVAL_ONLY one (check_eval_only())."""
+    so must an EVAL_ONLY one (check_eval_only()). The smoke sample keeps at least one trajectory of every source."""
     files = raw_files(config, data_dir)
+    print(f"reading the raw tables of {len(files)} source(s): {', '.join(f.stem for f in files)}", flush=True)
+    check_file_sources(files)
     rows = read_raw(files, config.get("MAX_AI_TRAJECTORIES"), config["SALT"])
-    if rows.groupby("trajectory_id")["source"].nunique().max() != 1:
-        raise ValueError("trajectory ids collide across sources")
-    if rows.groupby(["source", "trajectory_id"])["author"].nunique().max() != 1:
-        raise ValueError("mixed-author trajectory")
     empty = sorted(set(config.get("sources", [])) - set(rows["source"].unique()))
     if empty:
         raise ValueError(f"listed source(s) {', '.join(empty)} have no usable rows (see read_raw's filters)")
     check_eval_only(config, files, rows)
+    if rows.empty:
+        raise ValueError("the tables read have no usable rows (see read_raw's filters)")
+    if rows.groupby("trajectory_id")["source"].nunique().max() != 1:
+        raise ValueError("trajectory ids collide across sources")
+    if rows.groupby(["source", "trajectory_id"])["author"].nunique().max() != 1:
+        raise ValueError("mixed-author trajectory")
     if config["SMOKE"]:
         trajectories = rows[["source", "trajectory_id"]].drop_duplicates()
         keep = trajectories.groupby("source").sample(frac=config["SMOKE_FRAC"], random_state=config["SEED"])
+        dropped = trajectories[~trajectories["source"].isin(keep["source"])]  # too few for one at SMOKE_FRAC
+        keep = pd.concat([keep, dropped.groupby("source").sample(n=1, random_state=config["SEED"])])
         rows = rows.merge(keep).reset_index(drop=True)
     return rows
+
+
+CLEAN_CHUNK = 10_000  # rows per task of clean_rows' process pool (a test lowers it to run the pool)
 
 
 def _clean_all(commands: pd.Series, config: dict) -> list[str | None]:
@@ -234,11 +265,12 @@ def _clean_all(commands: pd.Series, config: dict) -> list[str | None]:
 def clean_rows(rows: pd.DataFrame, config: dict, workers: int | None = None) -> pd.DataFrame:
     """Step 2: each command through clean(); commands it drops (a mask, or nothing left) are removed.
 
-    The rows are cleaned 10,000 at a time, each distinct command among them once, in `workers` processes (default: all
-    CPUs) when the config scrubs. Not each distinct command of the whole table once: finding those takes more memory
-    than the table does, and saves little, because the long commands are the ones that do not repeat.
+    The rows are cleaned CLEAN_CHUNK at a time, each distinct command among them once, in `workers` processes (default:
+    all CPUs) when the config scrubs and there is more than one chunk. Not each distinct command of the whole table
+    once: finding those takes more memory than the table does, and saves little, because the long commands are the
+    ones that do not repeat.
     """
-    chunks = [rows["command"].iloc[i : i + 10_000] for i in range(0, len(rows), 10_000)]
+    chunks = [rows["command"].iloc[i : i + CLEAN_CHUNK] for i in range(0, len(rows), CLEAN_CHUNK)]
     if config.get("SCRUBBER_VERSION") and len(chunks) > 1:
         with ProcessPoolExecutor(workers, mp_context=multiprocessing.get_context("spawn")) as pool:
             cleaned = [c for chunk in pool.map(_clean_all, chunks, [config] * len(chunks)) for c in chunk]
@@ -261,9 +293,8 @@ def split_rows(rows: pd.DataFrame, config: dict) -> pd.DataFrame:
     for source, prefix in TITLE_LINKED.items():
         titled |= rows["source"].eq(source) & rows["group"].str.startswith(prefix).fillna(False).astype(bool)
     namespace = {s: ns for ns, members in config["NAMESPACES"].items() for s in members}
-    rows["group"] = (
-        rows["source"].map(lambda s: namespace.get(s, s)) + ":" + rows["group"].str.lower().str.replace("/", "__")
-    )
+    group = rows["group"].astype("str")  # an all-null column (one-command sources only) is read as object
+    rows["group"] = rows["source"].map(lambda s: namespace.get(s, s)) + ":" + group.str.lower().str.replace("/", "__")
     node = rows["source"] + "/" + rows["trajectory_id"]
     one_command = rows.groupby("source")["trajectory_id"].agg(lambda t: t.is_unique)
     keyed = rows.assign(node=node, command=rows["command"].where(rows["source"].isin(one_command[one_command].index)))
@@ -314,16 +345,15 @@ def split_rows(rows: pd.DataFrame, config: dict) -> pd.DataFrame:
 
     first = ~node.duplicated()  # a trajectory's rows share a split
     check_links(links, dict(zip(node[first], rows.loc[first, "split"], strict=True)))
-    if rows.loc[rows["split"].isin(["train", "dev"]), "source"].isin(config["EVAL_ONLY"]).any():
-        raise ValueError("an EVAL_ONLY source has train or dev rows")
     return rows
 
 
 def check_links(links: list[tuple[str, str]], split_of: dict[str, str]) -> None:
     """Every linked value (a group, task, title, one-command text or instance) is on one side; eval_only counts as test.
 
-    Checks the split against the links themselves rather than against the components made from them, so a bug in the
-    linking cannot pass. `split_of` maps each `source/trajectory_id` node to its split.
+    Checks the split against the list of links rather than against the components made from it, so a bug in the
+    union-find or in the side assignment cannot pass; a link that split_rows() fails to build is not seen here.
+    `split_of` maps each `source/trajectory_id` node to its split.
     """
     if not split_of:
         raise ValueError("no rows to split")

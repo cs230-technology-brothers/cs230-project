@@ -334,3 +334,85 @@ def test_code_sha256_records_the_scrubber_version():
     assert legacy["SCRUBBER_VERSION"] == code["scrub"]
     assert "scrub" not in views.code_changed(legacy["code_sha256"], code)
     assert views.code_changed(code | {"scrub": "0" * 64}, code) == ["scrub"]
+
+
+def test_tables_must_be_named_after_their_source(data_dir, capsys):
+    capsys.readouterr()
+    views.load_rows(CONFIG, data_dir)
+    assert "reading the raw tables of 3 source(s): held, hum, bot" in capsys.readouterr().out
+    unsourced = CONFIG | {"EVAL_ONLY": []}
+    del unsourced["sources"]
+    stray = data_dir / "local" / "stray.parquet"  # no source module: no restriction check would cover it
+    write_source(stray, "stray", [("s", 0, "ls", "human", {})])
+    with pytest.raises(ValueError, match="named after no source in rogue_data/sources/: stray"):
+        views.load_rows(unsourced, data_dir)
+    assert [f.stem for f in views.raw_files(CONFIG, data_dir)] == ["held", "hum", "bot"]  # not read: not checked
+    stray.unlink()
+    backup = data_dir / "processed" / "hum.bak.parquet"  # its rows would be read twice
+    backup.write_bytes((data_dir / "processed" / "hum.parquet").read_bytes())
+    with pytest.raises(ValueError, match="named after no source .*: hum.bak"):
+        views.load_rows(unsourced, data_dir)
+    backup.rename(data_dir / "processed" / "ops.parquet")  # a declared name, another source's rows
+    with pytest.raises(ValueError, match=r"tables whose `source` is not their file's name: ops.parquet \(hum\)"):
+        views.load_rows(unsourced, data_dir)
+
+
+def test_tables_without_usable_rows_get_their_own_error(tmp_path):
+    data = tmp_path / "data"
+    write_source(data / "processed" / "hum.parquet", "hum", [("h", 0, "ls", "unknown", {})])
+    config = CONFIG | {"EVAL_ONLY": [], "BASELINE": []}
+    del config["sources"]
+    with pytest.raises(ValueError, match="the tables read have no usable rows"):
+        views.load_rows(config, data)
+    with pytest.raises(ValueError, match=r"listed source\(s\) hum have no usable rows"):
+        views.load_rows(config | {"sources": ["hum"]}, data)
+
+
+def test_smoke_keeps_a_trajectory_of_every_source_and_tolerates_absent_eval_only(data_dir, capsys):
+    config = CONFIG | {"SMOKE": True, "SMOKE_FRAC": 0.01, "EVAL_ONLY": ["held", "ops"]}  # ops has no table
+    del config["sources"]
+    with pytest.raises(FileNotFoundError, match=r"no usable rows for EVAL_ONLY source\(s\) ops \(no raw table\)"):
+        views.load_rows(config | {"SMOKE": False}, data_dir)  # a full run stays strict
+    capsys.readouterr()
+    rows = views.load_rows(config, data_dir)
+    assert "smoke: EVAL_ONLY source(s) without usable rows here, left out: ops" in capsys.readouterr().out
+    assert rows.groupby("source")["trajectory_id"].nunique().to_dict() == {"bot": 1, "held": 1, "hum": 1}
+    half = views.load_rows(config | {"SMOKE_FRAC": 0.5, "EVAL_ONLY": ["held"]}, data_dir)  # each source has enough
+    full = views.load_rows(config | {"SMOKE": False, "EVAL_ONLY": ["held"]}, data_dir)
+    trajectories = full[["source", "trajectory_id"]].drop_duplicates()
+    expected = trajectories.groupby("source").sample(frac=0.5, random_state=0)
+    pd.testing.assert_frame_equal(half, full.merge(expected).reset_index(drop=True))  # the sample as before
+
+
+def test_split_rows_takes_sources_without_groups(tmp_path):
+    data = tmp_path / "data"
+    rows = [(f"n{i}", 0, f"ls dir{i}", "human", {}) for i in range(8)]
+    write_source(data / "processed" / "hum.parquet", "hum", rows)
+    table = pq.read_table(data / "processed" / "hum.parquet")
+    pq.write_table(
+        table.set_column(table.schema.get_field_index("group"), "group", pa.nulls(8, pa.string())),
+        data / "processed" / "hum.parquet",
+    )
+    config = CONFIG | {"EVAL_ONLY": [], "sources": ["hum"]}
+    loaded = views.load_rows(config, data)
+    assert loaded["group"].isna().all()
+    out = views.split_rows(views.clean_rows(loaded, config), config)
+    assert out["group"].isna().all() and out["split"].notna().all()
+
+
+def test_the_process_pool_cleans_as_clean_does(monkeypatch):
+    """Every full build scrubs CLEAN_CHUNK rows per task in spawned processes: here 7 rows per task."""
+    from rogue_authorship.text import clean
+
+    monkeypatch.setattr(views, "CLEAN_CHUNK", 7)
+    pools, pool = [], views.ProcessPoolExecutor
+    monkeypatch.setattr(views, "ProcessPoolExecutor", lambda *a, **k: pools.append(k) or pool(*a, **k))
+    commands = [f"cat /home/user{i % 9}/notes.txt # {i % 5}" for i in range(40)] + ["MINI_SWE_AGENT_FINAL_OUTPUT", ""]
+    rows = pd.DataFrame({"command": commands, "n": range(len(commands))})
+    config = {"SCRUBBER_VERSION": SCRUBBER_VERSION, "MAX_CMD_CHARS": 300, "masks": CONFIG["masks"]}
+    out = views.clean_rows(rows, config, workers=2)
+    serial = [clean(c, config) for c in commands]
+    expected = rows.assign(command=serial)[[c is not None for c in serial]].reset_index(drop=True)
+    pd.testing.assert_frame_equal(out, expected)
+    assert out["command"].iloc[0] == "cat /home/<REDACTED:home_user>/notes.txt # 0" and len(out) == 40
+    assert len(pools) == 1 and pools[0]["mp_context"].get_start_method() == "spawn"
