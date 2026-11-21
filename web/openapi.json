@@ -4933,6 +4933,17 @@
             ],
             "title": "Cusum Threshold"
           },
+          "k": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "K"
+          },
           "margin": {
             "anyOf": [
               {

@@ -66,7 +66,7 @@ function Detection({
 }) {
   const strip = useStrip(s?.id ?? 0);
   const d = a?.snapshot ?? s?.score ?? null;
-  const scale = traceScale(cal);
+  const scale = traceScale(cal, d);
   const items = strip.data?.items ?? [];
   const cross = crossings(items, scale);
   return (
@@ -145,7 +145,7 @@ export function TechnicalDrawer({
       <Detection a={a} s={s} cal={cal} />
       <Group title="Calibration">
         <Facts>
-          <Fact k="k">{num(snap?.k ?? cal?.k)}</Fact>
+          <Fact k="k">{num(snap?.k ?? score?.k ?? cal?.k)}</Fact>
           <Fact k="n_min">{num(score?.n_min ?? cal?.n_min)}</Fact>
           <Fact k="κ">{num(snap?.kappa ?? cal?.kappa)}</Fact>
           <Fact k="clip">{num(cal?.clip)}</Fact>

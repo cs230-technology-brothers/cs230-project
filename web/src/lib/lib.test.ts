@@ -40,6 +40,21 @@ describe("threshold-normalised trace axis", () => {
     expect(rollingX(0, s)).toBeLessThan(RULE);
     expect(rollingX(3, s)).toBeGreaterThan(RULE);
   });
+  it("takes the levels of the policy the session was judged under, not the calibration's", () => {
+    const conservative = traceScale(CALIBRATION, {
+      rolling_threshold: 0,
+      cusum_threshold: 30,
+      a_ref: 6,
+      n_min: 8,
+      k: 20,
+    });
+    expect(conservative).toMatchObject({ tr: 0, h: 30, aRef: 6, nMin: 8, k: 20 });
+    expect(conservative.clip).toBe(CALIBRATION.clip);
+    expect(rollingX(0, conservative)).toBe(RULE);
+    expect(traceScale(CALIBRATION, { rolling_threshold: null }).tr).toBe(
+      CALIBRATION.rolling_threshold,
+    );
+  });
   it("finds crossings in both directions", () => {
     const pts = [0, 2, 0.5].map((r, i) => ({
       seq: i + 1,

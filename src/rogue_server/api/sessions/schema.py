@@ -52,6 +52,9 @@ class SessionScore(BaseModel):
     cusum_threshold: float | None
     n_min: int | None
     a_ref: float | None
+    # The window `k` of the policy the score was judged under (the calibration's for the implicit Balanced); null
+    # without a calibration. The thresholds above and the trace of the strip and events use the same policy.
+    k: int | None = None
     # (rolling_max - rolling_threshold) / (a_ref - rolling_threshold); null without a calibration or a rolling max
     margin: float | None
 

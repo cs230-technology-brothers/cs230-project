@@ -191,8 +191,8 @@ def update_rule(engine: Engine, rule_id: str, body: UpdateRule, actor: Actor) ->
         changed = [f for f, v in new.items() if getattr(old, f) != v]
         if changed:
             merged = {**old._asdict(), **new}
-            # Turning a rule on starts it from now: events that happened while it was off are not sent.
-            restart = "enabled" in changed and merged["enabled"]
+            # Turning a rule on, or changing what it matches, starts it from now: older events are not sent.
+            restart = merged["enabled"] and not {"enabled", "min_severity", "group_id", "events"}.isdisjoint(changed)
             conn.execute(
                 text(
                     "UPDATE notification_rules SET name = :name, enabled = :enabled, recipients = :recipients,"

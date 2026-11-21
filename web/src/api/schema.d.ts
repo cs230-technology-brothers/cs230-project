@@ -2579,6 +2579,8 @@ export interface components {
             cusum_max: number | null;
             /** Cusum Threshold */
             cusum_threshold: number | null;
+            /** K */
+            k?: number | null;
             /** Margin */
             margin: number | null;
             /** Mean Logodds */

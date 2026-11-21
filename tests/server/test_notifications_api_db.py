@@ -229,6 +229,22 @@ def test_turning_a_rule_on_starts_it_from_now(mail: AuthApp) -> None:
     assert mail.q("SELECT active_since > now() - interval '1 minute' AS fresh FROM notification_rules")[0].fresh
 
 
+def test_widening_an_enabled_rule_starts_it_from_now_too(mail: AuthApp) -> None:
+    who = mail.signed_in("admin")
+    made = create(mail, who, enabled=True, min_severity="high")
+    path = f"{RULES}/{made['id']}"
+    for change in ({"min_severity": "low"}, {"events": ["opened", "reopened"]}, {"events": ["opened"]}):
+        mail.q("UPDATE notification_rules SET active_since = now() - interval '2 days' WHERE id = :i", i=made["id"])
+        assert mail.send(who[0], "PATCH", path, who[1], change).status_code == 200
+        fresh = mail.q("SELECT active_since > now() - interval '1 minute' AS fresh FROM notification_rules")[0].fresh
+        assert fresh, change
+    mail.q("UPDATE notification_rules SET active_since = now() - interval '2 days' WHERE id = :i", i=made["id"])
+    mail.send(who[0], "PATCH", path, who[1], {"name": unique(), "include_commands": True})
+    assert mail.q("SELECT active_since < now() - interval '1 day' AS old FROM notification_rules")[
+        0
+    ].old  # not matching
+
+
 def test_a_rule_is_deleted(mail: AuthApp) -> None:
     who = mail.signed_in("admin")
     made = create(mail, who)

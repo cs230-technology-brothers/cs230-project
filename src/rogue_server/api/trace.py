@@ -2,6 +2,7 @@
 
 The same definition as the worker's session statistic (architecture.md section 5): log-odds clipped to ±`clip`, a
 rolling mean over the last `k` kept commands and CUSUM `S_n = max(0, S_{n-1} + l_n - kappa)`, in `(seq, part)` order.
+The caller passes the `k` and `kappa` of the policy the session was scored under.
 """
 
 from collections import deque

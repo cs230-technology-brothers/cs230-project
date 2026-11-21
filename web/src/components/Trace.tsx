@@ -23,15 +23,28 @@ export type TraceScale = {
   nMin: number;
 };
 
-export function traceScale(cal: S["CalibrationSummary"] | null | undefined): TraceScale {
+/** The levels a session was judged against: the policy snapshot of an alert or the score row of a session. */
+export type Judged = {
+  rolling_threshold?: number | null;
+  cusum_threshold?: number | null;
+  a_ref?: number | null;
+  n_min?: number | null;
+  k?: number | null;
+};
+
+/** The axis scale: the active calibration's clip, with the levels of the policy the session was judged under. */
+export function traceScale(
+  cal: S["CalibrationSummary"] | null | undefined,
+  judged?: Judged | null,
+): TraceScale {
   const clip = cal?.clip ?? 10;
   return {
-    tr: cal?.rolling_threshold ?? null,
-    h: cal?.cusum_threshold ?? null,
-    aRef: cal?.a_ref ?? clip,
+    tr: judged?.rolling_threshold ?? cal?.rolling_threshold ?? null,
+    h: judged?.cusum_threshold ?? cal?.cusum_threshold ?? null,
+    aRef: judged?.a_ref ?? cal?.a_ref ?? clip,
     clip,
-    k: cal?.k ?? 10,
-    nMin: cal?.n_min ?? 5,
+    k: judged?.k ?? cal?.k ?? 10,
+    nMin: judged?.n_min ?? cal?.n_min ?? 5,
   };
 }
 

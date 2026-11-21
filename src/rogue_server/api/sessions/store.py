@@ -124,8 +124,14 @@ def _score(row: Any, calibration: CalibrationSummary | None) -> SessionScore | N
         return None
     t_r, a_ref = (calibration.rolling_threshold, calibration.a_ref) if calibration else (None, None)
     h, n_min = (calibration.cusum_threshold, calibration.n_min) if calibration else (None, None)
+    k = calibration.k if calibration else None
     if calibration is not None and row.policy_values:  # the levels the score was judged against
-        t_r, h, n_min = row.policy_values["T_R"], row.policy_values["h"], row.policy_values["n_min"]
+        t_r, h, n_min, k = (
+            row.policy_values["T_R"],
+            row.policy_values["h"],
+            row.policy_values["n_min"],
+            row.policy_values["k"],
+        )
     r_max = row.rolling_max
     ratio = (
         margin(r_max, t_r, a_ref)
@@ -146,6 +152,7 @@ def _score(row: Any, calibration: CalibrationSummary | None) -> SessionScore | N
         cusum_threshold=h,
         n_min=n_min,
         a_ref=a_ref,
+        k=k,
         margin=ratio,
     )
 
@@ -358,6 +365,27 @@ def _activity(
     )
 
 
+def _trace_params(conn: Connection, pk: int, release: ReleaseRef) -> tuple[int, float, float | None]:
+    """`(k, clip, kappa)` of the trace: those of the policy the session's latest score was judged under, so the
+    plotted line is the statistic the alert fired on; the active calibration's when the score has no stored policy
+    (the implicit Balanced) or the session has no score yet."""
+    calibration = release.calibration
+    k = calibration.k if calibration and calibration.k else DEFAULT_K
+    clip = calibration.clip if calibration and calibration.clip else DEFAULT_CLIP
+    kappa = calibration.kappa if calibration else None
+    stored = conn.execute(
+        text(
+            'SELECT pol."values" AS v FROM session_scores ss JOIN policies pol ON pol.id = ss.policy_id'
+            " WHERE ss.session_pk = :pk AND ss.model_tag = :tag AND ss.runtime = :runtime"
+            " ORDER BY (ss.calibration_hash IS NOT DISTINCT FROM CAST(:calib AS text)) DESC, ss.updated_at DESC LIMIT 1"
+        ),
+        {"pk": pk, **ReleaseKey.of(release).params()},
+    ).one_or_none()
+    if stored is not None and stored.v:
+        k, kappa = stored.v["k"], stored.v["kappa"]
+    return k, clip, kappa
+
+
 def get_strip(engine: Engine, pk: int) -> Strip:
     """Every typed line and `sh -c` command of the session as `(seq, band, trace)`, never text."""
     with engine.connect() as conn:
@@ -386,18 +414,12 @@ def get_strip(engine: Engine, pk: int) -> Strip:
             ),
             {"pk": pk, "tag": release.tag, "runtime": release.runtime},
         ).all()
+        k, clip, kappa = _trace_params(conn, pk, release)
     thresholds = release.thresholds.commands if release.thresholds else None
     best: dict[int, float] = {}
     for p in pieces:
         best[p.seq] = max(p.logodds, best.get(p.seq, p.logodds))
-    calibration = release.calibration
-    points = trace_points(
-        ((p.seq, p.logodds) for p in pieces),
-        seqs,
-        k=calibration.k if calibration and calibration.k else DEFAULT_K,
-        clip=calibration.clip if calibration and calibration.clip else DEFAULT_CLIP,
-        kappa=calibration.kappa if calibration else None,
-    )
+    points = trace_points(((p.seq, p.logodds) for p in pieces), seqs, k=k, clip=clip, kappa=kappa)
     items = [
         StripItem(
             seq=s,
@@ -464,7 +486,7 @@ def _piece(row: Any, thresholds: Thresholds | None) -> PieceScore:
 def _reason(row: Any, pieces: list[PieceScore]) -> str | None:
     if row.kind == "exec":
         return "context_only"
-    if row.nested_in_seq is not None:
+    if row.nested:
         return "nested_unit"
     if row.status == "quarantined":
         return "quarantined"
@@ -486,8 +508,9 @@ def list_events(engine: Engine, pk: int, *, after_seq: int, kinds: Sequence[str]
             params["kinds"] = kinds
         rows = conn.execute(
             text(
-                "SELECT e.id, e.seq, e.ts, e.kind, e.text, e.redactions, e.truncated, e.status, n.seq AS nested_in_seq"
-                " FROM events e LEFT JOIN events n ON n.id = e.nested_in"
+                "SELECT e.id, e.seq, e.ts, e.kind, e.text, e.redactions, e.truncated, e.status,"
+                " CASE WHEN n.session_pk = e.session_pk THEN n.seq END AS nested_in_seq,"
+                " e.nested_in IS NOT NULL AS nested FROM events e LEFT JOIN events n ON n.id = e.nested_in"
                 f" WHERE {' AND '.join(where)} ORDER BY e.seq LIMIT :limit"
             ),
             params,
@@ -506,7 +529,7 @@ def list_events(engine: Engine, pk: int, *, after_seq: int, kinds: Sequence[str]
                 {"ids": [r.id for r in page], **key},
             ):
                 by_event.setdefault(s.event_id, []).append(_piece(s, thresholds))
-            calibration = release.calibration
+            k, clip, kappa = _trace_params(conn, pk, release)
             pieces = conn.execute(
                 text(
                     "SELECT e.seq, s.logodds FROM scores s JOIN events e ON e.id = s.event_id"
@@ -516,11 +539,7 @@ def list_events(engine: Engine, pk: int, *, after_seq: int, kinds: Sequence[str]
                 {"pk": pk, "last": page[-1].seq, **key},
             ).all()
             points = trace_points(
-                ((p.seq, p.logodds) for p in pieces),
-                [r.seq for r in page],
-                k=(calibration.k if calibration and calibration.k else DEFAULT_K),
-                clip=(calibration.clip if calibration and calibration.clip else DEFAULT_CLIP),
-                kappa=calibration.kappa if calibration else None,
+                ((p.seq, p.logodds) for p in pieces), [r.seq for r in page], k=k, clip=clip, kappa=kappa
             )
         elif page:
             points = trace_points([], [r.seq for r in page], k=DEFAULT_K, clip=DEFAULT_CLIP, kappa=None)
@@ -536,7 +555,7 @@ def list_events(engine: Engine, pk: int, *, after_seq: int, kinds: Sequence[str]
 def _event(row: Any, pieces: list[PieceScore], point: TracePoint) -> EventItem:
     scored = [p for p in pieces if p.status == "scored" and p.logodds is not None]
     best = max(scored, key=lambda p: p.logodds or 0.0, default=None)
-    excluded = row.kind == "exec" or row.nested_in_seq is not None or row.status != "ok"
+    excluded = row.kind == "exec" or row.nested or row.status != "ok"
     scoring = "scored" if scored else "not_scored" if excluded or pieces else "pending"
     return EventItem(
         seq=row.seq,

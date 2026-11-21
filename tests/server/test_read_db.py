@@ -449,3 +449,46 @@ def test_hosts_show_derived_health_and_what_the_screen_needs(authapp: AuthApp, w
     authapp.q("UPDATE hosts SET scrubber_version = 'other-9' WHERE id = :h", h=world.host)
     mismatch = client.get(f"{HOSTS}/{world.host}").json()["health"]
     assert [c["code"] for c in mismatch["conditions"]] == ["scrubber_mismatch"]
+
+
+def test_the_trace_uses_the_window_and_drift_of_the_policy_the_session_was_scored_under(
+    authapp: AuthApp, world: World
+) -> None:
+    """The calibration's k is 3: with a policy of k 2 the line is the statistic the alert fired on."""
+    seed, client = Seed(authapp), analyst(authapp)
+    pk, seqs = agent_run(seed, world, [-6.0, -6.0, 6.0, 6.0])
+    last = seqs[-1]
+
+    def rolling() -> tuple[float, float]:
+        strip = {i["seq"]: i["trace"] for i in client.get(f"{SESSIONS}/{pk}/strip").json()["items"]}
+        events = {i["seq"]: i["trace"] for i in client.get(f"{SESSIONS}/{pk}/events").json()["items"]}
+        assert strip[last] == events[last]
+        return strip[last]["rolling"], strip[last]["cusum"]
+
+    assert rolling() == (pytest.approx(2.0), pytest.approx(11.0))  # k 3, kappa 0.5: (-6 + 6 + 6) / 3
+    policy_id = authapp.q(
+        'INSERT INTO policies (version, kind, preset, "values", base_calibration_hash, policy_hash, note)'
+        " VALUES (:v, 'advanced', NULL, CAST(:j AS jsonb), :c, :h, 'trace') RETURNING id",
+        v=700_000 + secrets.randbelow(100_000),
+        j=json.dumps({"k": 2, "kappa": 2.0}),
+        c=world.release.calibration_hash,
+        h=secrets.token_hex(32),
+    )[0].id
+    authapp.q("UPDATE session_scores SET policy_id = :p WHERE session_pk = :s", p=policy_id, s=pk)
+    assert rolling() == (pytest.approx(6.0), pytest.approx(8.0))  # k 2, kappa 2: S = 0, 0, 4, 8
+
+
+def test_a_nest_in_another_session_is_not_named_by_its_seq(authapp: AuthApp, world: World) -> None:
+    seed, client = Seed(authapp), analyst(authapp)
+    pk, seqs = agent_run(seed, world, [1.0])
+    foreign = seed.event(world.agent, 90, "shell_c", "outer in another session")
+    mine = seed.event(pk, 50, "shell_c", "inner", nested_in=foreign)
+    local = seed.event(pk, 51, "shell_c", "inner of a command of this session", nested_in=mine)
+    items = {i["seq"]: i for i in client.get(f"{SESSIONS}/{pk}/events").json()["items"]}
+    assert (items[50]["nested_in_seq"], items[50]["scoring"], items[50]["reason"]) == (
+        None,
+        "not_scored",
+        "nested_unit",
+    )
+    assert (items[51]["nested_in_seq"], items[51]["reason"]) == (50, "nested_unit")
+    assert seqs == [0] and local and items[0]["nested_in_seq"] is None

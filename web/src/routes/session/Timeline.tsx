@@ -107,6 +107,7 @@ function CommandNotes({ e }: { e: S["EventItem"] }) {
   const notes: string[] = [];
   if (rule) notes.push(`Wrapper removed by rule ${rule}; the inner command was scored`);
   if (e.nested_in_seq !== null) notes.push(`Runs inside #${e.nested_in_seq}`);
+  else if (e.reason === "nested_unit") notes.push("Runs inside a command of another session");
   if (e.truncated) notes.push("Truncated by the sensor");
   if (!notes.length) return null;
   return <span className="cmd-note">{notes.join(" · ")}</span>;

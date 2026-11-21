@@ -368,7 +368,7 @@ export function DetailLayout({
   sessionError?: { error: unknown; retry: () => void } | undefined;
 }) {
   const base = a?.session ?? s;
-  const activity = useActivityLine(s?.id, s?.release);
+  const activity = useActivityLine(s?.id, s?.release, s?.activity?.onset_seq);
   const strip = useStrip(s?.id ?? 0);
   const [jump, setJump] = useState<Jump | null>(null);
   const [drawer, setDrawer] = useState(false);

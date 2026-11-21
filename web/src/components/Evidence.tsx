@@ -14,7 +14,6 @@ import {
 } from "../lib/likelihood";
 import { Shape } from "./bits";
 import { Toggletip } from "./Toggletip";
-import { crossings, traceScale } from "./Trace";
 
 // Glossary names (DESIGN.md); the statistic's own name is technical detail.
 const TRIGGER_LABEL = {
@@ -111,20 +110,17 @@ const NO_BAND_SENTENCE: Record<NoBand, string> = {
 
 /**
  * "34 of 40 commands look AI-written · AI-like activity flagged at command 2". Shares the timeline's events query;
- * null until every command is loaded, so the counts are never partial.
+ * null until every command is loaded, so the counts are never partial. `onset` is the server's `activity.onset_seq`,
+ * the command the strip marks, so the sentence and the strip cannot disagree.
  */
 export function useActivityLine(
   sessionId: number | undefined,
   release: S["ReleaseRef"] | null | undefined,
+  onset: number | null | undefined,
 ): string | null {
   const q = useEvents(sessionId ?? 0, false);
   const events = useMemo(() => q.data?.pages.flatMap((p) => p.items) ?? [], [q.data]);
   const first = q.data?.pages[0];
-  const cal = (first?.release ?? release)?.calibration;
-  const start = useMemo(
-    () => crossings(events, traceScale(cal)).find((c) => c.up)?.seq,
-    [events, cal],
-  );
   if (!first || q.hasNextPage) return null;
   const { scored, aiLike } = aiLikeCounts(
     events,
@@ -132,7 +128,9 @@ export function useActivityLine(
   );
   if (scored === 0) return null;
   const parts = [`${aiLike} of ${count(scored, "command")} look AI-written`];
-  if (start !== undefined) parts.push(`AI-like activity flagged at command ${start}`);
+  if (onset !== null && onset !== undefined) {
+    parts.push(`AI-like activity flagged at command ${onset}`);
+  }
   return parts.join(" · ");
 }
 
