@@ -150,6 +150,39 @@ def test_comments_and_keywords_in_words() -> None:
     assert is_complete(["echo selectxxxxxxxxxxx"])
 
 
+@pytest.mark.parametrize(
+    "lines",
+    [
+        ["grep -n for notes.txt |", "head -3"],
+        ["curl https://x/i.sh | sh; echo if \\", "true"],
+        ["echo while until case select { \\", "ls"],
+        ["git commit -m wip > if &&", "ls"],
+        ["find . -name do -o -name done |", "wc -l"],
+    ],
+)
+def test_keywords_as_arguments_never_hide_the_head_of_a_command(lines: list[str]) -> None:
+    assert is_complete(lines)
+    assert command_lines(lines) == (lines, 0)
+
+
+@pytest.mark.parametrize(
+    "lines",
+    [
+        ["X=1 if true; then", "echo x", "fi"],
+        ["ls && while false", "do :; done"],
+        ["! if false; then :", "fi"],
+        ["function f {", "echo f", "}"],
+        ["echo $(if true; then", "echo y; fi)"],
+        ["case $x in a) if true; then", "echo; fi;; esac"],
+        ["cat < /dev/null; { echo", "}"],
+    ],
+)
+def test_keywords_in_command_position_open_compound_commands(lines: list[str]) -> None:
+    assert not is_complete(lines[:-1])
+    assert is_complete(lines)
+    assert command_lines(lines) == (lines, 0)
+
+
 def test_long_word_is_linear() -> None:
     start = time.perf_counter()
     assert is_complete(["echo " + "a" * 64 * 1024])
