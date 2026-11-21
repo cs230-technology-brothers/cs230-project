@@ -67,3 +67,15 @@ def test_the_0012_downgrade_deletes_assignee_events_and_leaves_a_validated_check
     assert (kinds, validated, version) == (["opened"], True, "0011")
     api.dispose()
     owner.dispose()
+
+
+def test_the_0014_downgrade_restores_the_purge_by_reported_time_and_drops_the_column(scratch: Cluster) -> None:
+    owner = scratch.engine(OWNER)
+    downgrade(scratch, "0013")
+    with owner.begin() as conn:
+        columns = conn.execute(
+            text("SELECT column_name FROM information_schema.columns WHERE table_name = 'sessions'")
+        ).scalars()
+        source = conn.execute(text("SELECT prosrc FROM pg_proc WHERE proname = 'purge_expired_events'")).scalar_one()
+    assert "last_received_at" not in set(columns) and "last_received_at" not in source
+    owner.dispose()

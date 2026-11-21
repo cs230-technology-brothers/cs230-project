@@ -530,7 +530,7 @@ def _update_sessions(conn: Connection, nodes: list[Node]) -> list[int]:
         conn.execute(
             text(
                 "UPDATE sessions SET n_events = n_events + :count, scrub_quarantined = scrub_quarantined + :unfinished,"
-                " last_event_at = GREATEST(last_event_at, :last) WHERE id = :pk"
+                " last_event_at = GREATEST(last_event_at, :last), last_received_at = now() WHERE id = :pk"
             ),
             {"count": count, "unfinished": unfinished[session_pk], "last": last, "pk": session_pk},
         )

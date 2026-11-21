@@ -39,7 +39,10 @@ LABELS = {"sensitive": "Sensitive", "balanced": "Balanced", "conservative": "Con
 BANDS = [0.25, 0.5, 1.0]
 SWITCHES = {"rolling": True, "cusum": True, "scrub_evasion": True}
 # Stress-model results (dev split only, seeds 0-2): pseudo-human sessions are a bootstrap of dev human command
-# log-odds in which a share p of commands is replaced by dev AI-command log-odds, 30 commands long.
+# log-odds in which a share p of commands is replaced by dev AI-command log-odds, 30 commands long. They were computed
+# for the calibration of METRICS_TAG (T_R -0.892, h 20.20) and are written only into that release's file: another
+# calibration has other thresholds, so its presets carry no figures until the stress model is run for it.
+METRICS_TAG = "authorship-20261024-131347"
 METRICS: dict[str, dict[str, Any]] = {
     "sensitive": {
         "dev_exercise_humans_alerting": {"alerted": 2, "n": 30},
@@ -81,6 +84,15 @@ NOTES = [
 ]
 
 
+NOTES_WITHOUT_METRICS = [
+    "balanced is the calibration as released; sensitive and conservative are estimated, not calibrated.",
+    (
+        "No stress-model figures are shown: the ones on file were computed for another calibration, and they would not "
+        "describe this one. Use the preview to see how past sessions would have been handled."
+    ),
+]
+
+
 def build(calibration: dict) -> dict:
     """The sealed presets of a calibration."""
     balanced = {name: calibration[name] for name in ("k", "n_min", "T_R", "h", "kappa")}
@@ -95,7 +107,7 @@ def build(calibration: dict) -> dict:
             "one_liner": ONE_LINERS[name],
             "basis": "calibrated" if name == "balanced" else "estimated",
             "values": {**v, "bands": BANDS, **SWITCHES},
-            "metrics": METRICS[name],
+            "metrics": METRICS[name] if calibration["tag"] == METRICS_TAG else None,
         }
         for name, v in values.items()
     }
@@ -104,7 +116,7 @@ def build(calibration: dict) -> dict:
         "tag": calibration["tag"],
         "base_calibration_hash": calibration["calibration_hash"],
         "presets": presets,
-        "notes": NOTES,
+        "notes": NOTES if calibration["tag"] == METRICS_TAG else NOTES_WITHOUT_METRICS,
     }
     return {**body, "presets_hash": hash_of(body)}
 

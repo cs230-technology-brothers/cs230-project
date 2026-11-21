@@ -280,7 +280,7 @@ def preset_infos(ctx: Context) -> list[PresetInfo]:
                 one_liner=entry["one_liner"],
                 basis=entry["basis"],
                 values=_values(entry["values"]),
-                metrics=PresetMetrics.model_validate(entry["metrics"]),
+                metrics=PresetMetrics.model_validate(entry["metrics"]) if entry["metrics"] else None,
             )
         )
     return out

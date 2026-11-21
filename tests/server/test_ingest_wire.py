@@ -1,6 +1,7 @@
 """Body handling and request schema of the ingest contract, without a database: a stub route runs the same reader."""
 
 import json
+import time
 from collections.abc import Callable, Iterator
 from typing import Any
 
@@ -13,7 +14,7 @@ from pydantic import ValidationError
 from rogue_server.api.ingest import IngestError, handle_ingest_error
 from rogue_server.api.ingest.body import MAX_KEYS
 from rogue_server.api.ingest.routes import _read
-from rogue_server.api.ingest.schema import Batch
+from rogue_server.api.ingest.schema import MAX_TEXT_BYTES, Batch
 
 from .ingest_util import batch, dump, event, gz, headers, session
 
@@ -221,6 +222,14 @@ def _bad_end_reason(b: dict[str, Any]) -> None:
     b["sessions"][0]["end_reason"] = "crash"
 
 
+def _session_in_the_future(b: dict[str, Any]) -> None:
+    b["sessions"][0]["started_at"] = "2099-01-01T00:00:00Z"
+
+
+def _event_in_the_future(b: dict[str, Any]) -> None:
+    b["sessions"][0]["events"][1]["ts"] = "2099-01-01T00:00:00Z"
+
+
 @pytest.mark.parametrize(
     "mutate",
     [
@@ -243,6 +252,8 @@ def _bad_end_reason(b: dict[str, Any]) -> None:
         _bad_version,
         _negative_stat,
         _bad_end_reason,
+        _session_in_the_future,
+        _event_in_the_future,
     ],
 )
 def test_the_schema_rejects(mutate: Mutate) -> None:
@@ -250,6 +261,32 @@ def test_the_schema_rejects(mutate: Mutate) -> None:
     mutate(data)
     with pytest.raises(ValidationError):
         Batch.model_validate_json(json.dumps(data), strict=True)
+
+
+def test_an_event_text_at_the_cap_is_accepted_and_one_byte_over_is_not() -> None:
+    cap = MAX_TEXT_BYTES
+    data = good()
+    data["sessions"][0]["events"][0]["text"] = "a" * cap
+    Batch.model_validate_json(json.dumps(data), strict=True)
+    data["sessions"][0]["events"][0]["text"] = "a" * (cap + 1)
+    with pytest.raises(ValidationError):
+        Batch.model_validate_json(json.dumps(data), strict=True)
+
+
+def test_a_crafted_event_at_the_cap_splits_in_bounded_time() -> None:
+    """The largest accepted text must not make the model's own splitter slow (a quote that never closes, nesting)."""
+    from rogue_authorship.text import split_commands
+
+    crafted = [
+        "'" * MAX_TEXT_BYTES,
+        'echo "' + "$(" * (MAX_TEXT_BYTES // 3),
+        "a;" * (MAX_TEXT_BYTES // 2),
+        "\\" * MAX_TEXT_BYTES,
+    ]
+    start = time.perf_counter()
+    for text in crafted:
+        split_commands(text)
+    assert time.perf_counter() - start < 2.0
 
 
 def test_the_schema_accepts_causes_across_sessions_and_known_kinds() -> None:

@@ -44,7 +44,8 @@ def test_the_other_presets_are_estimated_and_valid() -> None:
     assert loaded is not None
     for name in ("sensitive", "conservative"):
         entry = loaded["presets"][name]
-        assert entry["basis"] == "estimated" and entry["one_liner"] and entry["metrics"]
+        assert entry["basis"] == "estimated" and entry["one_liner"]
+        assert bool(entry["metrics"]) == (DEFAULT_RELEASE == presets_module.METRICS_TAG)
         assert policy.validate(entry["values"], CAL).ok
         assert entry["values"]["kappa"] == CAL["kappa"]
     assert loaded["presets"]["conservative"]["values"]["T_R"] == 0.0  # clamped

@@ -117,13 +117,53 @@ def test_a_recent_session_survives_a_floor_sweep_and_an_old_one_is_purged(
     old, _ = seed_session(api_engine, [("typed_line", "ls")])
     recent, _ = seed_session(api_engine, [("typed_line", "pwd")])
     with migrated.connect(OWNER) as conn:
-        conn.execute("UPDATE sessions SET last_event_at = now() - interval '8 days' WHERE id = %s", (old,))
-        conn.execute("UPDATE sessions SET last_event_at = now() - interval '6 days' WHERE id = %s", (recent,))
+        conn.execute("UPDATE sessions SET last_received_at = now() - interval '8 days' WHERE id = %s", (old,))
+        conn.execute("UPDATE sessions SET last_received_at = now() - interval '6 days' WHERE id = %s", (recent,))
     with migrated.connect(WORKER) as conn:
         assert conn.execute("SELECT purge_expired_events(7)").fetchone()[0] >= 1  # ty: ignore[not-subscriptable]
     with migrated.connect(OWNER) as conn:
         assert conn.execute("SELECT purged_at IS NOT NULL FROM sessions WHERE id = %s", (old,)).fetchone() == (True,)
         assert conn.execute("SELECT purged_at IS NULL FROM sessions WHERE id = %s", (recent,)).fetchone() == (True,)
+
+
+def test_retention_follows_what_the_server_received_not_the_times_the_sensor_reported(
+    migrated: Cluster, api_engine: Engine
+) -> None:
+    stale_stamp, _ = seed_session(api_engine, [("typed_line", "ls")])  # reported 40 days back, received just now
+    far_future, _ = seed_session(api_engine, [("typed_line", "pwd")])
+    with migrated.connect(OWNER) as conn:
+        conn.execute("UPDATE sessions SET last_event_at = now() - interval '40 days' WHERE id = %s", (stale_stamp,))
+        conn.execute("UPDATE sessions SET last_event_at = now() + interval '3000 days' WHERE id = %s", (far_future,))
+        conn.execute("UPDATE sessions SET last_received_at = now() - interval '40 days' WHERE id = %s", (far_future,))
+    with migrated.connect(WORKER) as conn:
+        conn.execute("SELECT purge_expired_events(30)")
+    with migrated.connect(OWNER) as conn:
+        rows = conn.execute(
+            "SELECT id, purged_at IS NOT NULL FROM sessions WHERE id = ANY (%s)", ([stale_stamp, far_future],)
+        ).fetchall()
+    assert dict(rows) == {stale_stamp: False, far_future: True}
+
+
+def test_a_session_that_receives_events_after_its_purge_is_purged_again(migrated: Cluster, api_engine: Engine) -> None:
+    pk, _ = seed_session(api_engine, [("typed_line", "ls")])
+    with migrated.connect(OWNER) as conn:
+        conn.execute(
+            "UPDATE sessions SET last_received_at = now() - interval '40 days',"
+            " purged_at = now() - interval '5 days' WHERE id = %s",
+            (pk,),
+        )
+    with migrated.connect(WORKER) as conn:
+        conn.execute("SELECT purge_expired_events(30)")
+    with migrated.connect(OWNER) as conn:
+        before = conn.execute("SELECT purged_at > now() - interval '6 days' FROM sessions WHERE id = %s", (pk,))
+        assert before.fetchone() == (True,)  # nothing arrived since: left as it was
+    with migrated.connect(OWNER) as conn:  # a late event arrived after the purge, and has aged since
+        conn.execute("UPDATE sessions SET last_received_at = now() - interval '35 days' WHERE id = %s", (pk,))
+        conn.execute("UPDATE sessions SET purged_at = now() - interval '36 days' WHERE id = %s", (pk,))
+    with migrated.connect(WORKER) as conn:
+        assert conn.execute("SELECT purge_expired_events(30)").fetchone()[0] >= 1  # ty: ignore[not-subscriptable]
+    with migrated.connect(OWNER) as conn:
+        assert conn.execute("SELECT count(*) FROM events WHERE session_pk = %s", (pk,)).fetchone() == (0,)
 
 
 def test_old_ingest_batches_are_purged_and_their_events_keep_their_rows(migrated: Cluster, api_engine: Engine) -> None:

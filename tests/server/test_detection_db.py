@@ -105,7 +105,8 @@ def test_an_analyst_reads_the_active_policy_and_the_presets(authapp: AuthApp, de
     for preset in body["presets"]:
         assert preset["values"] == PRESETS[preset["name"]]["values"]
         assert preset["one_liner"] == PRESETS[preset["name"]]["one_liner"]
-        assert preset["metrics"]["alert_delay_commands"] == PRESETS[preset["name"]]["metrics"]["alert_delay_commands"]
+        expected = PRESETS[preset["name"]]["metrics"]
+        assert (preset["metrics"] or {}).get("alert_delay_commands") == (expected or {}).get("alert_delay_commands")
     assert [p["basis"] for p in body["presets"]] == ["estimated", "calibrated", "estimated"]
     assert body["release_tag"] == DEFAULT_RELEASE and body["calibration_hash"] == CAL["calibration_hash"]
     assert body["advanced_one_liner"] and body["footnote"] and body["preview_max_days"] == 90

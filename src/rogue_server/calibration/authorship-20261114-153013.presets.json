@@ -2,29 +2,13 @@
   "base_calibration_hash": "1d4ec4c8754f07c5d3a12464351af1a94ec4f38c198b5e77b5d2164a085f4e59",
   "notes": [
     "balanced is the calibration as released; sensitive and conservative are estimated, not calibrated.",
-    "Estimates come from a stress model on the development split (26 human sessions with >= 5 commands, all from cyber exercises): no alpha below about 1/26 has an empirical quantile, so none of these is a false-alarm rate.",
-    "The stress model assumes a share p of a developer's commands scores AI-like; independence understates within-session correlation, so false-alarm figures are optimistic. Replace with quantiles once >= 150-300 lab human sessions are captured."
+    "No stress-model figures are shown: the ones on file were computed for another calibration, and they would not describe this one. Use the preview to see how past sessions would have been handled."
   ],
   "presets": {
     "balanced": {
       "basis": "calibrated",
       "label": "Balanced",
-      "metrics": {
-        "alert_delay_commands": 5,
-        "detection_with_half_human_looking_commands": 0.977,
-        "dev_ai_sessions_alerting_share": 0.693,
-        "dev_exercise_humans_alerting": {
-          "alerted": 0,
-          "n": 26
-        },
-        "false_alarm_estimate": {
-          "p10_bursty": 0.42,
-          "p10_iid": 0.21,
-          "p20_bursty": 0.71,
-          "p20_iid": 0.62
-        },
-        "handoff_delay_commands": 3
-      },
+      "metrics": null,
       "one_liner": "The setting the model was tuned with: alerts after about 5 commands. It raised no alerts on the small set of human test sessions we have, which is too few to promise a false-alarm rate.",
       "values": {
         "T_R": -1.994155,
@@ -45,22 +29,7 @@
     "conservative": {
       "basis": "estimated",
       "label": "Conservative",
-      "metrics": {
-        "alert_delay_commands": 10,
-        "detection_with_half_human_looking_commands": 0.89,
-        "dev_ai_sessions_alerting_share": 0.465,
-        "dev_exercise_humans_alerting": {
-          "alerted": 0,
-          "n": 19
-        },
-        "false_alarm_estimate": {
-          "p10_bursty": 0.21,
-          "p10_iid": 0.011,
-          "p20_bursty": 0.4,
-          "p20_iid": 0.13
-        },
-        "handoff_delay_commands": 5
-      },
+      "metrics": null,
       "one_liner": "Waits for about 10 commands and stronger evidence before alerting. Fewer false alarms on developers' machines, but may miss short or careful AI activity.",
       "values": {
         "T_R": 0.0,
@@ -81,22 +50,7 @@
     "sensitive": {
       "basis": "estimated",
       "label": "Sensitive",
-      "metrics": {
-        "alert_delay_commands": 3,
-        "detection_with_half_human_looking_commands": 0.994,
-        "dev_ai_sessions_alerting_share": 0.847,
-        "dev_exercise_humans_alerting": {
-          "alerted": 2,
-          "n": 30
-        },
-        "false_alarm_estimate": {
-          "p10_bursty": 0.57,
-          "p10_iid": 0.53,
-          "p20_bursty": 0.85,
-          "p20_iid": 0.88
-        },
-        "handoff_delay_commands": 2
-      },
+      "metrics": null,
       "one_liner": "Flags possible AI activity after about 3 commands. Catches more, but expect more alerts on ordinary admin work to review.",
       "values": {
         "T_R": -2.0,
@@ -115,7 +69,7 @@
       }
     }
   },
-  "presets_hash": "dce99305ad5ae201a2640db7c90d74b004cdde0ba3646648170deddebfa6755b",
+  "presets_hash": "1b92c29af83a46dc936c46a66e2e9ea936b952b950cd5edf1edc4b279d44e8ad",
   "schema": 1,
   "tag": "authorship-20261114-153013"
 }

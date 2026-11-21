@@ -5,7 +5,7 @@ python mode. Validation errors are mapped to a bare code by the handler, so no i
 """
 
 import re
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
 from typing import Annotated, Literal, Self
 from uuid import UUID
 
@@ -20,6 +20,7 @@ MAX_EVENTS = 1000
 MAX_REDACTION_COUNT = 4096
 MAX_INT32 = 2**31 - 1
 MAX_UID = 2**32 - 1
+MAX_FUTURE = timedelta(days=1)  # how far ahead of the server's clock an event or session time may be
 
 VERSION_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._+-]{0,63}$")
 
@@ -145,6 +146,12 @@ class Batch(Strict):
             raise ValueError("duplicate session")
         if sum(len(session.events) for session in self.sessions) > MAX_EVENTS:
             raise ValueError("too many events")
+        # The session list sorts on the times the sensor reports: one stamped in 2099 would head it for ever. Past
+        # times are legitimate (a spooled batch is resent), the clock skew of the host is flagged separately.
+        limit = datetime.now(UTC) + MAX_FUTURE
+        for session in self.sessions:
+            if session.started_at > limit or any(event.ts > limit for event in session.events):
+                raise ValueError("timestamp in the future")
         return self
 
 
