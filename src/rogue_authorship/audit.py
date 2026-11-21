@@ -96,6 +96,8 @@ class Audit:
         for section in sections or list(SECTIONS):
             if section not in SECTIONS:
                 raise ValueError(f"unknown audit section {section!r}; known: {', '.join(SECTIONS)}")
+        if self.views_hash is None:  # every section reads the views, and a null record would never match
+            raise FileNotFoundError(f"no views in {self.run_dir}: rebuild them with just authorship-views")
         path = self.out / MADE_FROM
         made = json.loads(path.read_text()) if path.exists() else {}
         for section in sections or list(SECTIONS):
@@ -107,7 +109,7 @@ class Audit:
                 if (was := made[section]) == self.views_hash:
                     print(f"audit {section}: {table} exists, skipped")
                     continue
-                print(f"audit {section}: {table} was made from other views (views_sha256 {was[:12]}), redoing")
+                print(f"audit {section}: {table} was made from other views (views_sha256 {str(was)[:12]}), redoing")
             print(f"===== audit {section}", flush=True)
             getattr(self, section)()
             made[section] = self.views_hash
@@ -152,7 +154,7 @@ class Audit:
         if was is not None and was != self.views_hash:
             raise ValueError(
                 f"predictions/{key}.parquet in {self.run_dir} was scored on other views than the current ones "
-                f"(views_sha256 {was[:12]}, now {str(self.views_hash)[:12]}): run the evaluate stage first"
+                f"(views_sha256 {str(was)[:12]}, now {str(self.views_hash)[:12]}): run the evaluate stage first"
             )
         path = self.run_dir / "predictions" / f"{key}.parquet"
         return self.view(unit).merge(pd.read_parquet(path)[["id", "score"]], on="id")

@@ -197,3 +197,11 @@ def test_sections_are_redone_when_the_views_change(run, tmp_path, capsys):
     audit.run(run_dir, config, run[1], ["bootstrap"])
     assert "bootstrap.csv was made from other views" in capsys.readouterr().out
     assert json.loads(made.read_text()) == {"bootstrap": now}
+
+    made.write_text(json.dumps({"bootstrap": None}))  # a null record (an audit once run without views) is redone
+    audit.run(run_dir, config, run[1], ["bootstrap"])
+    assert "(views_sha256 None), redoing" in capsys.readouterr().out
+    (run_dir / "windows.parquet").unlink()
+    with pytest.raises(FileNotFoundError, match="no views in .*just authorship-views"):
+        audit.run(run_dir, config, run[1], ["bootstrap"])
+    assert json.loads(made.read_text()) == {"bootstrap": now}  # nothing recorded
