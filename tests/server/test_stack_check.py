@@ -133,3 +133,24 @@ def test_main_prints_names_only_and_exits_78(tmp_path: Path, capsys: pytest.Capt
     assert "ROGUE_BIND_ADDR" in shown and "10.9.8.7" not in shown
     env.write_text("\n".join(f"{k}={v}" for k, v in PROD.items()) + "\n")
     assert stack_check.main([str(env)]) == 0
+
+
+def test_a_variable_in_the_shell_overrides_the_file_as_it_does_in_compose(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    env = tmp_path / ".env"
+    env.write_text("\n".join(f"{k}={v}" for k, v in PROD.items()) + "\n")
+    monkeypatch.setenv("ROGUE_BIND_ADDR", "0.0.0.0")
+    assert stack_check.main([str(env)]) == 78
+    shown = capsys.readouterr().err
+    assert "ROGUE_BIND_ADDR" in shown and "0.0.0.0" not in shown
+
+
+@pytest.mark.parametrize("line", ["export ROGUE_BIND_ADDR=0.0.0.0", "ROGUE_BIND_ADDR: 0.0.0.0", "export  ROGUE_ENV: x"])
+def test_the_spellings_only_compose_reads_are_refused(
+    tmp_path: Path, line: str, capsys: pytest.CaptureFixture[str]
+) -> None:
+    env = tmp_path / ".env"
+    env.write_text("\n".join(f"{k}={v}" for k, v in PROD.items()) + f"\n{line}\n")
+    assert stack_check.main([str(env)]) == 78
+    assert "0.0.0.0" not in capsys.readouterr().err

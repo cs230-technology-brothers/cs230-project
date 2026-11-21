@@ -192,7 +192,7 @@ def test_images_are_pinned() -> None:
     assert froms == {
         "ghcr.io/astral-sh/uv:0.13.0",
         "python:3.13.17-slim-bookworm",
-        "node:22-bookworm-slim",
+        "node:22.23.4-bookworm-slim",
         "caddy:2.11.7-alpine",
     }
 

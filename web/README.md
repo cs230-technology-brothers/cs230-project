@@ -4,7 +4,7 @@ React 19, Vite, strict TypeScript, TanStack Query, React Router, `openapi-fetch`
 
 ## Node runs in a container only
 
-The host has no Node and must not get one. Every `npm`/`node` command goes through [scripts/node.sh](scripts/node.sh), which runs `node:22-bookworm-slim` as your uid with `web/` mounted at `/web` and the npm cache in `~/.cache/rogue-web-npm`. Use the `just` recipes from the repo root:
+The host has no Node and must not get one. Every `npm`/`node` command goes through [scripts/node.sh](scripts/node.sh), which runs `node:22.23.4-bookworm-slim` as your uid with `web/` mounted at `/web` and the npm cache in `~/.cache/rogue-web-npm`. Use the `just` recipes from the repo root:
 
 | Recipe             | What it does                                                                                           |
 | ------------------ | ------------------------------------------------------------------------------------------------------ |

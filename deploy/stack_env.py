@@ -3,10 +3,11 @@
     python deploy/stack_env.py [--dev] [--force] [--out PATH]
 
 Safe to re-run. If the output file exists it is rebuilt from the template: every variable already in it keeps its
-value (secrets are never rotated), CHANGE_ME variables it lacks get a new random value, and variables the template
-no longer has are dropped. --dev writes the development profile (a loopback http origin, the real scorer on the local
-release cache and a random dev enroll token) and reapplies its non-secret values over the old ones; an existing dev
-enroll token is kept.
+value (secrets are never rotated), CHANGE_ME variables it lacks get a new random value, optional variables the template
+only shows as comments (SMTP settings and the like) keep an active value, and variables the template no longer has
+are dropped. A changed file is first copied to <out>.bak (0600). --dev writes the development profile (a loopback
+http origin, the real scorer on the local release cache and a random dev enroll token) and reapplies its non-secret
+values over the old ones; an existing dev enroll token is kept.
 Switching between the development and production profile is refused without --force, which regenerates everything
 (rotates every secret). The file is written atomically with mode 0600 and only variable names are printed, never
 values.
@@ -127,7 +128,13 @@ def render(template: str, dev: bool, old: dict[str, str] | None = None) -> tuple
     missing = sorted((overrides.keys() | ({ENROLL_TOKEN} if dev else set())) - seen)
     if missing:
         raise SystemExit(f"stack-env: the template lacks {', '.join(missing)}")
-    report.removed = [name for name in old if name not in seen]
+    # Optional variables the template shows only as `# NAME=value`: an active value in the old file is kept.
+    optional = set(re.findall(r"^# ([A-Z][A-Z0-9_]*)=", template, re.M)) - seen
+    extra = [name for name in old if name in optional]
+    if extra:
+        lines += ["", "# Optional variables kept from the previous file", *(f"{name}={old[name]}" for name in extra)]
+        report.kept += extra
+    report.removed = [name for name in old if name not in seen and name not in optional]
     return "\n".join(lines) + "\n", report
 
 
@@ -165,7 +172,13 @@ def main(argv: list[str] | None = None) -> int:
             " pass --force to replace it (this rotates every secret)"
         )
     text, report = render(args.template.read_text(), args.dev, old)
+    previous = args.out.read_text() if args.out.exists() else None
+    if previous is not None and previous != text:
+        backup = args.out.with_name(args.out.name + ".bak")  # mode 0600 too: it holds the old secrets
+        write_private(backup, previous)
     write_private(args.out, text)
+    if previous is not None and previous != text:
+        print(f"the previous file is kept as {backup.name} (0600); delete it once you no longer need it")
     if old is None:
         print(f"wrote {args.out} (0600, {mode}); generated: {names(report.generated)}")
     else:

@@ -184,7 +184,33 @@ def test_force_replaces_the_file_atomically_with_mode_0600(tmp_path: Path) -> No
     after = parse(out.read_text())
     assert all(before[name] != after[name] for name in SECRET_NAMES)
     assert stat.S_IMODE(out.stat().st_mode) == 0o600
-    assert [p.name for p in tmp_path.iterdir()] == [".env"]
+    assert sorted(p.name for p in tmp_path.iterdir()) == [".env", ".env.bak"]
+    assert parse((tmp_path / ".env.bak").read_text()) == before  # the old secrets, for the old database volume
+    assert stat.S_IMODE((tmp_path / ".env.bak").stat().st_mode) == 0o600
+
+
+def test_rerun_keeps_an_active_value_the_template_only_shows_commented(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    out = run(tmp_path)
+    out.write_text(out.read_text() + "ROGUE_SMTP_HOST=smtp.lab\nROGUE_SMTP_PASSWORD=s3cret-smtp\nRETIRED_SETTING=1\n")
+    before = parse(out.read_text())
+    capsys.readouterr()
+    assert stack_env.main(["--out", str(out)]) == 0
+    shown = capsys.readouterr().out
+    after = parse(out.read_text())
+    assert after["ROGUE_SMTP_HOST"] == "smtp.lab" and after["ROGUE_SMTP_PASSWORD"] == "s3cret-smtp"
+    assert "RETIRED_SETTING" not in after and "removed (not in template): RETIRED_SETTING" in shown
+    assert "s3cret-smtp" not in shown and "smtp.lab" not in shown
+    assert parse((tmp_path / ".env.bak").read_text()) == before  # the file it replaced
+    assert stack_env.main(["--out", str(out)]) == 0  # and now nothing changes
+    assert parse(out.read_text()) == after
+
+
+def test_an_unchanged_rerun_leaves_no_backup(tmp_path: Path) -> None:
+    out = run(tmp_path)
+    run(tmp_path)
+    assert [p.name for p in tmp_path.iterdir()] == [out.name]
 
 
 def test_rerun_lists_the_dropped_variables_by_name_under_a_clear_heading(

@@ -8,8 +8,10 @@ on loopback in every profile, and the public URL, hostname and port must agree w
 Prints variable names only, never values.
 """
 
+import os
 import re
 import sys
+from collections.abc import Mapping
 from pathlib import Path
 
 from rogue_server.settings import bare_origin, is_loopback_bind, is_loopback_public_url, public_url_allowed
@@ -27,6 +29,29 @@ def read_env(path: Path) -> dict[str, str]:
             name, _, value = line.partition("=")
             env[name.strip()] = value.strip()
     return env
+
+
+# Compose prefers a variable in the shell's environment over the same one in the file, so the checks see the shell's.
+CHECKED = (
+    "ROGUE_ENV",
+    "ROGUE_HOSTNAME",
+    "ROGUE_HTTP_PORT",
+    "ROGUE_BIND_ADDR",
+    "ROGUE_PUBLIC_URL",
+    "ROGUE_MODELS_SOURCE",
+    "ROGUE_SENSOR_SERVER_URL",
+)
+# Compose's dotenv parser accepts these spellings, read_env does not: a variable written that way would pass unseen.
+OTHER_SPELLING = re.compile(r"(?:export\s+)?([A-Z][A-Z0-9_]*)\s*:\s*\S|export\s+([A-Z][A-Z0-9_]*)\s*=")
+
+
+def other_spellings(path: Path) -> list[str]:
+    found = (OTHER_SPELLING.match(line.strip()) for line in path.read_text().splitlines())
+    return sorted({match[1] or match[2] for match in found if match})
+
+
+def with_shell(env: dict[str, str], shell: Mapping[str, str]) -> dict[str, str]:
+    return env | {name: shell[name] for name in CHECKED if name in shell}
 
 
 def problems(env: dict[str, str]) -> list[str]:
@@ -68,7 +93,7 @@ def main(argv: list[str]) -> int:
     if not path.exists():
         print(f"stack-check: {path} is missing; run `just stack-env` or `just stack-env-dev`", file=sys.stderr)
         return 1
-    found = problems(read_env(path))
+    found = other_spellings(path) + problems(with_shell(read_env(path), os.environ))
     if found:
         print(f"stack-check: refusing to start: fix these variables: {', '.join(found)}", file=sys.stderr)
         return 78

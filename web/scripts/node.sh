@@ -4,7 +4,7 @@
 set -euo pipefail
 cd "$(dirname "$0")/.."
 
-image=${ROGUE_NODE_IMAGE:-node:22-bookworm-slim}
+image=${ROGUE_NODE_IMAGE:-node:22.23.4-bookworm-slim}
 cache=${XDG_CACHE_HOME:-$HOME/.cache}/rogue-web-npm
 mkdir -p "$cache" node_modules
 
