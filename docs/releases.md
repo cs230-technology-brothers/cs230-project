@@ -94,7 +94,7 @@ Train the run (see [training.md](training.md)) from a config with `encoder.base_
 
 3. **Pin.** In `src/rogue_authorship/release.py`, add `"authorship-<run>": {"sha256": "<sha256>", "scrubber_version": "<SCRUBBER_VERSION of the training scrubber>"}` to `RELEASES`. Set `DEFAULT_RELEASE` to the new tag if it should become the default.
 
-   *Once the server lands* (it is not part of this package; guidance for that PR): a served release also needs its unwrap table `src/rogue_server/unwrap/<tag>.json` (an empty `rules` list is valid) and a calibration file written by `just server-calibrate <tag>` to `src/rogue_server/calibration/<tag>.json` (needs the local run dir with `commands.parquet`).
+   A release the server serves also needs its unwrap table `src/rogue_server/unwrap/<tag>.json` (an empty `rules` list is valid) and a calibration file written by `just server-calibrate <tag>` to `src/rogue_server/calibration/<tag>.json` (needs the local run dir with `commands.parquet`).
 
 4. **Commit and push** the pin. The release is created at the current commit (`--target`), so that commit must be on GitHub.
 

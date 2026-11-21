@@ -51,3 +51,22 @@ just authorship-predict    # paste shell commands, then Ctrl-D
 ```
 
 See [docs/](docs/README.md) for the model, training, releases and usage.
+
+## Lab server and web app
+
+The lab prototype's server (`src/rogue_server/`, FastAPI) scores sessions with the pinned release and raises alerts;
+the analyst UI is in `web/`. The design is in [docs/design/architecture.md](docs/design/architecture.md).
+
+```bash
+just stack-env-dev   # once: deploy/.env with random secrets and the dev profile (loopback, http)
+just models-pull     # once: the pinned release into runs/ (the stack's `models` service reuses it)
+just stack-up        # build and start db, api, worker, notifier and the proxy; UI at http://localhost:8080
+just host-create NAME  # a host record and its enrollment token (printed once, stdout only)
+just stack-down
+```
+
+The first analyst is the bootstrap admin from `deploy/.env`, who must change the password on first login.
+`just user-unlock EMAIL` clears the login lockout of a user (for instance the bootstrap admin before the first login).
+In compose every client reaches the api from the Docker `front` gateway IP, so the per-IP limit is effectively global;
+a signed-in browser keeps working through its `__Host-rogue_device` cookie. `just server-test` runs the server's
+database tests against a throwaway Postgres; `just web-test` runs the UI's tests.
