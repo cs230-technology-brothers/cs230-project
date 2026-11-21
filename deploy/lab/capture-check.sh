@@ -65,7 +65,7 @@ if docker ps -q --filter "name=^$other\$" | grep -q .; then docker exec "$other"
 docker run --rm debian:12 bash -c 'echo outside-M2' >/dev/null
 { sleep 1; printf 'echo outside-readline-M2\n'; sleep 0.5; printf 'exit\n'; sleep 0.5; } |
     docker run --rm -i "$image" "${pty_bash[@]}" >/dev/null
-/bin/true host-M2
+env true host-M2  # an exec on this host (a bare `true` is a builtin; macOS has no /bin/true)
 bash -c 'echo host-M2' >/dev/null
 
 sleep 2.5

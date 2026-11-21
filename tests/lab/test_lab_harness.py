@@ -53,8 +53,11 @@ def test_output_is_capped_while_reading(harness):
 
 
 @pytest.mark.parametrize("timeout", ["nan", "-1", "0"])
-def test_a_non_finite_or_negative_timeout_is_a_bad_request(harness, tmp_path: Path, timeout: str):
-    path = str(tmp_path / "sock")
+def test_a_non_finite_or_negative_timeout_is_a_bad_request(
+    harness, tmp_path: Path, timeout: str, monkeypatch: pytest.MonkeyPatch
+):
+    monkeypatch.chdir(tmp_path)  # a relative path: macOS limits an AF_UNIX path to 103 bytes
+    path = "sock"
     server = lab_harness.Server(path, harness)
     thread = threading.Thread(target=server.handle_request)
     thread.start()
@@ -68,8 +71,9 @@ def test_a_non_finite_or_negative_timeout_is_a_bad_request(harness, tmp_path: Pa
     assert reply["exit_code"] == 2 and "bad request" in reply["stderr"]
 
 
-def test_socket_round_trip(harness, tmp_path: Path):
-    path = str(tmp_path / "sock")
+def test_socket_round_trip(harness, tmp_path: Path, monkeypatch: pytest.MonkeyPatch):
+    monkeypatch.chdir(tmp_path)  # a relative path: macOS limits an AF_UNIX path to 103 bytes
+    path = "sock"
     server = lab_harness.Server(path, harness)
     thread = threading.Thread(target=server.handle_request)
     thread.start()
