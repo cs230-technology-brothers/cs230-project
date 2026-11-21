@@ -265,6 +265,39 @@ services:
     security_opt: [no-new-privileges:true]
     restart: unless-stopped
 
+  # Development only (`just stack-replay`): ships a recorded-session file through the proxy like a sensor. The default
+  # input is the fixture; any file under ../data (mounted read-only at /data) works too, e.g.
+  # `just stack-replay /data/processed/nl2bash.parquet --limit 5`. It enrolls once with the dev enrollment token and
+  # keeps its host token in the `replay-state` volume. The token reaches the container as a compose secret
+  # (/run/secrets/replay_enroll_token, written by the recipe, never in the environment or `docker inspect`).
+  # kind and has_tty stay at the label-blind defaults (`--kind typed_line --tty true`); see architecture.md section 4.
+  # It runs the server image that `migrate` builds (`pull_policy: never`, from the anchor).
+  replay:
+    <<: *server
+    profiles: [dev]
+    entrypoint:
+      - python
+      - -m
+      - rogue_sensor.replay
+      - --state-dir
+      - /state
+      - --enroll-token-file
+      - /run/secrets/replay_enroll_token
+      - --allow-insecure-http
+    command: [/fixtures/replay_sessions.jsonl]
+    environment:
+      ROGUE_REPLAY_URL: http://proxy:8080
+    secrets:
+      - replay_enroll_token  # a file secret keeps the host file's mode; compose ignores uid, gid and mode here
+    volumes:
+      - ../tests/fixtures:/fixtures:ro
+      - ../data:/data:ro
+      - replay-state:/state
+    depends_on:
+      proxy: {condition: service_healthy}
+    networks: [front]
+    restart: "no"
+
 networks:
   front: {}
   # A fixed subnet, so the api trusts X-Forwarded-* from the proxy's network only.
@@ -277,6 +310,11 @@ networks:
   egress: {}
   mail: {}  # the notifier's way to the mail server (and the dev mail catcher)
 
+secrets:
+  replay_enroll_token:
+    file: ./secrets/replay_enroll_token
+
 volumes:
   pgdata: {}
+  replay-state: {}
   model-cache: {}

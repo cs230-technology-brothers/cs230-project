@@ -8,25 +8,29 @@ lab:
 format:
     uv run ruff format
     just web-format
+    just sensor-format
 
 # A notebook with outputs or execution counts fails (`just nb-strip` fixes it): outputs can hold data/local text
-# ruff format check, ruff check, ty, the notebook strip check and web/ (tsc, ESLint, Prettier; needs Docker)
+# ruff format check, ruff check, ty, the notebook strip check, web/ (tsc, ESLint, Prettier) and sensor/ (gofmt, go
+# vet); web/ and sensor/ run in containers, so this needs Docker and fails without it
 lint:
     uv run ruff format --check
     uv run ruff check
     uv run --group authorship --group notebooks --group server ty check
     uv run nbstripout --keep-id --extra-keys metadata.language_info --verify notebooks/*.ipynb
     just web-lint
+    just sensor-lint
 
 # Strip outputs, execution counts and all notebook metadata but kernelspec from notebooks/*.ipynb, in place
 nb-strip:
     uv run nbstripout --keep-id --extra-keys metadata.language_info notebooks/*.ipynb
 
-# Run all tests: pytest with the authorship and server groups (the database tests skip without a database; `just
-# server-test` runs them), then web/'s Vitest (needs Docker)
+# Run all tests: pytest with the authorship and server groups (tests/sensor and tests/lab included; the database tests
+# skip without a database, `just server-test` runs them), then web/'s Vitest and sensor/'s Go tests (both need Docker)
 test:
     uv run --group authorship --group server pytest
     just web-test
+    just sensor-test
 
 # Download the pinned raw files for the given sources (default: all) into data/raw/
 data-fetch *ids:
@@ -114,9 +118,9 @@ stack-up *args:
     uv run python deploy/stack_check.py
     docker compose -f deploy/compose.yaml up -d --build --wait {{args}}
 
-# Stop the stack; keeps the volumes (add -v to delete the database)
+# Stop the stack, the dev `replay` service included; keeps the volumes (add -v to delete the database and replay-state)
 stack-down *args:
-    docker compose -f deploy/compose.yaml --profile mail down {{args}}
+    docker compose -f deploy/compose.yaml --profile dev --profile mail down {{args}}
 
 # Follow the logs of the stack (or of the named services)
 stack-logs *services:
@@ -125,6 +129,55 @@ stack-logs *services:
 # Re-run the one-shot migrate service (roles, Alembic, grants, first admin; idempotent)
 stack-migrate:
     docker compose -f deploy/compose.yaml run --rm migrate
+
+# Replay recorded sessions (a raw-table parquet or a .jsonl; see --help) through the ingest API of the running stack.
+# kind and has_tty are NOT derived from the labels by default (--kind typed_line --tty true); `label` is an explicit,
+# circular opt-in for dev demos.
+# The dev enroll token is read from deploy/.env into the environment for the first run and never printed; the host
+# token is kept in ~/.local/state/rogue-replay (--state-dir). Set ROGUE_REPLAY_URL or pass --url to change the target.
+[positional-arguments]
+replay *args:
+    #!/usr/bin/env bash
+    set -euo pipefail
+    if [[ -z "${ROGUE_ENROLL_TOKEN:-}" && -f deploy/.env ]]; then
+        token=$(sed -n 's/^ROGUE_DEV_ENROLL_TOKEN=//p' deploy/.env | head -n 1)
+        if [[ -n "$token" ]]; then export ROGUE_ENROLL_TOKEN="$token"; fi
+    fi
+    uv run python -m rogue_sensor.replay "$@"
+
+# Development only: replay the fixture (or a file under data/, see below) from a container on the `front` network
+# (needs the stack up and `just stack-env-dev`). Arguments replace the default input: input first, then options, e.g.
+#   just stack-replay /data/processed/nl2bash.parquet --limit 5 --kind typed_line
+# The dev enroll token goes into deploy/secrets/replay_enroll_token (0644 in a 0700 directory, gitignored; the
+# container user is not the host user) and is mounted as a compose secret; it is never printed or put in the environment.
+# The file is deleted when the run ends (the host token it earned lives in the replay-state volume, and the next run
+# writes the file again). `--kind` and `--tty` default to label-blind values. The service runs the server image, which
+# only `migrate` builds: it is rebuilt first, so the replay client is the checked-out one.
+[positional-arguments]
+stack-replay *args:
+    #!/usr/bin/env bash
+    set -euo pipefail
+    mkdir -p deploy/secrets
+    chmod 700 deploy/secrets
+    token=$(sed -n 's/^ROGUE_DEV_ENROLL_TOKEN=//p' deploy/.env | head -n 1)
+    if [[ -z "$token" ]]; then echo "no ROGUE_DEV_ENROLL_TOKEN in deploy/.env (run just stack-env-dev)" >&2; exit 1; fi
+    (umask 133; printf '%s' "$token" > deploy/secrets/replay_enroll_token)
+    trap 'rm -f deploy/secrets/replay_enroll_token' EXIT
+    chmod 644 deploy/secrets/replay_enroll_token
+    unset token
+    docker compose -f deploy/compose.yaml build migrate
+    docker compose -f deploy/compose.yaml --profile dev run --rm replay "$@"
+
+# Development only: replay held-out human and AI sessions (the test split of the pinned release's commands view, shuffled,
+# label-blind: opaque session ids, `typed_line`, has_tty true) into the running dev stack. The file and its answer key
+# are written under the gitignored data/local/; extra arguments go to `rogue_sensor.demo` (--humans, --ais, --seed).
+[positional-arguments]
+stack-demo *args:
+    #!/usr/bin/env bash
+    set -euo pipefail
+    view=$(uv run --group authorship python -c "from rogue_authorship import release; print(release.RUNS_DIR / release.run_name(release.DEFAULT_RELEASE) / 'commands.parquet')")
+    uv run --group authorship python -m rogue_sensor.demo "$view" data/local/demo_sessions.jsonl "$@"
+    just stack-replay /data/local/demo_sessions.jsonl
 
 # Create a sensor host in the running stack and print its one-time enrollment token (stdout) and nothing else
 [positional-arguments]
@@ -215,3 +268,155 @@ server-presets *args:
 # Write web/openapi.json (the schema the web client is generated from) from the api app; keys sorted, no database needed
 api-schema:
     uv run --group server python -m rogue_server.api.openapi web/openapi.json
+
+# --- sensor/ (Go + eBPF). Every Go/clang command runs in the toolchain container (sensor/scripts/toolchain.sh), so
+# these need Docker and fail without it. None of them loads BPF: that happens only in the lab-host checks.
+
+# Build static binaries for this machine's arch into sensor/bin/: rogue-capture and the capture-peek debug reader
+sensor-build:
+    #!/usr/bin/env bash
+    set -euo pipefail
+    version=$(git describe --always --dirty 2>/dev/null || echo dev)
+    sensor/scripts/toolchain.sh sh -euc '
+        go vet ./...
+        go build -trimpath -ldflags "-s -w -X main.version='"$version"'" -o bin/rogue-capture ./cmd/rogue-capture
+        go build -trimpath -ldflags "-s -w" -o bin/capture-peek ./cmd/capture-peek'
+
+# Go unit tests (protocol golden fixtures, decoding, flags, queue); no BPF privileges. The BPF object is compiled
+# first (go generate, when stale). -update rewrites the fixtures: sensor/scripts/toolchain.sh go test ./internal/proto -update
+sensor-test:
+    sensor/scripts/toolchain.sh go test ./...
+
+# gofmt check and go vet
+sensor-lint:
+    sensor/scripts/toolchain.sh sh -euc 'out=$(gofmt -l cmd internal); [ -z "$out" ] || { echo "gofmt: $out" >&2; exit 1; }; go vet ./...'
+
+sensor-format:
+    sensor/scripts/toolchain.sh gofmt -w cmd internal
+
+# The sensor package version: pyproject's version, the short commit, and .dirty when the package inputs have changes
+# (tracked or untracked)
+[private]
+_sensor-version:
+    #!/usr/bin/env bash
+    set -euo pipefail
+    base=$(sed -n 's/^version = "\(.*\)"$/\1/p' pyproject.toml | head -n 1)
+    dirty=""
+    if [[ -n "$(git status --porcelain -- sensor src/rogue_sensor src/rogue_data/__init__.py src/rogue_data/scrub.py)" ]]; then dirty=.dirty; fi
+    echo "$base+g$(git rev-parse --short=7 HEAD)$dirty"
+
+# Build the installable sensor package in Docker: dist/sensor/rogue-sensor-<version>-linux-arm64.tar.gz (rogue-capture,
+# a pinned python-build-standalone runtime, the agent with the training scrubber rogue_data/scrub.py, systemd units,
+# install.sh and uninstall.sh) and dist/sensor/SHA256SUMS for this build only (older tarballs are deleted).
+# Deterministic for a given commit (sensor/package/build.sh). Packs tracked files only (git archive). A .dirty build is
+# refused unless ROGUE_SENSOR_DIRTY=1, which packs the tracked changes (git stash create) but never untracked files.
+# The build fails when the bundled scrubber's SCRUBBER_VERSION differs from the pinned release's. arm64 only.
+sensor-package:
+    #!/usr/bin/env bash
+    set -euo pipefail
+    case "$(uname -m)" in aarch64|arm64) arch=arm64 ;; *) echo "only linux-arm64 builds for now (bpf/vmlinux.h is this machine's)" >&2; exit 1 ;; esac
+    version=$(just _sensor-version)
+    rev=HEAD
+    if [[ $version == *.dirty ]]; then
+        if [[ -z "${ROGUE_SENSOR_DIRTY:-}" ]]; then
+            git status --short -- sensor src/rogue_sensor src/rogue_data/__init__.py src/rogue_data/scrub.py >&2
+            echo "package inputs have uncommitted or untracked changes: commit them, or set ROGUE_SENSOR_DIRTY=1" >&2
+            exit 1
+        fi
+        rev=$(git stash create)
+        rev=${rev:-HEAD}
+    fi
+    expect=$(uv run --group authorship python -c "from rogue_authorship import release; print(release.RELEASES[release.DEFAULT_RELEASE]['scrubber_version'])")
+    mkdir -p dist/sensor sensor/.cache/python
+    src=$(mktemp -d "$PWD/sensor/.cache/src.XXXXXX")
+    trap 'rm -rf "$src"' EXIT
+    git archive "$rev" -- sensor src/rogue_sensor src/rogue_data/__init__.py src/rogue_data/scrub.py | tar -C "$src" -xf -
+    sensor/scripts/toolchain.sh go build -trimpath -ldflags "-s -w -X main.version=$version" -o bin/rogue-capture ./cmd/rogue-capture
+    mkdir -p "$src/sensor/bin"
+    install -m 0755 sensor/bin/rogue-capture "$src/sensor/bin/rogue-capture"
+    docker run --rm --user "$(id -u):$(id -g)" -e HOME=/tmp -e VERSION="$version" -e ARCH="$arch" \
+        -e SOURCE_DATE_EPOCH="$(git log -1 --format=%ct)" -e COMMIT="$(git rev-parse HEAD)" -e EXPECT_SCRUBBER="$expect" \
+        -v "$src:/src:ro" -v "$PWD/sensor/.cache/python:/cache" -v "$PWD/dist/sensor:/out" \
+        rogue-sensor-build sh /src/sensor/package/build.sh
+
+# --- Lab hosts: disposable containers for the sensor, never this machine. Capture is scoped in-kernel to the
+# container's own cgroup subtree; nothing is installed on the host and no host sysctl is changed.
+
+# Development only: start a disposable lab host container rogue-lab-<distro> (systemd as PID 1, private cgroupns) on
+# the stack's `front` network. It gets CAP_BPF and CAP_PERFMON on top of Docker's defaults (override with
+# ROGUE_LAB_CAPS="BPF PERFMON ..." for diagnostics); the sensor inside captures only this container's cgroup subtree.
+lab-host-up distro="ubuntu":
+    #!/usr/bin/env bash
+    set -euo pipefail
+    case "{{distro}}" in ubuntu|debian) ;; *) echo "distro must be ubuntu or debian" >&2; exit 2 ;; esac
+    net="${COMPOSE_PROJECT_NAME:-rogue}_front"
+    if ! docker network inspect "$net" >/dev/null 2>&1; then echo "no network $net: run just stack-up first" >&2; exit 1; fi
+    docker build -q -t rogue-lab:{{distro}} -f deploy/lab/{{distro}}.Dockerfile deploy/lab >/dev/null
+    caps=()
+    for c in ${ROGUE_LAB_CAPS-BPF PERFMON}; do caps+=(--cap-add "$c"); done
+    docker run -d --name rogue-lab-{{distro}} --hostname rogue-lab-{{distro}} --label rogue.lab=1 --network "$net" \
+        --cgroupns private --security-opt writable-cgroups=true --tmpfs /run --tmpfs /run/lock --tmpfs /tmp \
+        -v /sys/kernel/btf:/sys/kernel/btf:ro "${caps[@]}" rogue-lab:{{distro}} >/dev/null
+    for _ in $(seq 30); do
+        state=$(docker exec rogue-lab-{{distro}} systemctl is-system-running --wait 2>/dev/null || true)
+        if [[ "$state" == running || "$state" == degraded ]]; then break; fi
+        sleep 1
+    done
+    echo "rogue-lab-{{distro}}: systemd ${state:-unknown}"
+
+# Remove the lab host container(s) and their anonymous volumes (default: all of them); their BPF programs go with them
+lab-host-down distro="":
+    #!/usr/bin/env bash
+    set -euo pipefail
+    if [[ -n "{{distro}}" ]]; then ids=$(docker ps -aq --filter name=^rogue-lab-{{distro}}$); else ids=$(docker ps -aq --filter label=rogue.lab=1); fi
+    if [[ -n "$ids" ]]; then docker rm -fv $ids >/dev/null; fi
+    echo "lab hosts left: $(docker ps -aq --filter label=rogue.lab=1 | wc -l)"
+
+# Interactive login shell in a lab host
+lab-shell distro="ubuntu":
+    docker exec -it rogue-lab-{{distro}} bash -l
+
+# Development only: copy rogue-capture and capture-peek into a lab host and run rogue-capture there with the given
+# flags, e.g. `just lab-capture ubuntu --dump-json --scope cgroup:/` (see --help)
+[positional-arguments]
+lab-capture distro="ubuntu" *args:
+    #!/usr/bin/env bash
+    set -euo pipefail
+    docker cp -q sensor/bin/rogue-capture rogue-lab-{{distro}}:/usr/local/sbin/rogue-capture
+    docker cp -q sensor/bin/capture-peek rogue-lab-{{distro}}:/usr/local/sbin/capture-peek
+    docker exec -i rogue-lab-{{distro}} /usr/local/sbin/rogue-capture "${@:2}"
+
+# Development only: build, then run rogue-capture in lab host rogue-lab-<distro> (`just lab-host-up <distro>` first)
+# against the capture matrix, in and out of scope, and through the socket; fails on a missing record, an out-of-scope
+# marker or a drop. Output in /tmp/capture-<distro>.*
+lab-capture-check distro="ubuntu": sensor-build
+    deploy/lab/capture-check.sh {{distro}}
+
+# Development only: build, then run rogue-capture and the Python rogue-agent in lab host rogue-lab-<distro> against the
+# dev stack (`just stack-up`, `just lab-host-up <distro>` first): enrolls a new sensor host, drives typed and `bash -c`
+# commands and checks sessions, events, scores, quarantine and a redaction canary. Output in /tmp/agent-<distro>.*
+lab-agent-check distro="ubuntu": sensor-build
+    deploy/lab/agent-check.sh {{distro}}
+
+# Development only: the user's install flow in a fresh lab host rogue-lab-<distro> against the dev stack (`just
+# stack-up` first): package, download (or docker cp), sha256sum -c, tar xzf, install.sh, enroll with a new
+# host's token on stdin, status
+lab-install distro="ubuntu":
+    deploy/lab/lab-install.sh {{distro}}
+
+# Development only, after `just lab-install <distro>`: drive typed and `bash -c` commands with a redaction canary,
+# check the server, the uid exclusion and a restart of both units, then `rogue-sensor uninstall --yes` and check that
+# nothing is left. Output in /tmp/install-<distro>.*
+lab-install-check distro="ubuntu":
+    deploy/lab/install-check.sh {{distro}}
+
+# Development only: a lab host for a live AI agent (`just stack-up` first). `just lab-install <distro>`, then the
+# user dev, the fixture project /home/dev/app and lab-harness.service, which runs every `docker exec
+# rogue-lab-<distro> lab-run '<cmd>'` as `bash -c` from one process; checks that ten such commands land in one
+# session as scored `shell_c` units. Leaves the host up; `deploy/lab/session-report.sh <distro>` shows what was scored.
+lab-agent-env distro="ubuntu":
+    deploy/lab/agent-env.sh {{distro}}
+
+# Remove the lab host(s) of `just lab-agent-env` (default: all); the sensor host stays on the server for reports
+lab-agent-env-down distro="":
+    just lab-host-down {{distro}}
