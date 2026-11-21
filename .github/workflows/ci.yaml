@@ -110,7 +110,7 @@ jobs:
       run: |
         test -s /sys/kernel/btf/vmlinux
         sensor/scripts/toolchain.sh sh -euc '
-          ls cmd/rogue-capture/capture_*_bpfel.o
+          ls -l "cmd/rogue-capture/capture_$(go env GOARCH | sed s/^amd64$/x86/)_bpfel.o"
           out=$(gofmt -l cmd internal); [ -z "$out" ] || { echo "gofmt: $out" >&2; exit 1; }
           go vet ./...
           go test ./...
