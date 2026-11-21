@@ -6,6 +6,7 @@ import { useDialogFocus } from "./useDialogFocus";
 export function ConfirmDialog({
   title,
   confirmLabel,
+  busyLabel = "Saving…",
   busy = false,
   canConfirm = true,
   danger = false,
@@ -15,6 +16,8 @@ export function ConfirmDialog({
 }: {
   title: string;
   confirmLabel: string;
+  /** The confirm button's text while `busy`, e.g. "Resetting…". */
+  busyLabel?: string;
   busy?: boolean;
   canConfirm?: boolean;
   danger?: boolean;
@@ -48,7 +51,7 @@ export function ConfirmDialog({
             onClick={onConfirm}
             disabled={busy || !canConfirm}
           >
-            {busy ? "Saving…" : confirmLabel}
+            {busy ? busyLabel : confirmLabel}
           </button>
         </div>
       </div>

@@ -161,6 +161,7 @@ export function ResetDialog({
     <ConfirmDialog
       title={`Reset the password of ${user.email}?`}
       confirmLabel="Reset password"
+      busyLabel="Resetting…"
       danger
       busy={reset.isPending}
       onCancel={onCancel}

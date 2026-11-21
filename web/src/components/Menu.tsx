@@ -66,13 +66,17 @@ export function Menu({
       >
         {summary}
       </summary>
-      {/* eslint-disable-next-line jsx-a11y/click-events-have-key-events, jsx-a11y/no-noninteractive-element-interactions -- the items are buttons; this only closes the panel after one runs */}
       <div
         className={panel}
         role="group"
         aria-label={label}
-        onClick={(e) => {
-          if (e.target instanceof Element && e.target.closest("button")) close();
+        // Capture phase: focus is back on the button before the item's own handler runs, so a dialog it opens
+        // remembers the button (not the item, which is hidden by then) as the place to return focus to.
+        onClickCapture={(e) => {
+          if (e.target instanceof Element && e.target.closest("button")) {
+            button.current?.focus();
+            close();
+          }
         }}
       >
         {children}

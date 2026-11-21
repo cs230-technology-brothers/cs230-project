@@ -249,6 +249,35 @@ describe("users: row actions", () => {
     await user.click(screen.getByRole("button", { name: "Cancel" }));
     expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
     expect(calls).toBe(0);
+    // WCAG 2.4.3: focus goes back to the menu button, not to the page
+    expect(rowOf(USER_BEN.email).querySelector("summary")).toHaveFocus();
+  });
+
+  it("says Resetting… on the confirm button while the reset is under way", async () => {
+    let release: () => void = () => undefined;
+    const gate = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    server.use(
+      ...signedIn("admin"),
+      usersHandler(),
+      http.post("/api/v1/users/:id/reset-password", async () => {
+        await gate;
+        return HttpResponse.json({
+          ...USER_BEN,
+          must_change_password: true,
+          temporary_password: "Reset-pw-9",
+        });
+      }),
+    );
+    renderApp("/settings/users");
+    await screen.findByRole("rowheader", { name: /ben@lab.example/ });
+    const user = await openMenu(USER_BEN.email, /Reset password/);
+    const confirm = screen.getByRole("dialog", { name: "Reset the password of ben@lab.example?" });
+    await user.click(within(confirm).getByRole("button", { name: "Reset password" }));
+    expect(await within(confirm).findByRole("button", { name: "Resetting…" })).toBeDisabled();
+    release();
+    await screen.findByRole("dialog", { name: "New password for ben@lab.example" });
   });
 
   it("offers no reset on your own row", async () => {

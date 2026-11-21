@@ -5,6 +5,7 @@ import { useSession } from "../auth/session";
 import { ErrorNotice, RelTime, TestBadge, describeError } from "../components/bits";
 import { ConfirmDialog } from "../components/ConfirmDialog";
 import { Icon } from "../components/Icon";
+import { Menu } from "../components/Menu";
 import { count } from "../lib/format";
 import { usePageTitle } from "../lib/title";
 import { AddHostWizard, type Issued } from "./hosts/AddHostWizard";
@@ -27,77 +28,58 @@ function RowMenu({
   const [confirm, setConfirm] = useState(false);
   const [moving, setMoving] = useState(false);
   const [error, setError] = useState("");
-  const menu = useRef<HTMLDetailsElement>(null);
-  const summary = useRef<HTMLElement>(null);
-  const close = () => {
-    if (menu.current) menu.current.open = false;
-    summary.current?.focus();
-  };
   return (
     <>
-      {/* eslint-disable-next-line jsx-a11y/no-noninteractive-element-interactions -- Escape closes the native disclosure */}
-      <details
-        className="menu-btn row-menu"
-        ref={menu}
-        onKeyDown={(e) => {
-          if (e.key === "Escape" && menu.current?.open) {
-            e.stopPropagation();
-            close();
-          }
-        }}
+      <Menu
+        label={`Actions for ${h.name}`}
+        summary={<Icon name="more" />}
+        summaryClass="btn btn--sm"
+        className="row-menu"
       >
-        <summary className="btn btn--sm" ref={summary} aria-label={`Actions for ${h.name}`}>
-          <Icon name="more" />
-        </summary>
-        <div className="menu-btn__panel" role="group" aria-label={`Actions for ${h.name}`}>
-          <button
-            type="button"
-            className="menu-item"
-            disabled={issue.isPending}
-            onClick={() => {
-              close();
-              issue.mutate(h.id, {
-                onSuccess: (data) => {
-                  onIssued({ ...data, name: h.name });
-                  issue.reset();
-                },
-                onError: (e) => {
-                  onSaid(`Couldn't issue a token for ${h.name}: ${describeError(e)}.`);
-                },
-              });
-            }}
-          >
-            <Icon name="key" />
-            <span>Re-enroll</span>
-            <span className="menu-item__hint">Issue a new one-time token</span>
-          </button>
-          <button
-            type="button"
-            className="menu-item"
-            onClick={() => {
-              close();
-              setMoving(true);
-            }}
-          >
-            <Icon name="folder" />
-            <span>Move to group…</span>
-            <span className="menu-item__hint">Change which detection setting applies</span>
-          </button>
-          <button
-            type="button"
-            className="menu-item"
-            onClick={() => {
-              close();
-              setError("");
-              setConfirm(true);
-            }}
-          >
-            <Icon name="unplug" />
-            <span>Disconnect…</span>
-            <span className="menu-item__hint">Stop accepting its reports</span>
-          </button>
-        </div>
-      </details>
+        <button
+          type="button"
+          className="menu-item"
+          disabled={issue.isPending}
+          onClick={() => {
+            issue.mutate(h.id, {
+              onSuccess: (data) => {
+                onIssued({ ...data, name: h.name });
+                issue.reset();
+              },
+              onError: (e) => {
+                onSaid(`Couldn't issue a token for ${h.name}: ${describeError(e)}.`);
+              },
+            });
+          }}
+        >
+          <Icon name="key" />
+          <span>Re-enroll</span>
+          <span className="menu-item__hint">Issue a new one-time token</span>
+        </button>
+        <button
+          type="button"
+          className="menu-item"
+          onClick={() => {
+            setMoving(true);
+          }}
+        >
+          <Icon name="folder" />
+          <span>Move to group…</span>
+          <span className="menu-item__hint">Change which detection setting applies</span>
+        </button>
+        <button
+          type="button"
+          className="menu-item"
+          onClick={() => {
+            setError("");
+            setConfirm(true);
+          }}
+        >
+          <Icon name="unplug" />
+          <span>Disconnect…</span>
+          <span className="menu-item__hint">Stop accepting its reports</span>
+        </button>
+      </Menu>
       {moving && (
         <MoveGroupDialog
           host={h}
@@ -114,6 +96,7 @@ function RowMenu({
         <ConfirmDialog
           title={`Disconnect ${h.name}?`}
           confirmLabel="Disconnect"
+          busyLabel="Disconnecting…"
           danger
           busy={revoke.isPending}
           onCancel={() => {
