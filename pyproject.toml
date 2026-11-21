@@ -8,26 +8,10 @@ authors = [
 ]
 requires-python = ">=3.13"
 dependencies = [
-    "accelerate>=1.15.0",
-    "datasets>=5.1.0",
-    "duckdb>=1.5.6",
+    # rogue_data only; the classifier's packages are in the authorship group, Jupyter in the notebooks group
     "huggingface-hub>=2.2.0",
-    "ipykernel>=7.4.0",
-    "ipython>=9.17.1",
-    "ipywidgets>=8.1.9",
-    "joblib>=1.6.0",
-    "jupyterlab>=4.6.5",
-    "matplotlib>=3.11.2",
-    "numpy>=2.5.4",
-    "pandas>=3.0.6",
     "pyarrow>=26.0.0",
     "pyyaml>=6.0.3",
-    "scikit-learn>=1.9.1",
-    "scipy>=1.18.1",
-    "setfit>=1.2.0",
-    "tokenizers>=0.23.3",
-    "torch>=2.14.1",
-    "transformers>=5.20.1",
     # 0.26.0 segfaults while walking tree-sitter-bash 0.25.1 trees
     "tree-sitter>=0.25.2,<0.26",
     "tree-sitter-bash>=0.25.1",
@@ -78,6 +62,29 @@ select = [
 ]
 
 [dependency-groups]
+# rogue_authorship: training, prediction and its tests (`uv run --group authorship ...`; the justfile adds it)
+authorship = [
+    "accelerate>=1.15.0",
+    "datasets>=5.1.0",
+    "duckdb>=1.5.6",
+    "joblib>=1.6.0",
+    "matplotlib>=3.11.2",
+    "numpy>=2.5.4",
+    "pandas>=3.0.6",
+    "scikit-learn>=1.9.1",
+    "scipy>=1.18.1",
+    "setfit>=1.2.0",
+    "tokenizers>=0.23.3",
+    "torch>=2.14.1",
+    "transformers>=5.20.1",
+]
+# JupyterLab for notebooks/ (`just lab`), on top of the authorship group
+notebooks = [
+    "ipykernel>=7.4.0",
+    "ipython>=9.17.1",
+    "ipywidgets>=8.1.9",
+    "jupyterlab>=4.6.5",
+]
 dev = [
     "nbstripout>=0.9.1",
     "pytest>=9.1.1",
