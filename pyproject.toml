@@ -1,7 +1,7 @@
 [project]
 name = "cs230-project"
 version = "0.1.0"
-description = "A pipeline that normalizes shell-command datasets into one table"
+description = "A pipeline that normalizes shell-command datasets into one table, and a reader for the built tables"
 readme = "README.md"
 authors = [
     { name = "chris", email = "1373858+sciencectn@users.noreply.github.com" }
@@ -10,6 +10,7 @@ requires-python = ">=3.13"
 dependencies = [
     "altair>=6.3.0",
     "duckdb>=1.5.6",
+    "fastapi>=0.115",
     "huggingface-hub>=2.2.0",
     "pandas>=3.0.6",
     "pyarrow>=26.0.0",
@@ -17,6 +18,7 @@ dependencies = [
     # 0.26.0 segfaults while walking tree-sitter-bash 0.25.1 trees
     "tree-sitter>=0.25.2,<0.26",
     "tree-sitter-bash>=0.25.1",
+    "uvicorn>=0.30",
 ]
 
 [build-system]
@@ -57,6 +59,7 @@ select = [
 
 [dependency-groups]
 dev = [
+    "httpx>=0.28.1",
     "pytest>=9.1.1",
     "ruff>=0.17.0",
     "ty>=0.0.86",
