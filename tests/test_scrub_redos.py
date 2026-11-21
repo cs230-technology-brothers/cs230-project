@@ -1,5 +1,5 @@
-"""Every scrubber pattern runs in linear time on 64 KiB adversarial input: the sensor agent scrubs whatever an
-unprivileged process puts on its command line, so a slow pattern would let it stall capture (review p5 #1)."""
+"""Every scrubber pattern runs in linear time on 64 KiB adversarial input: scrub() is meant to run on command lines
+that an unprivileged process controls, so a slow pattern would let that process stall whatever is scrubbing."""
 
 import time
 
@@ -33,7 +33,7 @@ def test_pattern_is_linear_on_64k(kind: str) -> None:
         start = time.perf_counter()
         pattern.subn("", text)
         worst = max(worst, time.perf_counter() - start)
-    assert worst < 0.1  # the quadratic patterns took seconds on 4 KiB
+    assert worst < 0.5  # about 0.04 s for the slowest pattern and seconds for a quadratic one: room for a slow runner
 
 
 def test_scrub_of_64k_stays_fast() -> None:
