@@ -183,7 +183,7 @@ describe("add-host wizard", () => {
     });
     const help = await vi.waitFor(() => screen.getByRole("group", { name: "Troubleshooting" }));
     expect(help).toHaveTextContent("Re-enroll");
-    expect(help).not.toHaveTextContent("rogue-sensor");
+    expect(help).toHaveTextContent("sudo rogue-sensor status");
     // announced politely: the group appears inside a live region that was already on the page
     expect(help.closest("[aria-live='polite']")).not.toBeNull();
   });

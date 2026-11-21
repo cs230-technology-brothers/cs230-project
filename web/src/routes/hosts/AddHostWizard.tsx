@@ -189,8 +189,7 @@ function Troubleshooting({ hostName, expired }: { hostName: string; expired: boo
       <ul>
         <li>The install script finished without an error. Run it again if the checksum failed.</li>
         <li>
-          The sensor service is running on the host (check it with the host&rsquo;s service
-          manager).
+          The sensor is running: <code>sudo rogue-sensor status</code>
         </li>
         <li>
           It can reach this server: <code>curl -fsS &lt;server URL&gt;/healthz</code>, or look for a

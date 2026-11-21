@@ -53,8 +53,8 @@ export function useNoSensorPackage() {
 export function NoPackageNotice() {
   return (
     <p className="notice" role="status">
-      No sensor package is published on this server yet. Packages come with the sensor release. You
-      can add the host now, but there is nothing to install on it yet.
+      No sensor package is published on this server yet. Ask the server&rsquo;s administrator to
+      publish one. You can add the host now, but there is nothing to install on it yet.
     </p>
   );
 }
