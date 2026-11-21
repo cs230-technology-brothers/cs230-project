@@ -175,6 +175,14 @@ jobs:
           -v "$RUNNER_TEMP/runs:/app/runs" -v "$PWD/deploy/model_check.py:/check.py:ro" \
           rogue-server:ci python /check.py
 
+    # The runner's disk can't hold the server image, its build cache and the test env's torch at once.
+    - name: Free disk for the proxy tests
+      run: |
+        docker image rm rogue-server:ci
+        docker builder prune -af
+        sudo rm -rf "$RUNNER_TEMP/runs"
+        df -h /
+
     # Builds and runs the proxy image against stub upstreams (Caddy headers, the host allow-list, downloads).
     - name: Proxy image tests
       run: uv run --group authorship --group server pytest tests/server/test_proxy_canary.py tests/server/test_proxy_downloads.py tests/server/test_proxy_host.py -q -rs
