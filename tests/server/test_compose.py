@@ -335,7 +335,7 @@ def test_db_test_has_its_own_credentials_not_the_stacks() -> None:
     env = yaml.safe_load((DEPLOY / "compose.test.yaml").read_text())["services"]["db-test"]["environment"]
     assert env["POSTGRES_USER"] == "rogue_test"
     assert env["POSTGRES_PASSWORD"] == "dev-only-test-password"
-    recipe = (ROOT / "justfile").read_text().split("server-test", 1)[1].split("\n\n", 1)[0]
+    recipe = (ROOT / "justfile").read_text().split("\nserver-test ", 1)[1].split("\n\n", 1)[0]
     assert "deploy/compose.test.yaml" in recipe and "deploy/.env" not in recipe
     assert "dev-only-test-password" in recipe and "ROGUE_TEST_DATABASE_URL" in recipe
 

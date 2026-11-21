@@ -193,7 +193,7 @@ web-shots:
 server-test *args:
     #!/usr/bin/env bash
     set -euo pipefail
-    # deploy/compose.test.yaml has no variables to interpolate: no deploy/.env is needed or read.
+    # deploy/compose.test.yaml has no variables to interpolate: it needs no stack environment file and reads none.
     compose=(docker compose -f deploy/compose.test.yaml)
     trap '"${compose[@]}" down -v >/dev/null 2>&1' EXIT
     "${compose[@]}" up -d --wait db-test

@@ -23,6 +23,11 @@ from .test_worker_real_db import Stub, scorer_for
 
 CAL = load_calibration(DEFAULT_RELEASE) or {}
 PRESETS = json.loads((FILES / f"{DEFAULT_RELEASE}.presets.json").read_text())["presets"]
+# A steady score that only Sensitive's rolling threshold admits: between the T_R of Sensitive and of Balanced. Taken
+# from the release's own presets, so a new calibration moves it; the gap is tiny for authorship-20261114-153013
+# (-2.0 against -1.994), which is why the two presets are told apart by n_min and h as well.
+MILD = (PRESETS["sensitive"]["values"]["T_R"] + PRESETS["balanced"]["values"]["T_R"]) / 2
+assert PRESETS["sensitive"]["values"]["T_R"] < MILD < PRESETS["balanced"]["values"]["T_R"]
 BASE = "/api/v1/detection"
 POLICY, HISTORY, PREVIEW = f"{BASE}/policy", f"{BASE}/policy/history", f"{BASE}/policy/preview"
 CANARY = "PREVIEWCANARY-do-not-leak"
@@ -377,7 +382,7 @@ def scenario(seed: Seed) -> dict[str, int]:
         "agent": seeded_session(seed, host, release, [9.0] * 8, verdict="agent", alert="medium"),
         "long_ai": seeded_session(seed, host, release, [9.0] * 12, verdict="agent", alert="medium"),
         "short_ai": seeded_session(seed, host, release, [9.0] * 4, verdict="agent"),
-        "mild": seeded_session(seed, host, release, [-1.5] * 12, verdict="human"),
+        "mild": seeded_session(seed, host, release, [MILD] * 12, verdict="human"),
         "human": seeded_session(seed, host, release, [-8.0] * 12, verdict="human"),
         "scrub": seeded_session(seed, host, release, [], alert="medium", quarantined=1),
         "closed": seeded_session(seed, host, release, [9.0] * 8, alert="medium", status="closed"),
