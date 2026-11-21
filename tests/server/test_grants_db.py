@@ -70,7 +70,7 @@ def test_the_worker_sees_sessions_only_through_its_columns(migrated: Cluster, ap
     # the process tree and the capture path are among the hidden columns, and so is every column added later
     assert {"parent_session_id", "root_session_id", "session_id", "name_hmac"} <= set(hidden)
     with migrated.connect(WORKER) as conn:
-        assert conn.execute(f"SELECT {', '.join(allowed)} FROM sessions").fetchall()
+        assert conn.execute(f"SELECT {', '.join(allowed)} FROM sessions").fetchall()  # ty: ignore[no-matching-overload]
     for column in (*hidden, "*"):
         with migrated.connect(WORKER) as conn, pytest.raises(DENIED):
             conn.execute(f"SELECT {column} FROM sessions")  # ty: ignore[no-matching-overload]
