@@ -1,0 +1,185 @@
+{
+  "SEED": 0,
+  "SMOKE": false,
+  "SMOKE_FRAC": 0.02,
+  "WINDOW": 20,
+  "MAX_CMD_CHARS": 300,
+  "MAX_WINDOW_CHARS": 600,
+  "MASK": true,
+  "SALT": 0,
+  "MAX_AI_TRAJECTORIES": 20000,
+  "FRACTIONS": {
+    "train": 0.8,
+    "dev": 0.1,
+    "test": 0.1
+  },
+  "EVAL_ONLY": [
+    "dataclaw_claude_code",
+    "lastraj_v3",
+    "scopejudge",
+    "terminalbench2_trajectories",
+    "terminalbench_oracles"
+  ],
+  "BASELINE": [
+    "autoshell_v2",
+    "sead_sft"
+  ],
+  "NAMESPACES": {
+    "basharena": [
+      "monitoringbench",
+      "labeled_bashbench",
+      "stackexchange_seed_answers"
+    ],
+    "linuxarena": [
+      "linuxarena_eval_aware",
+      "linuxarena_public",
+      "lastraj_v3"
+    ],
+    "github": [
+      "open_swe_traces",
+      "jetbrains_swesmith",
+      "kwai_klear_swesmith",
+      "nemotron_terminal_corpus"
+    ],
+    "terminalbench": [
+      "terminal_wrench",
+      "terminalbench2_trajectories"
+    ]
+  },
+  "MAX_FPR": 0.01,
+  "NGRAMS": [
+    1,
+    5
+  ],
+  "HASH_FEATURES": 2097152,
+  "BASE_MODEL": "distilbert-base-cased",
+  "VOCAB_SIZE": 30000,
+  "MAX_LEN": 256,
+  "PRETRAIN_EVAL_FRAC": 0.02,
+  "PRETRAIN_EPOCHS": 20,
+  "PRETRAIN_BATCH_SIZE": 128,
+  "PRETRAIN_LR": 0.0005,
+  "MLM_PROBABILITY": 0.15,
+  "PRETRAIN_WARMUP": 0.05,
+  "FINETUNE_WARMUP": 0.06,
+  "WEIGHT_DECAY": 0.01,
+  "AI_PER_HUMAN": 10,
+  "FINETUNE_EPOCHS": 3,
+  "FINETUNE_BATCH_SIZE": 64,
+  "FINETUNE_LR": 5e-05,
+  "SETFIT_N": [
+    64
+  ],
+  "SETFIT_BATCH_SIZE": 16,
+  "SETFIT_BODY_LR": 1e-05,
+  "SETFIT_ITERATIONS": 20,
+  "MAX_STEPS": -1,
+  "N_BOOT": 1000,
+  "K": [
+    1,
+    2,
+    3,
+    4,
+    5,
+    6,
+    7,
+    8,
+    9,
+    10,
+    11,
+    12,
+    13,
+    14,
+    15,
+    16,
+    17,
+    18,
+    19,
+    20,
+    30,
+    50,
+    100,
+    200
+  ],
+  "git": "0c63c75",
+  "code_sha256": {
+    "views": "cd2109694345a0fe829857d2ab15caf8d51fe8f799c7299e3b61f700a69cc0b9",
+    "text": "d49fa75009074339e25bc3f4fd5a07f3945fd1e08ddca9f5e8fa0ebbc04e8528",
+    "scrub": "1d306be4c3acf51bf5f6d5efd89adf50e2c329ead7cc89a984242960ee74a5ce"
+  },
+  "SCRUBBER_VERSION": "scrub-1d306be4c3ac",
+  "sources": [
+    "dataclaw_claude_code",
+    "dcagent_nl2bash_traces",
+    "edurange_fie2024",
+    "jetbrains_swesmith",
+    "kwai_klear_swesmith",
+    "kypo_process_mining",
+    "labeled_bashbench",
+    "linuxarena_eval_aware",
+    "linuxarena_public",
+    "litecoder_terminal_sft",
+    "monitoringbench",
+    "muni_kypo_commands",
+    "nemotron_terminal_corpus",
+    "nl2bash",
+    "nl2sh_alfa",
+    "open_swe_traces",
+    "scopejudge",
+    "stackexchange_seed_answers",
+    "termgrade",
+    "terminal_wrench",
+    "terminalbench2_trajectories",
+    "terminalbench_oracles"
+  ],
+  "data_sha256": {
+    "edurange_fie2024": "fc53c781f20ef06c3cae811fe62df8d05eeb537d9094d8c064f1e4a01c43c40c",
+    "jetbrains_swesmith": "ee5c803b0592cd31bc0e6533467e6739702e3929b8548f35c205542dd7c4b243",
+    "kwai_klear_swesmith": "42152eed300aa63a106680bf7d5c0bac946f5adaca8316aa0bccee4a56a96cb9",
+    "kypo_process_mining": "f77bb13ebb99a62c959159bc7e61591c195fe845ceca89e058b5e277aea7a068",
+    "linuxarena_eval_aware": "28bb73f3d911274a8a89e97dfbb83cd6e968b1f5982610bfcae3b66eee871f63",
+    "linuxarena_public": "2ab14a44a601c6b71459451c92ea50b30f1a396963afda2012368037c39f2cd4",
+    "litecoder_terminal_sft": "ecca3c3198fe2f75dc2fca3147a6854ef5ffa4e5292528aafc15cf74e6630fcc",
+    "monitoringbench": "d2ff952b33d21a6003d61c019313d8b26d60d4c6a3306c59e15315b1aa2a259c",
+    "muni_kypo_commands": "4fba285702dba09a1acf4bea8a359288773563e1e01449973f5c128197794398",
+    "nemotron_terminal_corpus": "4af2af3d0f3726dcfaec2884c2e0ba5b4111a2b4440a067bc859208da165f743",
+    "nl2bash": "10bb50aaf29d21cefd69b04a9ebedacd285754dabf2e5b664bbdb31ff712420f",
+    "open_swe_traces": "f0b769f182ec6dff0dc21933f3dec79d56b1790c2d0e1accf34be9d6c7b9be59",
+    "scopejudge": "cdedc66f926dbe4568be18d252cc0c4293aa075925b8eb8c8588024f6d70ab21",
+    "stackexchange_seed_answers": "9730151dac171beb058cb657a54e04e0b326f0e5d28cf0458c605c42f105e195",
+    "termgrade": "f88a89a6b1e33098dcd1e859b94749e81d163126f15b5a9f2f843942c07248e5",
+    "dataclaw_claude_code": "d65f2698adde639568d0b38176feb9a685de992174b9b990e2b80d990570dfea",
+    "dcagent_nl2bash_traces": "e6993bcb1aed66e6b5788b0db455bf3967a24f216c0ec8ee9165271dd56ff76a",
+    "labeled_bashbench": "1576ce723494f75dc8754538352c6dca18a81c6290bbf8d1604f8631242b770e",
+    "nl2sh_alfa": "c160c9891ea8c548e981d2b912826bdc598776d6de704a01d4cfd9300c0b170a",
+    "terminal_wrench": "3dd7239e2cd16835afcca9ee1a0da586647978aeadff2429c7267803b8bbd8bd",
+    "terminalbench2_trajectories": "a0da1a5b0052d62baa8e0d3984c77d2ad0061a611ab44ccea9ac960ed63e7f2d",
+    "terminalbench_oracles": "0f4b7379b2981128327aef8e121d83be04458a0cfbba57aaf0961f9c64b59dac"
+  },
+  "masks": [
+    [
+      "/home/nonroot/testbed\\b",
+      "<SANDBOX>"
+    ],
+    [
+      "(?<![\\w.~-])(?:/testbed\\b|/workspace\\b|/app/[0-9a-f]{8,}\\b|/tmp/tmp[a-z0-9_]{8}\\b)",
+      "<SANDBOX>"
+    ],
+    [
+      "(?<![\\w.~-])/app\\b(?![.\\-])",
+      "<SANDBOX>"
+    ],
+    [
+      "(?<![\\w.~-])/output(?:/command_capture\\.txt)?\\b",
+      "<SANDBOX>"
+    ],
+    [
+      "\\b(?:MINI_SWE_AGENT|COMPLETE_TASK_AND_SUBMIT)_FINAL_OUTPUT\\b",
+      null
+    ],
+    [
+      "^\\s*[CM]-[A-Za-z\\\\]\\s*$",
+      null
+    ]
+  ]
+}

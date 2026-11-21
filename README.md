@@ -1,6 +1,7 @@
 # CS230 Project
 
-A dataset pipeline that normalizes third-party shell-command datasets into one table.
+A dataset pipeline that normalizes third-party shell-command datasets into one table,
+and a DistilBERT classifier that scores shell commands as human- or AI-written.
 
 ## Installation
 
@@ -36,3 +37,17 @@ are kept as the source published them.
 
 To try it end to end, `just data-fetch nl2bash && just data-build nl2bash && just data-table` downloads NL2Bash
 (about 1.6 MB from GitHub), builds `data/processed/nl2bash.parquet` and regenerates `data/SOURCES.md`.
+
+## Pretrained authorship models
+
+Trained models ship as GitHub release assets, never as git commits. You need the [GitHub CLI](https://cli.github.com/)
+and access to this repository:
+
+```bash
+uv sync --group authorship # once: the classifier's packages, incl. torch (CUDA 13 wheel on Linux)
+gh auth login              # once
+just models-pull           # download, verify and extract the pinned release into runs/authorship/
+just authorship-predict    # paste shell commands, then Ctrl-D
+```
+
+See [docs/](docs/README.md) for the model, training, releases and usage.

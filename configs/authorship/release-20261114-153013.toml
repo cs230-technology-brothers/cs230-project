@@ -1,0 +1,35 @@
+# `just authorship-train configs/authorship/release-20261114-153013.toml`: rebuilds release authorship-20261114-153013
+# (run 20261114-153013). distilbert.toml has its settings; this pins the 22 tables that run read, so a clone with more
+# tables (such as eval-only lastraj_v3, which had no table then) gets the release's views, views_sha256
+# 7929ae125b7b1f05. Without lastraj_v3 the split keeps LinuxArena sessions linked to it in train and dev
+# (docs/model.md, Data): use distilbert.toml for new runs.
+extends = "distilbert.toml"
+name = "distilbert-20261114-153013"
+description = """Release authorship-20261114-153013: distilbert.toml on the 22 tables run 20261114-153013 read \
+(lastraj_v3 left out)."""
+
+[data]
+sources = [
+  "dataclaw_claude_code",
+  "dcagent_nl2bash_traces",
+  "edurange_fie2024",
+  "jetbrains_swesmith",
+  "kwai_klear_swesmith",
+  "kypo_process_mining",
+  "labeled_bashbench",
+  "linuxarena_eval_aware",
+  "linuxarena_public",
+  "litecoder_terminal_sft",
+  "monitoringbench",
+  "muni_kypo_commands",
+  "nemotron_terminal_corpus",
+  "nl2bash",
+  "nl2sh_alfa",
+  "open_swe_traces",
+  "scopejudge",
+  "stackexchange_seed_answers",
+  "termgrade",
+  "terminal_wrench",
+  "terminalbench2_trajectories",
+  "terminalbench_oracles",
+]

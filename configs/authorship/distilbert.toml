@@ -1,0 +1,98 @@
+# `just authorship-train configs/authorship/distilbert.toml`: the authorship model, with the settings of release
+# authorship-20261114-153013 (run 20261114-153013, trained by the old training notebook, notebooks/02_authorship.ipynb,
+# since removed, before this config existed). It reads every table found, so it is the template for new runs; to
+# rebuild the release itself use release-20261114-153013.toml, which pins the tables that run read.
+name = "distilbert"
+description = """Human (0) vs AI (1) shell commands and 20-command windows: distilbert-base-cased fine-tuned per unit \
+on every human train row and at most 10 AI rows per human row, with probes, hashed TF-IDF and SetFit for comparison, \
+evaluated on dev, test, matched test and eval-only sources, then the shortcut audit."""
+pipeline = "authorship"
+seed = 0 # Python, NumPy and PyTorch; every sampled subset and every training run
+
+# the views (rogue_authorship.views). The split links sessions by the rules of the Lab's split (lab-examples PR #29:
+# group, task, one-command text, SWE instance; plus Nemotron task titles), but hashes its own f"{salt}{component}" over
+# the capped rows, so its sides are not the Lab's (67% of sessions on the same side, chance level) and its test set is
+# its own. The next retrain reads the sides from a shared split file.
+[data]
+smoke = false # true: keep smoke_frac of each source's trajectories
+smoke_frac = 0.02
+window = 20 # commands per window
+max_cmd_chars = 300
+max_window_chars = 600
+mask = true # mask sandbox paths and harness giveaways (views.MASKS)
+scrub = true # redact secrets with rogue_data.scrub before masking, as Predictor does before it scores
+salt = 0 # picks the split and the AI trajectories kept (not seed)
+max_ai_trajectories = 20000 # per AI source, eval_only ones too (they are scored on that sample); "none" keeps all
+# v0 plus terminalbench_oracles; every source with a publisher use_restriction must be here, in baseline, or in
+# views.ROW_FILTERED
+eval_only = [
+  "dataclaw_claude_code",
+  "lastraj_v3",
+  "scopejudge",
+  "terminalbench2_trajectories",
+  "terminalbench_oracles",
+]
+baseline = ["autoshell_v2", "sead_sft"] # prior art, never trained on; left out
+# the tables read: "none" reads every table in data/processed and data/local but baseline's, and an eval_only source
+# without a table is an error; a list reads those only (release-20261114-153013.toml pins the release's 22)
+sources = "none"
+
+[data.fractions]
+train = 0.8
+dev = 0.1
+test = 0.1
+
+# sources in one namespace share group values; every other source is its own namespace
+[data.namespaces]
+basharena = ["monitoringbench", "labeled_bashbench", "stackexchange_seed_answers"] # seed question ids
+linuxarena = ["linuxarena_eval_aware", "linuxarena_public", "lastraj_v3"]
+github = ["open_swe_traces", "jetbrains_swesmith", "kwai_klear_swesmith", "nemotron_terminal_corpus"]
+terminalbench = ["terminal_wrench", "terminalbench2_trajectories"] # next retrain: add terminalbench_oracles
+
+[models]
+kinds = ["probes", "tfidf", "hf_classifier", "setfit"] # rogue_authorship.models.KINDS
+serve = "hf_classifier" # the kind that Predictor and releases use
+
+[eval]
+max_fpr = 0.01 # operating point: the dev threshold that flags at most this share of dev's human rows
+
+[tfidf]
+ngrams = [1, 5] # character n-grams (char_wb)
+hash_features = 2097152 # 2**21
+
+# hf_classifier and setfit
+[encoder]
+base_model = "distilbert-base-cased" # a hub encoder; "none": WordPiece tokenizer and DistilBERT from scratch
+vocab_size = 30000 # scratch tokenizer only
+max_len = 256
+
+# masked-language-model pretraining, only when base_model = "none"
+[pretrain]
+eval_frac = 0.02 # share of the pretraining corpus held out for MLM eval loss
+epochs = 20
+batch_size = 128
+lr = 5e-4
+mlm_probability = 0.15
+warmup = 0.05 # share of training steps
+
+[finetune]
+epochs = 3 # the epoch with the best dev AUROC is kept
+batch_size = 64
+lr = 5e-5
+warmup = 0.06
+
+# shared by pretraining, fine-tuning and SetFit
+[train]
+weight_decay = 0.01
+ai_per_human = 10 # fine-tuning (and the audit's refits) keep every human train row and at most this many AI rows each
+max_steps = -1 # > 0: cap every training run at this many steps
+
+[setfit]
+n = [64] # windows per class, from 16, 64, 256, 999 (more than the human train windows: all of them)
+batch_size = 16
+body_lr = 1e-5
+iterations = 20
+
+[audit]
+n_boot = 1000 # grouped-bootstrap resamples
+k = [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 30, 50, 100, 200] # session prefix lengths

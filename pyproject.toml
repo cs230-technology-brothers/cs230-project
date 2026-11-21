@@ -1,13 +1,14 @@
 [project]
 name = "cs230-project"
 version = "0.1.0"
-description = "A pipeline that normalizes shell-command datasets into one table"
+description = "A pipeline that normalizes shell-command datasets into one table, and a classifier of their authorship"
 readme = "README.md"
 authors = [
     { name = "chris", email = "1373858+sciencectn@users.noreply.github.com" }
 ]
 requires-python = ">=3.13"
 dependencies = [
+    # rogue_data only; the classifier's packages are in the authorship group, Jupyter in the notebooks group
     "huggingface-hub>=2.2.0",
     "pyarrow>=26.0.0",
     "pyyaml>=6.0.3",
@@ -21,7 +22,15 @@ requires = ["hatchling"]
 build-backend = "hatchling.build"
 
 [tool.hatch.build.targets.wheel]
-packages = ["src/rogue_data"]
+packages = ["src/rogue_data", "src/rogue_authorship"]
+
+[[tool.uv.index]]
+name = "pytorch-cu130"
+url = "https://download.pytorch.org/whl/cu130"
+explicit = true
+
+[tool.uv.sources]
+torch = [{ index = "pytorch-cu130", marker = "sys_platform != 'darwin'" }]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]
@@ -53,7 +62,31 @@ select = [
 ]
 
 [dependency-groups]
+# rogue_authorship: training, prediction and its tests (`uv run --group authorship ...`; the justfile adds it)
+authorship = [
+    "accelerate>=1.15.0",
+    "datasets>=5.1.0",
+    "duckdb>=1.5.6",
+    "joblib>=1.6.0",
+    "matplotlib>=3.11.2",
+    "numpy>=2.5.4",
+    "pandas>=3.0.6",
+    "scikit-learn>=1.9.1",
+    "scipy>=1.18.1",
+    "setfit>=1.2.0",
+    "tokenizers>=0.23.3",
+    "torch>=2.14.1",
+    "transformers>=5.20.1",
+]
+# JupyterLab for notebooks/ (`just lab`), on top of the authorship group
+notebooks = [
+    "ipykernel>=7.4.0",
+    "ipython>=9.17.1",
+    "ipywidgets>=8.1.9",
+    "jupyterlab>=4.6.5",
+]
 dev = [
+    "nbstripout>=0.9.1",
     "pytest>=9.1.1",
     "ruff>=0.17.0",
     "ty>=0.0.86",
