@@ -1,7 +1,7 @@
 """Host `state`, `cause` and `first_seen_at` (what the Hosts page and the Add-host wizard read)."""
 
 import secrets
-from datetime import timedelta
+from datetime import UTC, datetime, timedelta
 
 import pytest
 
@@ -25,7 +25,8 @@ def test_every_state_has_a_plain_cause(authapp: AuthApp) -> None:
     seed = Seed(authapp)
     seed.activate()
     healthy = seed.host()
-    silent = seed.host(seen=NOW - timedelta(minutes=30))
+    # The server's own clock, read now: NOW was fixed at import and a slow collection makes it minutes old.
+    silent = seed.host(seen=datetime.now(UTC) - timedelta(minutes=30))
     never_reported = seed.host(seen=None)
     warning = seed.host(capture_stats={"lost": 2})
     not_enrolled = seed.host(status="pending", seen=None)
