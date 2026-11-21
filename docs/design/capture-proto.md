@@ -86,7 +86,7 @@ Process fields shared by the records:
 | 32 | str | `capture_version` (`git describe` of the build) |
 | | str | `kernel` (`uname -r`) |
 | | str | `machine` (`uname -m`) |
-| | str | `boot_id` (`/proc/sys/kernel/random/boot_id`) |
+| | str | `boot_id`, dashed lowercase as in `/proc/sys/kernel/random/boot_id` (the unit passes systemd's `%b` as `--boot-id`) |
 | | str | `scope`: scope directory as capture opened it, e.g. `/sys/fs/cgroup` |
 | | u16 | `n_bash` |
 | | n_bash × bash | one entry per `--bash` flag, in flag order, then one per replaced binary hooked since (below) |

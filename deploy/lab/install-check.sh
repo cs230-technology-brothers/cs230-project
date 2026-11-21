@@ -56,6 +56,19 @@ in_lab bash -c 'echo last-M3' >/dev/null
 wait_shell_c 'echo last-M3'
 wait_scored
 
+# --- Capture's unit hides /proc/sys (ProcSubset=pid), so its boot id comes from systemd's %b: it must be the kernel's.
+in_lab rogue-sensor status --json >"$out.status.json" 2>/dev/null
+expect "capture boot id is the kernel's" "$(status_field 's.get("boot_id")')" = "$(in_lab cat /proc/sys/kernel/random/boot_id)"
+expect "capture /proc hardening" "$(in_lab systemctl show -P ProtectProc rogue-capture.service),$(in_lab systemctl show -P ProcSubset rogue-capture.service)" = "invisible,pid"
+# Configured is not applied: systemd in a container without CAP_SYS_ADMIN skips all mount namespacing (ProtectSystem,
+# ProtectProc, ProcSubset, PrivateTmp, ...). Report what capture really sees; only a VM can check it.
+capture_proc=$(in_lab sh -c 'grep -E "^[^ ]+ [^ ]+ [^ ]+ [^ ]+ /proc " /proc/$(systemctl show -P MainPID rogue-capture.service)/mountinfo |
+    tail -1 | sed "s/.* - //"')
+case $capture_proc in
+*subset=pid*) echo "ok   capture /proc applied: $capture_proc" ;;
+*) echo "info capture /proc not restricted here (systemd skipped mount namespacing, as in a container): $capture_proc" ;;
+esac
+
 # --- Restart both units, then more commands: nothing sent twice.
 in_lab systemctl restart rogue-capture.service rogue-agent.service
 for _ in $(seq 30); do in_lab rogue-sensor status --json >"$out.status.json" 2>/dev/null &&

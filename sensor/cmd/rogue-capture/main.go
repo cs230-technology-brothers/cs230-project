@@ -14,7 +14,6 @@ import (
 	"log/slog"
 	"os"
 	"os/signal"
-	"strings"
 	"sync"
 	"sync/atomic"
 	"syscall"
@@ -93,6 +92,11 @@ func run(cfg config) error {
 		return err
 	}
 
+	boot, err := bootID(cfg.bootID, bootIDPath)
+	if err != nil {
+		return err
+	}
+
 	// A socket problem should stop us before any probe is attached.
 	var srv *server
 	excludeUID := uint32(noUID)
@@ -128,13 +132,12 @@ func run(cfg config) error {
 
 	var uts unix.Utsname
 	_ = unix.Uname(&uts)
-	bootID, _ := os.ReadFile("/proc/sys/kernel/random/boot_id")
 	ncpu, _ := ebpf.PossibleCPU()
 	hello := func() []byte {
 		h := &proto.Hello{
 			Proto: proto.Version, LabHost: cfg.labHost, Clock: clock(), ScopeCgroupID: scopeID,
 			CaptureVersion: version, Kernel: unix.ByteSliceToString(uts.Release[:]),
-			Machine: unix.ByteSliceToString(uts.Machine[:]), BootID: strings.TrimSpace(string(bootID)),
+			Machine: unix.ByteSliceToString(uts.Machine[:]), BootID: boot,
 			Scope: dir, Bash: p.bashList(),
 		}
 		b, err := proto.Encode(h)

@@ -28,6 +28,7 @@ type config struct {
 	bash          []string
 	statsInterval time.Duration
 	dumpJSON      bool
+	bootID        string
 }
 
 type stringList []string
@@ -50,6 +51,7 @@ func parseFlags(args []string, stderr io.Writer) (config, error) {
 	fs.Var(&bash, "bash", "bash binary for the readline and read_command uretprobes (repeatable; default /usr/bin/bash)")
 	fs.DurationVar(&c.statsInterval, "stats-interval", 30*time.Second, "how often to send counters")
 	fs.BoolVar(&c.dumpJSON, "dump-json", false, "debug: write records as JSON lines to stdout instead of the socket (needs --scope cgroup:<non-root>)")
+	fs.StringVar(&c.bootID, "boot-id", "", "this boot's id, e.g. systemd's %b when ProcSubset=pid hides /proc/sys (default: read "+bootIDPath+")")
 	if err := fs.Parse(args); err != nil {
 		return c, err
 	}
@@ -75,6 +77,13 @@ func parseFlags(args []string, stderr io.Writer) (config, error) {
 			c.labHost = labHost
 		}
 	}
+	if c.bootID != "" {
+		id, err := normalizeBootID(c.bootID)
+		if err != nil {
+			return c, fmt.Errorf("--boot-id: %w", err)
+		}
+		c.bootID = id
+	}
 	c.bash = bash
 	if len(c.bash) == 0 {
 		c.bash = []string{"/usr/bin/bash"}
@@ -90,6 +99,31 @@ func parseFlags(args []string, stderr io.Writer) (config, error) {
 		return c, errors.New("--agent-uid is required")
 	}
 	return c, nil
+}
+
+const bootIDPath = "/proc/sys/kernel/random/boot_id"
+
+// normalizeBootID accepts a boot id with or without dashes (systemd's %b has none) and returns the dashed lowercase
+// form of bootIDPath, so the id, and the session ids derived from it, do not depend on where it was read.
+func normalizeBootID(s string) (string, error) {
+	hex := strings.ToLower(strings.ReplaceAll(strings.TrimSpace(s), "-", ""))
+	if len(hex) != 32 || strings.Trim(hex, "0123456789abcdef") != "" {
+		return "", fmt.Errorf("%q is not a boot id (32 hex digits)", s)
+	}
+	return hex[:8] + "-" + hex[8:12] + "-" + hex[12:16] + "-" + hex[16:20] + "-" + hex[20:], nil
+}
+
+// bootID is the --boot-id value, else the kernel's. There is no fallback: an empty id would let session ids of
+// different boots collide, and the server would drop the later events as duplicates.
+func bootID(given, path string) (string, error) {
+	if given != "" {
+		return given, nil
+	}
+	b, err := os.ReadFile(path)
+	if err != nil {
+		return "", fmt.Errorf("boot id: %w (with ProcSubset=pid, pass --boot-id %%b)", err)
+	}
+	return normalizeBootID(string(b))
 }
 
 // readConfig reads the scope (a basic string) and lab_host (a boolean) keys of the flat sensor.toml that install.sh

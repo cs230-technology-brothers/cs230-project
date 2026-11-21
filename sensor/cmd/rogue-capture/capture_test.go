@@ -5,6 +5,7 @@ import (
 	"encoding/binary"
 	"io"
 	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 
@@ -247,5 +248,42 @@ func TestDecodeLineRing(t *testing.T) {
 	raw.WriteString("abc")
 	if _, err := decodeLineRing(raw.Bytes()); err == nil {
 		t.Fatal("short line: no error")
+	}
+}
+
+func TestBootID(t *testing.T) {
+	const want = "0f5c2a3e-8d1b-4c6a-9e7f-112233445566"
+	for _, s := range []string{want, "0f5c2a3e8d1b4c6a9e7f112233445566", "0F5C2A3E8D1B4C6A9E7F112233445566\n"} {
+		if got, err := normalizeBootID(s); err != nil || got != want {
+			t.Errorf("%q: got %q %v", s, got, err)
+		}
+	}
+	for _, s := range []string{"", "0f5c2a3e", want + "0", "zf5c2a3e8d1b4c6a9e7f112233445566"} {
+		if _, err := normalizeBootID(s); err == nil {
+			t.Errorf("%q: no error", s)
+		}
+	}
+	// systemd's %b (no dashes) gives the same id as the kernel's file
+	c, err := parseFlags([]string{"--agent-uid", "1", "--boot-id", "0f5c2a3e8d1b4c6a9e7f112233445566"}, io.Discard)
+	if err != nil || c.bootID != want {
+		t.Fatalf("--boot-id: %q %v", c.bootID, err)
+	}
+	if _, err := parseFlags([]string{"--agent-uid", "1", "--boot-id", "%b"}, io.Discard); err == nil {
+		t.Error("an unexpanded specifier: no error")
+	}
+	dir := t.TempDir()
+	path := filepath.Join(dir, "boot_id")
+	if err := os.WriteFile(path, []byte(want+"\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if got, err := bootID("", path); err != nil || got != want {
+		t.Errorf("from file: %q %v", got, err)
+	}
+	if got, err := bootID(c.bootID, filepath.Join(dir, "missing")); err != nil || got != want {
+		t.Errorf("flag wins: %q %v", got, err)
+	}
+	// /proc/sys hidden and no flag: an error, never an empty id
+	if got, err := bootID("", filepath.Join(dir, "missing")); err == nil {
+		t.Errorf("missing file: %q, no error", got)
 	}
 }

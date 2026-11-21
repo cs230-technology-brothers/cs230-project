@@ -402,6 +402,7 @@ def read_status(state_dir: Path) -> dict[str, Any]:
             spool={"events": events, "event_bytes": size, "batches": batches, "quarantined_batches": quarantine},
             counters=meta.get("counters", {}),
             capture=meta.get("capture", {}),
+            boot_id=meta.get("boot_id"),
             capture_stats=capture_stats(meta, int(meta.get("spool_dropped", 0))),
             spool_dropped=meta.get("spool_dropped", 0),
             quarantined_events=meta.get("quarantined_events", 0),

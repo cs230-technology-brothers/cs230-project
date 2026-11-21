@@ -6,7 +6,8 @@ ConditionPathExists=/sys/kernel/btf/vmlinux
 
 [Service]
 Type=exec
-ExecStart=/opt/rogue/bin/rogue-capture --config /etc/rogue/sensor.toml --agent-uid rogue
+# %b is the boot id: ProcSubset=pid hides /proc/sys/kernel/random/boot_id from the service.
+ExecStart=/opt/rogue/bin/rogue-capture --config /etc/rogue/sensor.toml --agent-uid rogue --boot-id %b
 Restart=on-failure
 RestartSec=5s
 User=rogue-capture
@@ -28,6 +29,9 @@ ProtectKernelTunables=yes
 ProtectControlGroups=yes
 ProtectClock=yes
 ProtectHostname=yes
+# Capture reads only /proc/self; other processes and the non-process files of /proc are hidden.
+ProtectProc=invisible
+ProcSubset=pid
 RestrictNamespaces=yes
 RestrictRealtime=yes
 RestrictSUIDSGID=yes
