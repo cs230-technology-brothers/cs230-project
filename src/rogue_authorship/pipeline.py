@@ -326,13 +326,14 @@ class Pipeline:
                     refit.add(key)
                     self.check_state(model, record=False)
         if "evaluate" in stages:
+            done = self.done()
             for model in [*self.instances("baselines"), *self.instances("models")]:
                 key = f"{model.unit}__{model.name}"
                 if key in refit:
                     continue
                 if model.trained(self.run_dir):
                     self.check_fit_views(key)
-                elif not (self.run_dir / "predictions" / f"{key}.parquet").exists():
+                elif not self.kept(model, done, force):
                     raise FileNotFoundError(f"{key} is not trained: run its fit stage first")
 
     def has_views(self) -> bool:
@@ -382,24 +383,38 @@ class Pipeline:
         prediction = self.run_dir / "predictions" / f"{key}.parquet"
         return path is not None and path.stat().st_mtime_ns > prediction.stat().st_mtime_ns
 
+    def done(self) -> set[tuple[str, str]]:
+        """The (unit, model) pairs in results.csv."""
+        path = self.run_dir / "results.csv"
+        if not path.exists():
+            return set()
+        saved = pd.read_csv(path)
+        return set(zip(saved["unit"], saved["model"], strict=True))
+
+    def kept(self, model: models.Model, done: set[tuple[str, str]], force: bool) -> bool:
+        """Whether evaluate() may keep a model's saved predictions for how they were scored: not forced, in results.csv
+        with its predictions file, and scored on the current views (a model that changed since is found by stale()).
+        An untrained model must have them kept."""
+        key = f"{model.unit}__{model.name}"
+        scored = (model.unit, model.name) in done and (self.run_dir / "predictions" / f"{key}.parquet").exists()
+        current = self.views_hash()
+        return not force and scored and self.views_used()["scored"].get(key, current) == current
+
     def evaluate(self, force: bool) -> None:
         unit = None  # the unit whose held-out rows are held, as in fit()
         results_path = self.run_dir / "results.csv"
         fingerprints_path = self.run_dir / "predictions" / FINGERPRINTS
         fingerprints = json.loads(fingerprints_path.read_text()) if fingerprints_path.exists() else {}
-        done = set()
-        if results_path.exists():
-            saved = pd.read_csv(results_path)
-            done = set(zip(saved["unit"], saved["model"], strict=True))
+        done = self.done()
         for model in [*self.instances("baselines"), *self.instances("models")]:
             key = f"{model.unit}__{model.name}"
             prediction = self.run_dir / "predictions" / f"{key}.parquet"
             scored = (model.unit, model.name) in done and prediction.exists()
             if model.trained(self.run_dir):
                 self.check_fit_views(key)
-            if not force and scored and self.views_used()["scored"].get(key, self.views_hash()) != self.views_hash():
+            if not force and scored and not self.kept(model, done, force):
                 print(f"evaluate: {key} was scored on other views, re-scoring")
-            elif not force and scored:
+            elif self.kept(model, done, force):
                 if not model.trained(self.run_dir):
                     print(f"evaluate: {key} has predictions but no saved model, kept")
                     continue

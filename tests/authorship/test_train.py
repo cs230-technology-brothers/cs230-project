@@ -186,7 +186,7 @@ def test_refusals_come_before_anything_is_refit_or_rescored(run, config):
     before = mtimes(run_dir)
     with pytest.raises(ValueError, match="windows__tfidf was fit on other views"):
         run(config)
-    with pytest.raises(ValueError, match="windows__tfidf was fit on other views"):
+    with pytest.raises(FileNotFoundError, match="commands__tfidf is not trained"):  # evaluate alone re-scores it
         run(config, ["evaluate"])
     after = mtimes(run_dir)
     assert not (run_dir / "tfidf_commands.joblib").exists()  # not refit
@@ -203,6 +203,19 @@ def test_evaluate_refuses_an_untrained_model_before_scoring(run, config):
     with pytest.raises(FileNotFoundError, match="windows__tfidf is not trained"):
         run(config, ["evaluate"])
     assert (run_dir / "results.csv").read_bytes() == results
+
+
+def test_evaluate_refuses_an_untrained_model_it_would_rescore(run, config):
+    """With predictions but no model: --stages evaluate re-scores everything, so it is refused before any score."""
+    run_dir = run(config)
+    (run_dir / "tfidf_windows.joblib").unlink()
+    before = mtimes(run_dir)
+    with pytest.raises(FileNotFoundError, match="windows__tfidf is not trained"):
+        run(config, ["evaluate"])
+    after = mtimes(run_dir)
+    assert {p for p in before if before[p] != after[p]} <= {
+        p for p in before if p.name in ("config.json", "config.resolved.toml", "meta.json")
+    }
 
 
 def test_dev_without_both_labels_is_refused_before_fitting(run, config, capsys):
