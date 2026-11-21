@@ -1,8 +1,10 @@
+import hashlib
 import json
 import string
 from pathlib import Path
 from types import SimpleNamespace
 
+import numpy as np
 import pandas as pd
 import pyarrow as pa
 import pyarrow.parquet as pq
@@ -141,6 +143,33 @@ def test_dedupe():
     assert sorted(kept["id"]) == ["d/3", "d/4", "t/1", "t/5"]
 
 
+def test_dedupe_matches_the_set_lookup_it_replaced():
+    def old(units):  # the rules before factorized codes: held-out texts were looked up in a set of the train texts
+        units = units[["id", "split", "text", "label"]].reset_index(drop=True)
+        labels = units[units["split"] == "train"].groupby("text")["label"].nunique()
+        both = set(labels[labels == 2].index)
+        units = units.sort_values("id").drop_duplicates(["split", "text", "label"])
+        units = units[~(units["split"].eq("train") & units["text"].isin(both))]
+        return units[
+            units["split"].eq("train") | ~units["text"].isin(set(units.loc[units["split"] == "train", "text"]))
+        ]
+
+    rng = np.random.default_rng(0)
+    text = rng.integers(0, 300, 3_000)
+    units = pd.DataFrame(
+        {
+            "id": [f"s/{i}" for i in rng.permutation(3_000)],
+            "split": rng.choice(["train", "dev", "test", "eval_only"], 3_000).tolist(),
+            "text": [f"cmd {i}" for i in text],
+            "label": text % 2 ^ (rng.random(3_000) < 0.02),  # a few texts under both labels
+        }
+    )
+    units = pd.concat([units.iloc[:1_000], units.iloc[1_000:]])  # text in two Arrow chunks
+    expected = units.iloc[old(units).index].reset_index(drop=True)
+    pd.testing.assert_frame_equal(views.dedupe(units, "test"), expected, check_exact=True)
+    assert 0 < len(expected) < len(units)
+
+
 def test_refuses_to_overwrite(run_dir, data_dir, tmp_path):
     out = tmp_path / "out"
     out.mkdir()
@@ -266,6 +295,16 @@ def test_missing_source(run_dir, data_dir):
         views.write_views(run_dir, data_dir)
 
 
+def test_split_rows_checks_the_split_of_every_row(data_dir, monkeypatch):
+    checked = []
+    monkeypatch.setattr(views, "check_links", lambda links, split_of: checked.append(split_of))
+    rows = views.clean_rows(views.load_rows(CONFIG, data_dir), CONFIG)
+    out = views.split_rows(rows, CONFIG)
+    node = out["source"] + "/" + out["trajectory_id"]
+    assert node.duplicated().any() and out["split"].eq("eval_only").any()
+    assert checked == [dict(zip(node, out["split"], strict=True))]  # what one entry per row gave
+
+
 def test_check_links():
     links = [("a/1", "group:x"), ("b/1", "group:x"), ("c/1", "task:y")]
     views.check_links(links, {"a/1": "test", "b/1": "eval_only", "c/1": "train"})
@@ -273,6 +312,11 @@ def test_check_links():
         views.check_links(links, {"a/1": "train", "b/1": "eval_only", "c/1": "train"})
     with pytest.raises(ValueError, match="no rows to split"):
         views.check_links([], {})
+
+
+def test_data_sha256_hashes_each_table_read(data_dir):
+    tables = views.raw_files(CONFIG, data_dir)
+    assert views.data_sha256(CONFIG, data_dir) == {f.stem: hashlib.sha256(f.read_bytes()).hexdigest() for f in tables}
 
 
 def test_code_sha256_records_the_scrubber_version():

@@ -87,7 +87,9 @@ def views_sha256(run_dir: Path) -> str | None:
             return None
         frame = pd.read_parquet(path, columns=["id", "text", "label", "split"]).sort_values("id")
         digest.update(unit.encode())
-        digest.update(pd.util.hash_pandas_object(frame.astype(str), index=False).to_numpy().tobytes())
+        for start in range(0, len(frame), 100_000):  # in slices: a row's hash depends on that row alone
+            rows = frame.iloc[start : start + 100_000].astype(str)
+            digest.update(pd.util.hash_pandas_object(rows, index=False).to_numpy().tobytes())
     return digest.hexdigest()
 
 
@@ -225,7 +227,8 @@ class Pipeline:
         sources["data_sha256"] = views.data_sha256(flat | sources, data)  # the tables of the sources used
         configs.check_computed(self.run_dir, sources)
         self.flat = configs.write_flat(self.run_dir, self.config, {**self.flat, **sources})
-        rows = views.split_rows(views.clean_rows(rows, flat), flat)
+        rows = views.clean_rows(rows, flat)  # its own statement, so that the raw rows are freed before the split
+        rows = views.split_rows(rows, flat)
         print(f"{len(rows):,} commands after scrubbing, masking and normalizing")
         commands, windows = views.make_units(rows, flat)
         units = {"commands": commands, "windows": windows}
@@ -282,8 +285,16 @@ class Pipeline:
     def has_views(self) -> bool:
         return all((self.run_dir / f"{unit}.parquet").exists() for unit in UNITS)
 
-    def units(self) -> dict[str, pd.DataFrame]:
-        return {unit: pd.read_parquet(self.run_dir / f"{unit}.parquet") for unit in UNITS}
+    def train_dev(self, unit: str) -> tuple[pd.DataFrame, pd.DataFrame]:
+        """A unit's train and dev rows, with the columns a model kind's fit() reads."""
+        frame = pd.read_parquet(self.run_dir / f"{unit}.parquet", columns=["text", "label", "split"])
+        return frame[frame["split"] == "train"], frame[frame["split"] == "dev"]
+
+    def held(self, unit: str) -> pd.DataFrame:
+        """A unit's dev, test and eval-only rows, with the columns scoring and metrics.evaluate() read."""
+        columns = ["id", "text", "label", "split", "source", "matched", "matched_set"]
+        frame = pd.read_parquet(self.run_dir / f"{unit}.parquet", columns=columns)
+        return frame[frame["split"] != "train"]
 
     def instances(self, stage: str) -> list[models.Model]:
         """The stage's models, unit by unit within each stage."""
@@ -292,15 +303,16 @@ class Pipeline:
         return sorted(found, key=lambda model: UNITS.index(model.unit))
 
     def fit(self, stage: str, force: bool) -> None:
-        units = self.units()
+        unit = None  # the unit whose rows are held: one at a time, and its models follow each other (instances)
         for model in self.instances(stage):
             key = f"{model.unit}__{model.name}"
             if model.trained(self.run_dir) and not (force and stage == "baselines"):
                 self.check_fit_views(key)
                 print(f"{stage}: {key} trained, skipped")
                 continue
-            frame = units[model.unit]
-            train, dev = frame[frame["split"] == "train"], frame[frame["split"] == "dev"]
+            if model.unit != unit:
+                unit = model.unit
+                train, dev = self.train_dev(unit)
             start = time.perf_counter()
             self.check_state(model)
             model.fit(train, dev, self.run_dir)
@@ -318,7 +330,7 @@ class Pipeline:
         return path is not None and path.stat().st_mtime_ns > prediction.stat().st_mtime_ns
 
     def evaluate(self, force: bool) -> None:
-        units = self.units()
+        unit = None  # the unit whose held-out rows are held, as in fit()
         results_path = self.run_dir / "results.csv"
         fingerprints_path = self.run_dir / "predictions" / FINGERPRINTS
         fingerprints = json.loads(fingerprints_path.read_text()) if fingerprints_path.exists() else {}
@@ -346,8 +358,9 @@ class Pipeline:
                 print(f"evaluate: {key} changed since it was scored, re-scoring")
             if not model.trained(self.run_dir):
                 raise FileNotFoundError(f"{key} is not trained: run its fit stage first")
-            frame = units[model.unit]
-            held = frame[frame["split"] != "train"]
+            if model.unit != unit:
+                unit = model.unit
+                held = self.held(unit)
             scores = model.load(self.run_dir).held_scores(held["text"].tolist())
             m.evaluate(self.run_dir, model.unit, model.name, held.assign(score=scores), self.flat)
             fingerprints[key] = model.fingerprint(self.run_dir)
@@ -384,7 +397,8 @@ class Pipeline:
                     self.fit(stage, force)
                 elif stage == "evaluate":
                     self.evaluate(force)
-                    results_long(self.run_dir, self.flat, meta_of(self.run_dir, self.flat, session))
+                    meta = meta_of(self.run_dir, self.flat, session, split_hash=self.views_hash())
+                    results_long(self.run_dir, self.flat, meta)
                 elif stage == "audit":
                     self.audit(force)
             session["status"] = "done"
@@ -393,7 +407,7 @@ class Pipeline:
             raise
         finally:
             session["finished"] = now()
-            write_meta(self.run_dir, self.flat, session)
+            write_meta(self.run_dir, self.flat, session, split_hash=self.views_hash())  # one hash per session
         print(f"run dir: {self.run_dir}")
         return self.run_dir
 

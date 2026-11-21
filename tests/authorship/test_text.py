@@ -1,4 +1,7 @@
 import json
+import random
+import re
+import sys
 import time
 from pathlib import Path
 
@@ -90,6 +93,19 @@ def test_truncate():
     assert truncate("echo hello world", 12) == "echo hello"  # back to whitespace
     assert truncate("echo hello world", 10) == "echo hello"  # the cut falls on whitespace
     assert truncate("abcdefghijkl", 5) == "abcde"  # no whitespace: hard cut
+
+
+def test_truncate_matches_the_regex_it_replaced():
+    def old(text, n):
+        return text if len(text) <= n else re.sub(r"\s*\S*\Z", "", text[: n + 1]) or text[:n]
+
+    spaces = [chr(c) for c in range(sys.maxunicode + 1) if chr(c).isspace()]  # \s of a str pattern
+    rng = random.Random(0)
+    texts = ["".join(rng.choices([*"ab/-é漢" * 4, *spaces], k=rng.randint(0, 30))) for _ in range(5_000)]
+    texts += ["x" * 700, " " * 700, "x" * 600 + " " + "y" * 100, "a 　" + "x" * 700, "x" * 599 + "  y"]
+    for text in texts:
+        for n in (-2, -1, 0, 1, 2, 5, 12, 29, 300, 599, 600, 601):
+            assert truncate(text, n) == old(text, n)
 
 
 def test_clean():
