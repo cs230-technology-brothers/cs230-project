@@ -334,7 +334,6 @@ class Agent:
         self.refresh_config()
         spool = Spool(self.spool_path)
         identity = ShellIdentity()
-        identity.seed_local()
         pipeline = Pipeline(
             host_id=self.host_id,
             scrub=self.scrub,

@@ -86,6 +86,14 @@ def test_identity_by_path_and_inode() -> None:
     assert ident.classify(exec_rec("/usr/bin/dash", ["sh"], ino=7, path_missing=True))[0]
 
 
+def test_a_renamed_shell_is_known_only_after_a_canonical_exec_in_its_namespace() -> None:
+    # nothing is learnt up front (the units' private mount namespaces cannot name the captured ones): the window
+    ident = ShellIdentity()
+    assert not ident.classify(exec_rec("/opt/hl-bash", ["hl-bash", "-c", "x"], ino=11))[0]
+    assert ident.classify(exec_rec("/usr/bin/bash", ["bash"], ino=11))[0]
+    assert ident.classify(exec_rec("/opt/hl-bash", ["hl-bash", "-c", "x"], ino=11))[0]
+
+
 def test_busybox_applets() -> None:
     ident = ShellIdentity()
     assert ident.classify(exec_rec("/usr/bin/busybox", ["busybox", "sh", "-c", "x"], ino=3))[:2] == (True, 2)

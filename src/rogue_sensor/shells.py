@@ -4,9 +4,13 @@ A shell is learnt from its resolved path (`bash`, `dash`, `sh` or `zsh` under a 
 per `(mnt_ns, dev, ino)`, so a later exec of the same file under any name (symlink, hardlink, rename, `exec -a`) is a
 shell too. Busybox applets share one inode: an exec of a busybox file is a shell only when its applet is `sh`, `ash`
 or `bash`. Never decided by `argv[0]` or `comm` alone.
+
+Nothing is learnt up front: the agent and capture run in private mount namespaces under their systemd units, so
+neither can name the mount namespace of the processes it sees. Until a shell file has been exec'd once by a canonical
+path in a mount namespace, a hardlink or rename of it there is not a shell, and its `-c` string ships as an unscored
+`exec` (it is still captured, as context).
 """
 
-import os
 import posixpath
 from collections import OrderedDict
 from typing import Any
@@ -52,25 +56,6 @@ class ShellIdentity:
         self.cache.move_to_end(key)
         while len(self.cache) > self.capacity:
             self.cache.popitem(last=False)
-
-    def seed_local(self, root: str = "/") -> int:
-        """Learn the canonical shells of this process's own mount namespace up front, so a hardlink or rename run
-        before any canonical exec is recognised too. Returns how many were learnt."""
-        try:
-            mnt_ns = os.stat("/proc/self/ns/mnt").st_ino
-        except OSError:
-            return 0
-        found = 0
-        for directory in sorted(CANONICAL_DIRS):
-            for name in sorted(SHELL_NAMES | {"busybox"}):
-                try:
-                    info = os.stat(posixpath.join(root, directory.lstrip("/"), name))
-                except OSError:
-                    continue
-                verdict = BUSYBOX if name == "busybox" else SHELL
-                self.learn((mnt_ns, os.major(info.st_dev), os.minor(info.st_dev), info.st_ino), verdict)
-                found += 1
-        return found
 
     def classify(self, rec: dict[str, Any]) -> tuple[bool, int, str]:
         """(is_shell, index of the first shell argument in argv, shell family) for an exec record."""
