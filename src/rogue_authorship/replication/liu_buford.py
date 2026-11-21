@@ -501,8 +501,8 @@ class Replication:
         labelled, held_out_groups, counts = split(windows, self.c)
         path = self.run_dir / "windows.parquet"
         if path.exists():
-            saved = pd.read_parquet(path, columns=["id", "split", "label"])
-            pd.testing.assert_frame_equal(saved, labelled[["id", "split", "label"]], obj="split vs. the saved windows")
+            same = ["id", "split", "label", "text"]  # the text too: tokenizer/, mlm/ and metrics.csv were built from it
+            pd.testing.assert_frame_equal(pd.read_parquet(path, columns=same), labelled[same], obj="the saved windows")
         labelled[VIEW_COLUMNS].to_parquet(path, index=False)
         windows["split"] = windows["id"].map(labelled.set_index("id")["split"]).fillna("unlabelled")
         windows["held_out_group"] = windows["group"].isin(held_out_groups)

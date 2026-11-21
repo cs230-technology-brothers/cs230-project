@@ -258,6 +258,30 @@ def test_stream_windows_equals_make_windows(data_dir, tmp_path, monkeypatch, smo
         pd.testing.assert_frame_equal(comparable(windows), comparable(expected))
 
 
+def test_a_resumed_data_stage_refuses_other_texts(data_dir, tmp_path, monkeypatch):  # noqa: F811
+    """tokenizer/, mlm/ and metrics.csv were built from the saved windows' texts: a resume must give the same ones."""
+    import rogue_data.source
+    from rogue_authorship import views
+
+    monkeypatch.setattr(views, "check_restrictions", lambda c: {})
+    config = cfg.load(CONFIG, ['data.eval_only=["held"]', 'data.baseline=["base"]', "data.window=2"])
+    monkeypatch.setattr(rogue_data.source, "all_ids", lambda: ["hum", "bot", "held", "base"])  # after load()
+    suffix = [""]
+
+    def split(windows, c):  # every window labelled and in train; the texts as a cleaning change would leave them
+        labelled = windows.assign(text=windows["text"] + suffix[0], label=windows["source"].eq("bot").astype(int))
+        return labelled.assign(split="train"), set(), {}
+
+    monkeypatch.setattr(lb, "split", split)
+    (tmp_path / "run").mkdir()
+    replication = lb.Replication(config, tmp_path / "run", data_dir)
+    replication.data()
+    replication.data()  # the same windows: accepted
+    suffix[0] = " changed"  # the same ids, splits and labels
+    with pytest.raises(AssertionError, match="the saved windows"):
+        replication.data()
+
+
 def test_setup_records_the_resumed_seeds(tmp_path):
     import json
 
