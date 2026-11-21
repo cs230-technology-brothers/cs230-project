@@ -34,10 +34,10 @@ def clean(command: str, config: dict) -> str | None:
     """The text the command model sees: `rogue_data.scrub` if the run config records a `SCRUBBER_VERSION`, the
     config's `masks` in order, then normalize() to `MAX_CMD_CHARS`.
 
-    None if a mask with a null replacement matches (the command is dropped) or nothing is left. Scrubbing first
-    matches serving, where the sensor and server scrub before the model sees the text. Runs without the key are not
-    scrubbed here. For the previous release (authorship-20261024-131347) that is a mismatch: its tables were scrubbed
-    when built, but its config.json has no key, so predicting with it outside the server sees raw text.
+    None if a mask with a null replacement matches (the command is dropped) or nothing is left. The training views
+    and Predictor both clean through here, so Predictor scrubs before it scores (a server, planned, must too). Runs
+    without the key are not scrubbed here. For the previous release (authorship-20261024-131347) that is a mismatch:
+    its tables were scrubbed when built, but its config.json has no key, so predicting with it sees raw text.
     """
     if config.get("SCRUBBER_VERSION"):
         from rogue_data.scrub import scrub

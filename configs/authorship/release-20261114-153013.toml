@@ -2,7 +2,7 @@
 # (run 20261114-153013). distilbert.toml has its settings; this pins the 22 tables that run read, so a clone with more
 # tables (such as eval-only lastraj_v3, which had no table then) gets the release's views, views_sha256
 # 7929ae125b7b1f05. Without lastraj_v3 the split keeps LinuxArena sessions linked to it in train and dev
-# (docs/model.md, Limitations): use distilbert.toml for new runs.
+# (docs/model.md, Data): use distilbert.toml for new runs.
 extends = "distilbert.toml"
 name = "distilbert-20261114-153013"
 description = """Release authorship-20261114-153013: distilbert.toml on the 22 tables run 20261114-153013 read \

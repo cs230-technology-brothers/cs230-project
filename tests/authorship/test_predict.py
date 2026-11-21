@@ -112,7 +112,7 @@ def predictor():
 
 
 def test_serving_never_unpickles(monkeypatch):
-    """tfidf=False (the default, as the worker uses it) loads the weights from safetensors without any pickle."""
+    """tfidf=False (the default, and what a server should use) loads the weights from safetensors without any pickle."""
     release_run()
     import pickle
 

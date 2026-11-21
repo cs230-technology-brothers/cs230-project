@@ -20,9 +20,9 @@ window = 20 # commands per window
 max_cmd_chars = 300
 max_window_chars = 600
 mask = true # mask sandbox paths and harness giveaways (views.MASKS)
-scrub = true # redact secrets with rogue_data.scrub before masking, as the sensor and server do
+scrub = true # redact secrets with rogue_data.scrub before masking, as Predictor does before it scores
 salt = 0 # picks the split and the AI trajectories kept (not seed)
-max_ai_trajectories = 20000 # per AI source; "none" keeps all
+max_ai_trajectories = 20000 # per AI source, eval_only ones too (they are scored on that sample); "none" keeps all
 # v0 plus terminalbench_oracles; every source with a publisher use_restriction must be here, in baseline, or in
 # views.ROW_FILTERED
 eval_only = [
@@ -47,7 +47,7 @@ test = 0.1
 basharena = ["monitoringbench", "labeled_bashbench", "stackexchange_seed_answers"] # seed question ids
 linuxarena = ["linuxarena_eval_aware", "linuxarena_public", "lastraj_v3"]
 github = ["open_swe_traces", "jetbrains_swesmith", "kwai_klear_swesmith", "nemotron_terminal_corpus"]
-terminalbench = ["terminal_wrench", "terminalbench2_trajectories"]
+terminalbench = ["terminal_wrench", "terminalbench2_trajectories"] # next retrain: add terminalbench_oracles
 
 [models]
 kinds = ["probes", "tfidf", "hf_classifier", "setfit"] # rogue_authorship.models.KINDS
