@@ -250,6 +250,17 @@ def test_a_reset_gives_a_new_temporary_password_and_ends_every_session(authapp: 
     assert authapp.send(admin[0], "POST", f"{USERS}/{MISSING}/unlock", admin[1]).status_code == 404
 
 
+def test_an_admin_cannot_reset_their_own_password(authapp: AuthApp) -> None:
+    admin, token, email = authapp.signed_in("admin")
+    me = user_id(authapp, email)
+    before = authapp.q("SELECT password_hash FROM users WHERE id = :i", i=me)[0].password_hash
+    refused = authapp.send(admin, "POST", f"{USERS}/{me}/reset-password", token)
+    assert (refused.status_code, refused.json()["error"]) == (409, "self_reset")
+    assert authapp.q("SELECT password_hash FROM users WHERE id = :i", i=me)[0].password_hash == before
+    assert admin.get("/api/v1/alerts").status_code == 200  # still signed in
+    assert authapp.audit("user.password_reset", target_id=me) == []
+
+
 def test_a_reset_and_a_disable_forget_the_remembered_browsers(authapp: AuthApp) -> None:
     admin = authapp.signed_in("admin")
     _, _, email = authapp.signed_in("analyst")

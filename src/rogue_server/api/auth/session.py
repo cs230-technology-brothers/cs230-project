@@ -22,6 +22,7 @@ from rogue_server.settings import Settings
 COOKIE = "__Host-rogue_session"
 COOKIE_RE = re.compile(r"[A-Za-z0-9_-]{43}")
 CSRF_HEADER = "x-csrf-token"
+BACKGROUND_HEADER = "x-rogue-background"  # set by the UI's unattended polls: they do not count as activity
 UNSAFE_METHODS = {"POST", "PUT", "PATCH", "DELETE"}
 DEFAULT_PORTS = {"http": 80, "https": 443}
 
@@ -79,8 +80,9 @@ def create_session(conn: Connection, settings: Settings, user_id: str, ip: str |
     return raw, str(session_id)
 
 
-def load_principal(engine: Engine, settings: Settings, raw: str | None) -> Principal | None:
-    """The live session behind a cookie value (and its user), or None. Touches `last_seen_at` at most once a minute."""
+def load_principal(engine: Engine, settings: Settings, raw: str | None, *, touch: bool = True) -> Principal | None:
+    """The live session behind a cookie value (and its user), or None. Touches `last_seen_at` at most once a minute,
+    unless `touch` is False (a background poll: it must not keep an unattended tab signed in past the idle timeout)."""
     if raw is None or COOKIE_RE.fullmatch(raw) is None:
         return None
     with engine.begin() as conn:
@@ -96,13 +98,14 @@ def load_principal(engine: Engine, settings: Settings, raw: str | None) -> Princ
         ).one_or_none()
         if row is None:
             return None
-        conn.execute(
-            text(
-                "UPDATE auth_sessions SET last_seen_at = now()"
-                " WHERE id = :id AND last_seen_at < now() - interval '1 minute'"
-            ),
-            {"id": row.id},
-        )
+        if touch:
+            conn.execute(
+                text(
+                    "UPDATE auth_sessions SET last_seen_at = now()"
+                    " WHERE id = :id AND last_seen_at < now() - interval '1 minute'"
+                ),
+                {"id": row.id},
+            )
     return Principal(
         user_id=str(row.user_id),
         email=row.email,

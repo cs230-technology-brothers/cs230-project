@@ -49,7 +49,10 @@ def _expiry(value: datetime) -> datetime:
     """A timezone-aware time in the future, at most `MAX_EXPIRY_DAYS` ahead (UTC)."""
     if value.tzinfo is None:
         raise ValueError("timezone required")
-    value = value.astimezone(UTC)
+    try:
+        value = value.astimezone(UTC)
+    except OverflowError:  # no UTC representation: a 422, not a 500
+        raise ValueError("out of range") from None
     now = datetime.now(UTC)
     if value <= now:
         raise ValueError("in the past")

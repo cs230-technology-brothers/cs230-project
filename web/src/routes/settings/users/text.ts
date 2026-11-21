@@ -13,6 +13,7 @@ export const STATUS_LABEL: Record<UserItem["status"], string> = {
 
 const CAUSE: Record<string, string> = {
   last_admin: "that would leave no active admin. Make someone else an admin first",
+  self_reset: "you can't reset your own password here. Change it in your account settings",
   email_taken: "an account with that email already exists",
   not_found: "that user no longer exists",
   invalid_request: "the server refused those values",

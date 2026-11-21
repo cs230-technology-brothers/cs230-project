@@ -77,12 +77,18 @@ export function useAlerts(
   });
 }
 
-/** The header bell: the global `new` count from a one-row page, kept apart from the queue's own pages. */
+/** The header bell: the global `new` count from a one-row page, kept apart from the queue's own pages. It polls
+ *  unattended, so it says so: the server then does not count it as activity for the idle timeout. */
 export function useNewAlertCount() {
   return useQuery({
     queryKey: ["alerts", "new-count"],
     queryFn: () =>
-      must(api.GET("/api/v1/alerts", { params: { query: { status: ["new"], limit: 1 } } })),
+      must(
+        api.GET("/api/v1/alerts", {
+          params: { query: { status: ["new"], limit: 1 } },
+          headers: { "X-Rogue-Background": "1" },
+        }),
+      ),
     select: (page) => page.new_count,
     refetchInterval: ALERT_POLL_MS,
   });

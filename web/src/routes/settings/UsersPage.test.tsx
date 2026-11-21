@@ -205,26 +205,81 @@ describe("users: row actions", () => {
     expect(screen.getByRole("dialog", { name: /Change role/ })).toBeInTheDocument();
   });
 
-  it("resets a password and shows the one-time dialog", async () => {
+  it("confirms before resetting a password, then shows the one-time dialog", async () => {
+    let calls = 0;
     server.use(
       ...signedIn("admin"),
       usersHandler(),
-      http.post("/api/v1/users/:id/reset-password", () =>
-        HttpResponse.json({
+      http.post("/api/v1/users/:id/reset-password", () => {
+        calls += 1;
+        return HttpResponse.json({
           ...USER_BEN,
           must_change_password: true,
           temporary_password: "Reset-pw-9",
-        }),
-      ),
+        });
+      }),
     );
     renderApp("/settings/users");
     await screen.findByRole("rowheader", { name: /ben@lab.example/ });
-    await openMenu(USER_BEN.email, /Reset password/);
+    const user = await openMenu(USER_BEN.email, /Reset password/);
+    expect(calls).toBe(0); // opening the menu item asks first, it does not reset
+    const confirm = screen.getByRole("dialog", { name: "Reset the password of ben@lab.example?" });
+    await user.click(within(confirm).getByRole("button", { name: "Reset password" }));
     const reveal = await screen.findByRole("dialog", { name: "New password for ben@lab.example" });
+    expect(calls).toBe(1);
     expect(within(reveal).getByLabelText("Temporary password", { selector: "input" })).toHaveValue(
       "Reset-pw-9",
     );
     expect(within(reveal).getByText(/Their sessions have ended/)).toBeInTheDocument();
+  });
+
+  it("does not reset when the confirmation is cancelled", async () => {
+    let calls = 0;
+    server.use(
+      ...signedIn("admin"),
+      usersHandler(),
+      http.post("/api/v1/users/:id/reset-password", () => {
+        calls += 1;
+        return HttpResponse.json({});
+      }),
+    );
+    renderApp("/settings/users");
+    await screen.findByRole("rowheader", { name: /ben@lab.example/ });
+    const user = await openMenu(USER_BEN.email, /Reset password/);
+    await user.click(screen.getByRole("button", { name: "Cancel" }));
+    expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
+    expect(calls).toBe(0);
+  });
+
+  it("offers no reset on your own row", async () => {
+    server.use(...signedIn("admin"), usersHandler());
+    renderApp("/settings/users");
+    await screen.findByRole("rowheader", { name: /ana@lab.example/ });
+    const user = userEvent.setup();
+    await user.click(rowOf(USER_ME.email).querySelector("summary")!);
+    expect(
+      within(rowOf(USER_ME.email)).queryByRole("button", { name: /Reset password/ }),
+    ).not.toBeInTheDocument();
+    expect(
+      within(rowOf(USER_ME.email)).getByRole("button", { name: /Change role/ }),
+    ).toBeInTheDocument();
+  });
+
+  it("explains a refused self-reset in plain words", async () => {
+    server.use(
+      ...signedIn("admin"),
+      usersHandler(),
+      http.post("/api/v1/users/:id/reset-password", () =>
+        HttpResponse.json({ error: "self_reset" }, { status: 409 }),
+      ),
+    );
+    renderApp("/settings/users");
+    await screen.findByRole("rowheader", { name: /ben@lab.example/ });
+    const user = await openMenu(USER_BEN.email, /Reset password/);
+    await user.click(
+      within(screen.getByRole("dialog")).getByRole("button", { name: "Reset password" }),
+    );
+    expect(await screen.findByRole("alert")).toHaveTextContent(/can't reset your own password/);
   });
 
   it("unlocks a locked user", async () => {

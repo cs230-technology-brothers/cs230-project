@@ -51,6 +51,12 @@ def test_a_valid_batch_is_read(client: TestClient) -> None:
     assert post(client, gz(dump(good())), headers=headers(gzipped=True)).status_code == 200
 
 
+def test_a_timestamp_with_no_utc_representation_is_a_validation_error_not_an_overflow() -> None:
+    body = batch(HOST, [session([event(0, ts="9999-12-31T23:59:59-14:00")])], scrubber_version="v1")
+    with pytest.raises(ValidationError):
+        Batch.model_validate(body)
+
+
 def test_an_oversize_compressed_body_is_413(client: TestClient) -> None:
     assert post(client, b"x" * (MAX_BODY + 1), small=True, headers=headers()).status_code == 413
 

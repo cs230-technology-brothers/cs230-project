@@ -19,9 +19,13 @@ def main() -> int:
 
     tag = release.DEFAULT_RELEASE
     prepare(tag)
-    scorer = load_real_scorer(cast(Any, SimpleNamespace(rogue_model_release=tag, rogue_device="cpu", rogue_score_batch=8)))
-    pieces = [p for kind, text in (("typed", "ls -la /var/log"), ("typed", "git status")) for p in scorer.prepare(kind, text)]
-    kept = [p.text for p in pieces if p.status == "scored"]
+    scorer = load_real_scorer(
+        cast(Any, SimpleNamespace(rogue_model_release=tag, rogue_device="cpu", rogue_score_batch=8))
+    )
+    pieces = [
+        p for kind, text in (("typed", "ls -la /var/log"), ("typed", "git status")) for p in scorer.prepare(kind, text)
+    ]
+    kept = [p.text for p in pieces if p.status == "scored" and p.text is not None]
     if len(kept) != 2:
         print(f"model check failed: {len(kept)} of 2 pieces were scored", file=sys.stderr)
         return 1

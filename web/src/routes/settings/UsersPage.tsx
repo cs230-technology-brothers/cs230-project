@@ -1,24 +1,25 @@
 import { useState } from "react";
-import {
-  useResetPassword,
-  useUnlockUser,
-  useUsers,
-  type UserItem,
-  type UserWithPassword,
-} from "../../api/queries";
+import { useUnlockUser, useUsers, type UserItem } from "../../api/queries";
 import { useSession } from "../../auth/session";
 import { ErrorNotice, RelTime } from "../../components/bits";
 import { Icon, type IconName } from "../../components/Icon";
 import { Menu } from "../../components/Menu";
 import { count } from "../../lib/format";
 import { usePageTitle } from "../../lib/title";
-import { DisableDialog, InviteDialog, PasswordDialog, RoleDialog } from "./users/UserDialogs";
+import {
+  DisableDialog,
+  InviteDialog,
+  PasswordDialog,
+  ResetDialog,
+  RoleDialog,
+} from "./users/UserDialogs";
 import { ROLE_LABEL, STATUS_LABEL, userError } from "./users/text";
 
 type Dialog =
   | null
   | { kind: "invite" }
   | { kind: "role"; user: UserItem }
+  | { kind: "reset"; user: UserItem }
   | { kind: "disable"; user: UserItem };
 
 type Reveal = { email: string; password: string; reset: boolean };
@@ -43,16 +44,13 @@ function UserRow({
   user,
   mine,
   onDialog,
-  onReveal,
   onSaid,
 }: {
   user: UserItem;
   mine: boolean;
   onDialog: (d: Dialog) => void;
-  onReveal: (r: Reveal) => void;
   onSaid: (text: string) => void;
 }) {
-  const reset = useResetPassword();
   const unlock = useUnlockUser();
   return (
     <tr className={user.disabled ? "is-closed" : undefined}>
@@ -86,30 +84,21 @@ function UserRow({
               <Icon name="user" />
               <span>Change role…</span>
             </button>
-            <button
-              type="button"
-              className="menu-item"
-              disabled={reset.isPending}
-              onClick={() => {
-                reset.mutate(user.id, {
-                  onSuccess: (data: UserWithPassword) => {
-                    onReveal({
-                      email: user.email,
-                      password: data.temporary_password,
-                      reset: true,
-                    });
-                    reset.reset();
-                  },
-                  onError: (e) => {
-                    onSaid(`Couldn't reset the password of ${user.email}: ${userError(e)}.`);
-                  },
-                });
-              }}
-            >
-              <Icon name="key" />
-              <span>Reset password</span>
-              <span className="menu-item__hint">A new one-time password; ends their sessions</span>
-            </button>
+            {!mine && (
+              <button
+                type="button"
+                className="menu-item"
+                onClick={() => {
+                  onDialog({ kind: "reset", user });
+                }}
+              >
+                <Icon name="key" />
+                <span>Reset password…</span>
+                <span className="menu-item__hint">
+                  A new one-time password; ends their sessions
+                </span>
+              </button>
+            )}
             {user.locked && (
               <button
                 type="button"
@@ -240,7 +229,6 @@ export function UsersPage() {
                   setSaid("");
                   setDialog(d);
                 }}
-                onReveal={setReveal}
                 onSaid={setSaid}
               />
             ))}
@@ -258,6 +246,16 @@ export function UsersPage() {
         />
       )}
       {dialog?.kind === "role" && <RoleDialog user={dialog.user} onDone={done} onCancel={close} />}
+      {dialog?.kind === "reset" && (
+        <ResetDialog
+          user={dialog.user}
+          onCancel={close}
+          onReset={(data) => {
+            setDialog(null);
+            setReveal({ email: data.email, password: data.temporary_password, reset: true });
+          }}
+        />
+      )}
       {dialog?.kind === "disable" && (
         <DisableDialog user={dialog.user} onDone={done} onCancel={close} />
       )}

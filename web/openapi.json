@@ -6977,6 +6977,7 @@
               "anyOf": [
                 {
                   "maxLength": 64,
+                  "pattern": "^[^\\x00]*$",
                   "type": "string"
                 },
                 {
@@ -7669,6 +7670,7 @@
               "anyOf": [
                 {
                   "maxLength": 254,
+                  "pattern": "^[^\\x00]*$",
                   "type": "string"
                 },
                 {
@@ -7722,6 +7724,7 @@
               "anyOf": [
                 {
                   "maxLength": 128,
+                  "pattern": "^[^\\x00]*$",
                   "type": "string"
                 },
                 {
@@ -8918,6 +8921,7 @@
               "anyOf": [
                 {
                   "maxLength": 64,
+                  "pattern": "^[^\\x00]*$",
                   "type": "string"
                 },
                 {
@@ -11876,7 +11880,7 @@
     },
     "/api/v1/users/{user_id}/reset-password": {
       "post": {
-        "description": "A new temporary password; the user must change it, and every session and remembered browser of theirs ends.",
+        "description": "A new temporary password; the user must change it, and every session and remembered browser of theirs ends.\nNot for your own account (409 `self_reset`): that would sign you out and show the password nowhere you can read it\nfrom; change your own password in Settings.",
         "operationId": "reset_password_api_v1_users__user_id__reset_password_post",
         "parameters": [
           {

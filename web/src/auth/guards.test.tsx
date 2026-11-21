@@ -42,10 +42,12 @@ describe("route guard", () => {
   });
 
   it("lands on the overview from / and shows the new-alert count in the bell", async () => {
+    let background: string | null = null;
     server.use(
       http.get("/api/v1/auth/session", () => HttpResponse.json(SESSION)),
       http.get("/api/v1/alerts", ({ request }) => {
         expect(new URL(request.url).searchParams.getAll("status")).toEqual(["new"]);
+        background = request.headers.get("x-rogue-background");
         return HttpResponse.json(alertPage([], 3));
       }),
     );
@@ -54,6 +56,8 @@ describe("route guard", () => {
     const bell = await screen.findByRole("link", { name: "Alerts: 3 new alerts" });
     expect(bell).toHaveAttribute("href", "/alerts?status=new");
     expect(bell).toHaveTextContent("3");
+    // The unattended poll says so, so the server does not count it as activity for the idle timeout.
+    expect(background).toBe("1");
   });
 
   it("sends a user who must change the password to /password and hides the nav", async () => {

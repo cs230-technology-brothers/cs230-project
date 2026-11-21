@@ -40,7 +40,12 @@ def _authenticate(request: Request) -> session.Principal:
         return cached
     if "authorization" in request.headers:
         raise unauthenticated()
-    principal = session.load_principal(engine_of(request), settings_of(request), request.cookies.get(session.COOKIE))
+    principal = session.load_principal(
+        engine_of(request),
+        settings_of(request),
+        request.cookies.get(session.COOKIE),
+        touch=request.headers.get(session.BACKGROUND_HEADER) is None,
+    )
     if principal is None:
         raise unauthenticated()
     request.state.principal = principal

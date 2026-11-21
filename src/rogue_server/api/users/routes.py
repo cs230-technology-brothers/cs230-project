@@ -63,7 +63,11 @@ def update_user(user_id: UUID, body: UpdateUser, request: Request, principal: Ad
 
 @router.post("/{user_id}/reset-password", response_model=UserWithPassword)
 def reset_password(user_id: UUID, request: Request, principal: Admin) -> UserWithPassword:
-    """A new temporary password; the user must change it, and every session and remembered browser of theirs ends."""
+    """A new temporary password; the user must change it, and every session and remembered browser of theirs ends.
+    Not for your own account (409 `self_reset`): that would sign you out and show the password nowhere you can read it
+    from; change your own password in Settings."""
+    if str(user_id) == principal.user_id:
+        raise ApiError(409, "self_reset")
     try:
         return store.reset_password(engine_of(request), str(user_id), _actor(request, principal))
     except store.UserNotFoundError:

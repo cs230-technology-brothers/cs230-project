@@ -5,6 +5,7 @@ from datetime import UTC, datetime, time, timedelta
 from typing import Any
 
 import pytest
+from sqlalchemy import create_engine
 
 from rogue_server import likelihood
 from rogue_server.api.overview import store as overview_store
@@ -284,6 +285,18 @@ def test_replay_sessions_and_alerts_are_left_out_unless_asked_for(authapp: AuthA
     shown = get(authapp, include_test="true")
     assert shown["alerts"]["total"] == 1 and shown["sessions"]["last_7d"]["ai_like"] == 1
     assert shown["trend"][-1]["alerts_opened"] == 1 and [a["type"] for a in shown["attention"]] == ["alert"]
+
+
+def test_building_the_overview_needs_one_connection_only(authapp: AuthApp, slate: Seed) -> None:
+    """The detection status used to open a second connection while the build held the first: with a pool of one it
+    waited for itself."""
+    slate.activate(calibration=POLICY_CALIBRATION)
+    tight = create_engine(authapp.app.api.url, pool_size=1, max_overflow=0, pool_timeout=2)
+    try:
+        built = overview_store._build(tight, 7, False)
+    finally:
+        tight.dispose()
+    assert built.overview.detection.worker == "none"
 
 
 def test_detection_status_covers_none_running_and_stalled(authapp: AuthApp, slate: Seed) -> None:

@@ -47,7 +47,7 @@ def list_hosts(
     request: Request,
     _: Analyst,
     limit: Annotated[int, Query(ge=1, le=MAX_PAGE)] = 100,
-    after: Annotated[str | None, Query(max_length=64)] = None,
+    after: Annotated[str | None, Query(max_length=64, pattern=r"^[^\x00]*$")] = None,
 ) -> HostPage:
     items, cursor = store.list_hosts(engine_of(request), settings_of(request), after, limit)
     return HostPage(items=items, next_cursor=cursor)

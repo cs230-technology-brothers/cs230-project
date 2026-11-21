@@ -41,7 +41,10 @@ Counter = Annotated[int, Field(ge=0, le=2**53)]
 
 
 def _utc(value: datetime) -> datetime:
-    return value.astimezone(UTC)
+    try:
+        return value.astimezone(UTC)
+    except OverflowError:  # 9999-12-31T23:59:59-14:00 has no UTC representation: a 422, not a 500
+        raise ValueError("out of range") from None
 
 
 Timestamp = Annotated[AwareDatetime, AfterValidator(_utc)]

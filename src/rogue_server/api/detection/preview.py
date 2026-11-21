@@ -14,7 +14,9 @@ from collections import Counter
 from dataclasses import dataclass, field
 from typing import Literal
 
+from psycopg.errors import QueryCanceled
 from sqlalchemy import Connection, Engine, text
+from sqlalchemy.exc import OperationalError
 from sqlalchemy.sql.elements import TextClause
 
 from rogue_server import policy
@@ -74,6 +76,10 @@ def sessions_sql(scope_sql: str) -> TextClause:
 
 def busy() -> IngestError:
     return IngestError(429, "preview_busy", {"Retry-After": "5"})
+
+
+def timed_out() -> IngestError:
+    return IngestError(503, "preview_timeout", {"Retry-After": "30"})
 
 
 @dataclass
@@ -226,6 +232,10 @@ def preview(
             raise busy()
         try:
             impact = _replay(conn, ctx, store.in_force(conn, ctx, group_id), values, days, cap, budget, group_id)
+        except OperationalError as error:
+            if not isinstance(error.orig, QueryCanceled):
+                raise
+            raise timed_out() from None
         finally:
             _slots.release()
     warnings = []

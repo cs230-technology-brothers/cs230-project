@@ -1,6 +1,6 @@
 """Model view queries: queue depth, worker heartbeats and the registered releases."""
 
-from sqlalchemy import Engine, text
+from sqlalchemy import Connection, Engine, text
 
 from rogue_server.api.model.schema import (
     ModelStatus,
@@ -17,22 +17,27 @@ MAX_RELEASES = 100
 
 def status(engine: Engine) -> ModelStatus:
     with engine.connect() as conn:
-        release = load(conn)
-        queue = conn.execute(
-            text(
-                "SELECT count(*) FILTER (WHERE state = 'queued') AS queued,"
-                " count(*) FILTER (WHERE state = 'running') AS running,"
-                " count(*) FILTER (WHERE state = 'failed') AS failed,"
-                " EXTRACT(EPOCH FROM now() - min(run_after) FILTER (WHERE state = 'queued' AND run_after <= now()))"
-                " AS oldest FROM jobs WHERE state <> 'done'"
-            )
-        ).one()
-        beats = conn.execute(
-            text("SELECT count(*) AS n, EXTRACT(EPOCH FROM now() - max(beat_at)) AS age FROM worker_heartbeats")
-        ).one()
-        newest = conn.execute(
-            text("SELECT release_tag, runtime, model_loaded FROM worker_heartbeats ORDER BY beat_at DESC LIMIT 1")
-        ).one_or_none()
+        return status_on(conn)
+
+
+def status_on(conn: Connection) -> ModelStatus:
+    """On the caller's connection: a caller that holds one must not open a second (a small pool would deadlock)."""
+    release = load(conn)
+    queue = conn.execute(
+        text(
+            "SELECT count(*) FILTER (WHERE state = 'queued') AS queued,"
+            " count(*) FILTER (WHERE state = 'running') AS running,"
+            " count(*) FILTER (WHERE state = 'failed') AS failed,"
+            " EXTRACT(EPOCH FROM now() - min(run_after) FILTER (WHERE state = 'queued' AND run_after <= now()))"
+            " AS oldest FROM jobs WHERE state <> 'done'"
+        )
+    ).one()
+    beats = conn.execute(
+        text("SELECT count(*) AS n, EXTRACT(EPOCH FROM now() - max(beat_at)) AS age FROM worker_heartbeats")
+    ).one()
+    newest = conn.execute(
+        text("SELECT release_tag, runtime, model_loaded FROM worker_heartbeats ORDER BY beat_at DESC LIMIT 1")
+    ).one_or_none()
     age = float(beats.age) if beats.age is not None else None
     worker = WorkerStatus(
         status="none" if newest is None else "ok" if age is not None and age <= STALE_AFTER_S else "stale",

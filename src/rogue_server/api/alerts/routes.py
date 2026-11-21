@@ -48,7 +48,7 @@ def list_alerts(
     principal: Analyst,
     status: Annotated[list[AlertStatus] | None, Query(max_length=3)] = None,
     severity: Annotated[list[Severity] | None, Query(max_length=4)] = None,
-    q: Annotated[str | None, Query(max_length=64)] = None,
+    q: Annotated[str | None, Query(max_length=64, pattern=r"^[^\x00]*$")] = None,
     assignee: Annotated[str | None, Query(pattern=f"^(me|none|{UUID_PATTERN})$")] = None,
     limit: Annotated[int, Query(ge=1, le=MAX_PAGE)] = 50,
     cursor: Annotated[str | None, Query(max_length=256)] = None,

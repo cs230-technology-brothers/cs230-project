@@ -117,8 +117,8 @@ def _hosts(conn: Connection, *, include_test: bool) -> tuple[HostCounts, list[An
     return HostCounts(**{name: counts[name] for name in HostCounts.model_fields}), silent
 
 
-def _detection(engine: Engine, conn: Connection, release: ReleaseRef | None) -> DetectionStatus:
-    status = model.status(engine)
+def _detection(conn: Connection, release: ReleaseRef | None) -> DetectionStatus:
+    status = model.status_on(conn)  # on this connection: a second one per build could starve a small pool
     worker, queue = status.worker, status.queue
     stuck = queue.oldest_queued_age_s is not None and queue.oldest_queued_age_s > QUEUE_STUCK_AFTER_S
     state: Literal["running", "stalled", "none"]
@@ -254,7 +254,7 @@ def _build(engine: Engine, days: int, include_test: bool) -> _Shared:
             per_day = _daily(conn, release, first, include_test=include_test)
             open_alerts = alerts.counts(conn, include_test=include_test)
             host_counts, silent = _hosts(conn, include_test=include_test)
-            detection = _detection(engine, conn, release)
+            detection = _detection(conn, release)
             suppressed = conn.execute(
                 text(
                     "SELECT count(DISTINCT x.session_pk) FROM suppression_hits x JOIN sessions s ON s.id = x.session_pk"

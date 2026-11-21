@@ -19,6 +19,7 @@ router = APIRouter(
 Admin = Annotated[session.Principal, Depends(guard.admin)]
 MAX_PAGE = 200
 Name = Annotated[str | None, Query(max_length=64, pattern=r"^[a-z0-9_.]+$")]
+NO_NUL = r"^[^\x00]*$"  # Postgres text cannot hold NUL: a bind with one raises, so it is a 422 here
 
 
 def _utc(value: datetime | None) -> datetime | None:
@@ -29,10 +30,10 @@ def _utc(value: datetime | None) -> datetime | None:
 def list_audit(
     request: Request,
     _: Admin,
-    actor: Annotated[str | None, Query(max_length=254)] = None,
+    actor: Annotated[str | None, Query(max_length=254, pattern=NO_NUL)] = None,
     action: Name = None,
     target_type: Name = None,
-    target_id: Annotated[str | None, Query(max_length=128)] = None,
+    target_id: Annotated[str | None, Query(max_length=128, pattern=NO_NUL)] = None,
     since: datetime | None = None,
     until: datetime | None = None,
     limit: Annotated[int, Query(ge=1, le=MAX_PAGE)] = 50,

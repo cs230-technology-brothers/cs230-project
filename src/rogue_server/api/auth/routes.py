@@ -103,9 +103,7 @@ def _principal(engine: Engine, settings: Settings, raw: str) -> session.Principa
     return principal
 
 
-def _login_failed(engine: Engine, user_key: str, reason: str, ip: str | None, *, count: bool) -> None:
-    if count:
-        lockout.record_failure(engine, user_key, ip)
+def _login_failed(engine: Engine, user_key: str, reason: str, ip: str | None) -> None:
     with engine.begin() as conn:
         audit(
             conn,
@@ -120,6 +118,8 @@ def _login_failed(engine: Engine, user_key: str, reason: str, ip: str | None, *,
 
 
 def _find_user(engine: Engine, email: str) -> Row[Any] | None:
+    if "\x00" in email:  # Postgres text cannot hold NUL, so no user has this address (and the bind would raise)
+        return None
     with engine.connect() as conn:
         return conn.execute(
             text("SELECT id, password_hash, disabled FROM users WHERE lower(email) = lower(:email)"),
@@ -207,25 +207,33 @@ def login(body: LoginRequest, request: Request, response: Response) -> SessionOu
             reason = "locked" if over else "disabled" if user.disabled else "bad_password"
             _trusted_failed(engine, user, device_id, ip, attempts, reason)
     else:
-        matched = passwords.verify_password(stored, body.password)  # a dummy hash when there is no usable account
         user_key = str(user.id) if user is not None else "unknown"
-        block = lockout.blocked(engine, user_key, ip)
+        # Reserved before the password is checked, atomically, so attempts in flight together cannot all pass the
+        # limit; refused ones are given back, a right password gives its own back.
+        ip_hits, account_hits = lockout.reserve_attempt(engine, user_key, ip)
+        block = lockout.blocked_by(ip_hits, account_hits)
+        matched = passwords.verify_password(stored, body.password)  # a dummy hash when there is no usable account
         if user is None or not matched or block is not None:
             reason = (
                 "unknown_user"
                 if user is None
                 else "disabled"
                 if user.disabled
-                else block[0]
+                else block
                 if block is not None
                 else "bad_password"
             )
-            _login_failed(engine, user_key, reason, ip, count=block is None)
+            if block is not None:
+                lockout.release_attempt(engine, user_key, ip)
+            else:
+                lockout.note_failure(engine, user_key, ip, account_hits)
+            _login_failed(engine, user_key, reason, ip)
             raise _invalid_credentials()
     assert user is not None
     user_id = str(user.id)
     rehash = passwords.hash_password(body.password) if passwords.needs_rehash(user.password_hash) else None
     old = request.cookies.get(session.COOKIE)
+    previous = session.load_principal(engine, settings, old) if old is not None else None  # before the transaction
     with engine.begin() as conn:
         conn.execute(
             text(
@@ -235,14 +243,14 @@ def login(body: LoginRequest, request: Request, response: Response) -> SessionOu
             {"id": user_id, "rehash": rehash},
         )
         if device_id is None:
-            lockout.clear(conn, user_id, ip)
+            lockout.succeeded(conn, user_id, ip)
             device_cookie = trusted.issue(conn, settings, user_id)
         else:
             assert raw_device is not None
             lockout.clear_device(conn, device_id)
             trusted.touch(conn, settings, device_id)
             device_cookie = raw_device
-        if old is not None and (previous := session.load_principal(engine, settings, old)) is not None:
+        if previous is not None:
             session.revoke_session(conn, previous.session_id)
         raw, _ = session.create_session(conn, settings, user_id, ip)
         audit(

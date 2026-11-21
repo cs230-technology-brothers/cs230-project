@@ -8,6 +8,8 @@ from datetime import timedelta
 from typing import Any
 
 import pytest
+from psycopg.errors import QueryCanceled
+from sqlalchemy.exc import OperationalError
 
 from rogue_authorship.release import DEFAULT_RELEASE
 from rogue_server import policy
@@ -497,6 +499,22 @@ def test_the_preview_says_when_it_stopped_early(authapp: AuthApp, detection: See
     )
     full = previews.preview(engine, choice, 30).impact
     assert full is not None and not full.truncated
+
+
+def test_a_preview_that_hits_its_statement_timeout_is_a_503_not_a_500(
+    authapp: AuthApp, detection: Seed, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    who = admin(authapp)
+
+    def cancelled(*args: Any, **kwargs: Any) -> None:
+        raise OperationalError("SELECT 1", {}, QueryCanceled("canceling statement due to statement timeout"))
+
+    monkeypatch.setattr(previews, "_replay", cancelled)
+    response = authapp.send(who[0], "POST", PREVIEW, who[1], {"preset": "sensitive"})
+    assert (response.status_code, response.json()) == (503, {"error": "preview_timeout"})
+    assert response.headers["retry-after"] == "30"
+    monkeypatch.undo()
+    assert authapp.send(who[0], "POST", PREVIEW, who[1], {"preset": "sensitive"}).status_code == 200  # slot released
 
 
 def test_only_two_previews_run_at_once(authapp: AuthApp, detection: Seed) -> None:

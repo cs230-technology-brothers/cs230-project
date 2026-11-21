@@ -46,31 +46,11 @@ def _device_key(device_id: str) -> str:
     return f"lockdev:{device_id}"
 
 
-def blocked(engine: Engine, user_key: str, ip: str | None) -> tuple[str, int] | None:
-    """(reason, seconds until it lifts) when this user may not try a password from this IP now."""
-    with engine.connect() as conn:
-        rows = conn.execute(
-            text(
-                "SELECT key, hits,"
-                f" CAST(EXTRACT(EPOCH FROM {_BUCKET} + make_interval(secs => CAST(:secs AS integer)) - now()) AS int)"
-                " AS ip_wait,"
-                " CAST(EXTRACT(EPOCH FROM date_trunc('hour', now()) + interval '1 hour' - now()) AS int) AS hour_wait"
-                f" FROM rate_limits WHERE (key = :ip_key AND window_start = {_BUCKET})"
-                " OR (key = :acct_key AND window_start = date_trunc('hour', now()))"
-            ),
-            {"secs": LOCK_WINDOW_S, "ip_key": _ip_key(user_key, ip), "acct_key": _account_key(user_key)},
-        ).all()
-    for row in rows:
-        if row.key.startswith("lockacct:") and row.hits >= ACCOUNT_LIMIT:
-            return "locked_account", row.hour_wait
-    for row in rows:
-        if row.key.startswith("lock:") and row.hits >= LOCK_AFTER:
-            return "locked", row.ip_wait
-    return None
-
-
-def record_failure(engine: Engine, user_key: str, ip: str | None) -> int:
-    """Count one failed password. Returns the failures so far for this (user, IP) in the window."""
+def reserve_attempt(engine: Engine, user_key: str, ip: str | None) -> tuple[int, int]:
+    """Count one untrusted password attempt before it is verified, in one transaction (the counters are upserts, so
+    attempts in flight together get distinct numbers and cannot all pass the limit). Returns (attempts for this
+    (user, IP) in the window, attempts for the account this hour). `blocked_by` says whether this one is refused;
+    `release_attempt` gives it back when it is, `succeeded` when the password was right."""
     with engine.begin() as conn:
         ip_hits = conn.execute(
             text(
@@ -86,23 +66,64 @@ def record_failure(engine: Engine, user_key: str, ip: str | None) -> int:
             ),
             {"key": _account_key(user_key)},
         ).scalar_one()
-        if account_hits == ACCOUNT_LIMIT:
-            audit(
-                conn,
-                "login.account_backstop",
-                actor_type="user",
-                actor_id=user_key,
-                target_type=None,
-                target_id=None,
-                ip=ip,
-                detail={"failures_per_hour": ACCOUNT_LIMIT},
-            )
-    return ip_hits
+    return ip_hits, account_hits
+
+
+def blocked_by(ip_hits: int, account_hits: int) -> str | None:
+    """The reason a reserved attempt is refused: the account's hourly backstop, or this (user, IP) pair's window."""
+    if account_hits > ACCOUNT_LIMIT:
+        return "locked_account"
+    if ip_hits > LOCK_AFTER:
+        return "locked"
+    return None
+
+
+def release_attempt(engine: Engine, user_key: str, ip: str | None) -> None:
+    """Give back a reserved attempt that was refused: attempts made while locked are not counted."""
+    with engine.begin() as conn:
+        conn.execute(
+            text(
+                "UPDATE rate_limits SET hits = greatest(hits - 1, 0)"
+                f" WHERE (key = :ip_key AND window_start = {_BUCKET})"
+                " OR (key = :acct_key AND window_start = date_trunc('hour', now()))"
+            ),
+            {"ip_key": _ip_key(user_key, ip), "acct_key": _account_key(user_key), "secs": LOCK_WINDOW_S},
+        )
+
+
+def note_failure(engine: Engine, user_key: str, ip: str | None, account_hits: int) -> None:
+    """The failure that takes the account to its hourly limit writes the backstop audit row, once."""
+    if account_hits != ACCOUNT_LIMIT:
+        return
+    with engine.begin() as conn:
+        audit(
+            conn,
+            "login.account_backstop",
+            actor_type="user",
+            actor_id=user_key,
+            target_type=None,
+            target_id=None,
+            ip=ip,
+            detail={"failures_per_hour": ACCOUNT_LIMIT},
+        )
 
 
 def clear(conn: Connection, user_key: str, ip: str | None) -> None:
     """A correct password resets the (user, IP) count; the account-wide count keeps running."""
     conn.execute(text("UPDATE rate_limits SET hits = 0 WHERE key = :key"), {"key": _ip_key(user_key, ip)})
+
+
+def succeeded(conn: Connection, user_key: str, ip: str | None) -> None:
+    """A login with the right password: `clear`, and give back the attempt it reserved in the account-wide count
+    (which counts failures only)."""
+    clear(conn, user_key, ip)
+    conn.execute(
+        text(
+            "UPDATE rate_limits SET hits = greatest(hits - 1, 0)"
+            " WHERE key = :key AND window_start = date_trunc('hour', now())"
+        ),
+        {"key": _account_key(user_key)},
+    )
 
 
 def reserve_device_attempt(engine: Engine, device_id: str) -> int:

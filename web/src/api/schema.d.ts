@@ -915,6 +915,8 @@ export interface paths {
         /**
          * Reset Password
          * @description A new temporary password; the user must change it, and every session and remembered browser of theirs ends.
+         *     Not for your own account (409 `self_reset`): that would sign you out and show the password nowhere you can read it
+         *     from; change your own password in Settings.
          */
         post: operations["reset_password_api_v1_users__user_id__reset_password_post"];
         delete?: never;

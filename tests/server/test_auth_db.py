@@ -2,6 +2,7 @@
 
 import hashlib
 import re
+from concurrent.futures import ThreadPoolExecutor
 
 import pytest
 
@@ -184,6 +185,26 @@ def test_the_account_backstop_blocks_every_ip_for_the_hour_and_is_audited_once(a
     assert authapp.login(email, client=owner).status_code == 200
 
 
+def test_concurrent_wrong_passwords_are_counted_once_each_and_never_past_the_limit(authapp: AuthApp) -> None:
+    """The attempt is reserved before the password is checked, so attempts in flight together cannot all pass."""
+    email, _ = authapp.user()
+    clients = [authapp.new_client() for _ in range(8)]
+    with ThreadPoolExecutor(max_workers=8) as pool:
+        codes = list(pool.map(lambda c: authapp.login(email, "wrong password 12", client=c).status_code, clients))
+    assert codes == [401] * 8
+    reasons = [r.detail["reason"] for r in authapp.audit("login.failure")[-8:]]
+    assert sorted(reasons) == ["bad_password"] * 5 + ["locked"] * 3
+    assert _lock_hits(authapp) == [5]
+
+
+def test_a_nul_in_the_email_is_an_unknown_user_not_a_server_error(authapp: AuthApp) -> None:
+    response = authapp.login("ana\x00@lab.test", "wrong password 12")
+    assert (response.status_code, response.json()) == (401, {"error": "invalid_credentials"})
+    plain = authapp.new_client()
+    plain.cookies.set("__Host-rogue_device", "x" * 43)
+    assert authapp.login("ana\x00@lab.test", "wrong password 12", client=plain).status_code == 401
+
+
 def test_unknown_users_are_counted_like_known_ones(authapp: AuthApp) -> None:
     for _ in range(3):
         authapp.login("ghost@lab.test", "wrong password 12")
@@ -255,6 +276,23 @@ def test_idle_and_absolute_timeouts(authapp: AuthApp) -> None:
         "UPDATE auth_sessions SET expires_at = now() - interval '1 second' WHERE token_sha256 = :d", d=other_digest
     )
     assert other.get("/api/v1/hosts").status_code == 401
+
+
+def test_a_background_poll_does_not_refresh_the_idle_timer(authapp: AuthApp) -> None:
+    client, _, _ = authapp.signed_in()
+    digest = session.token_digest(client.cookies.get(session.COOKIE) or "")
+    authapp.q("UPDATE auth_sessions SET last_seen_at = now() - interval '10 minutes' WHERE token_sha256 = :d", d=digest)
+
+    def seen() -> object:
+        return authapp.q(
+            "SELECT last_seen_at < now() - interval '9 minutes' AS stale FROM auth_sessions WHERE token_sha256 = :d",
+            d=digest,
+        )[0].stale
+
+    assert client.get("/api/v1/hosts", headers={session.BACKGROUND_HEADER: "1"}).status_code == 200
+    assert seen() is True  # answered, but the session was not touched
+    assert client.get("/api/v1/hosts").status_code == 200
+    assert seen() is False
 
 
 def test_the_session_info_reports_both_deadlines(authapp: AuthApp) -> None:

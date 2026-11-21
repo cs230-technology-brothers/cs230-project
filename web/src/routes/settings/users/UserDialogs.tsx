@@ -2,6 +2,7 @@ import { useId, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import {
   useCreateUser,
+  useResetPassword,
   useUpdateUser,
   type Role,
   type UserItem,
@@ -139,6 +140,42 @@ export function RoleDialog({
       {update.error && (
         <p className="notice" role="alert">
           Couldn&apos;t change the role: {userError(update.error)}.
+        </p>
+      )}
+    </ConfirmDialog>
+  );
+}
+
+/** Reset is destructive (the user is signed out everywhere and their old password stops working): it asks first. */
+export function ResetDialog({
+  user,
+  onReset,
+  onCancel,
+}: {
+  user: UserItem;
+  onReset: (data: UserWithPassword) => void;
+  onCancel: () => void;
+}) {
+  const reset = useResetPassword();
+  return (
+    <ConfirmDialog
+      title={`Reset the password of ${user.email}?`}
+      confirmLabel="Reset password"
+      danger
+      busy={reset.isPending}
+      onCancel={onCancel}
+      onConfirm={() => {
+        reset.mutate(user.id, { onSuccess: onReset });
+      }}
+    >
+      <p>
+        Their sessions and remembered browsers end right away and their current password stops
+        working. You&apos;ll see a new one-time password once, and they must change it when they
+        sign in.
+      </p>
+      {reset.error && (
+        <p className="notice" role="alert">
+          Couldn&apos;t reset the password: {userError(reset.error)}.
         </p>
       )}
     </ConfirmDialog>
