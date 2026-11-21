@@ -43,7 +43,10 @@ REPO = "cs230-technology-brothers/cs230-project"
 RELEASES: dict[str, Release] = {
     "authorship-20261024-131347": {
         "sha256": "a8f317a01dc2ea0b40603e6b0c72e13063a3caffdc944afcabe0b4280a1df292",
-        # rogue_data.scrub.SCRUBBER_VERSION (a constant; tests/test_scrub.py pins the rules it stands for)
+        # rogue_data.scrub.SCRUBBER_VERSION (a constant; tests/test_scrub.py pins the rules it stands for). This
+        # release's config.json predates the key, and its tables were scrubbed at its tag (3ce165e, scrub.py sha256
+        # 84d4bd8a), before 9d81edb changed the rules without a difference on the training texts: the record holds by
+        # that equivalence, not because this scrubber wrote them
         "scrubber_version": "scrub-1d306be4c3ac",
     },
     # the default: main's sources (Kris's data), scrubbed training text, MAX_AI_TRAJECTORIES = 20k
@@ -319,11 +322,12 @@ def _notes(run_dir: Path, tag: str, digest: str, files: list[str]) -> str:
 
 
 def run_path(run: str | Path) -> Path:
-    """A run dir from a path, or from a bare run name under RUNS_DIR (as `--run` accepts), made absolute."""
+    """A run dir from a path, or from a bare run name under RUNS_DIR (as `--run` accepts), made absolute (symlinks
+    are kept)."""
     path = Path(run)
     if path.parent == Path(".") and not path.exists() and (RUNS_DIR / path).is_dir():
         path = RUNS_DIR / path
-    return path.resolve()
+    return Path(os.path.abspath(path))  # not resolve(): a symlinked run dir keeps its own name
 
 
 def pack(run_dir: Path | str, out_dir: Path | None = None) -> Path:

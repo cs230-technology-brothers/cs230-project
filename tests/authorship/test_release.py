@@ -127,6 +127,12 @@ def test_pack_takes_a_run_name_or_dot(run_dir, tmp_path, monkeypatch):
     assert release.sha256(release.pack(RUN, tmp_path / "name")) == digest
     monkeypatch.chdir(run_dir)
     assert release.sha256(release.pack(".", tmp_path / "dot")) == digest
+    monkeypatch.chdir(tmp_path)
+    (tmp_path / "bigdisk").mkdir()
+    run_dir.rename(tmp_path / "bigdisk" / "run_abc")  # a run dir linked to another disk keeps its own name
+    run_dir.symlink_to(tmp_path / "bigdisk" / "run_abc")
+    assert release.sha256(release.pack(RUN, tmp_path / "link")) == digest
+    assert (tmp_path / "link" / f"{TAG}.tar.gz").exists()
 
 
 def test_a_failed_pack_leaves_no_partial_file(run_dir, tmp_path, monkeypatch):
@@ -337,6 +343,9 @@ def test_releases_are_records():
 def test_releases_were_scrubbed_by_this_scrubber(tag):
     """A pinned release's scrubber is the one in this tree: its training text is what serving's scrub produces."""
     assert release.RELEASES[tag]["scrubber_version"] == SCRUBBER_VERSION
+    packed = Path(__file__).parent / "data" / f"{tag}.config.json"  # the release's config.json as packed, if kept here
+    if packed.exists():  # the record must be what the run wrote, not only what was typed into RELEASES
+        assert json.loads(packed.read_text())["SCRUBBER_VERSION"] == release.RELEASES[tag]["scrubber_version"]
 
 
 def test_runs_dir_from_env(tmp_path):
