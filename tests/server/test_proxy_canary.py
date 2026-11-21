@@ -19,7 +19,7 @@ from pathlib import Path
 
 import pytest
 
-from .test_proxy_host import docker
+from .docker_util import docker
 
 DEPLOY = Path(__file__).resolve().parents[2] / "deploy"
 IMAGE = "rogue-web:canary-test"

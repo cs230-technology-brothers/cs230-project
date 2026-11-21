@@ -1,4 +1,4 @@
-# Build context of deploy/proxy/Dockerfile (project/): only web/ and the Caddyfile.
+# Build context of deploy/proxy/Dockerfile (the repository root): only web/ and the Caddyfile.
 *
 !web
 !deploy/Caddyfile

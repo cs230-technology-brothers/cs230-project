@@ -10,6 +10,8 @@ from pathlib import Path
 
 import pytest
 
+from .docker_util import docker
+
 DEPLOY = Path(__file__).resolve().parents[2] / "deploy"
 IMAGE = "rogue-web:host-guard-test"
 HOSTNAME = "rogue.test"
@@ -37,11 +39,6 @@ REJECTED = [
     "proxy",
     "proxy:80",
 ]
-
-
-def docker(*args: str, check: bool = True) -> str:
-    done = subprocess.run(["docker", *args], capture_output=True, text=True, check=check, timeout=300)
-    return done.stdout.strip()
 
 
 def fetch(

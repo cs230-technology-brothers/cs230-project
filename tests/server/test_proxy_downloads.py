@@ -15,6 +15,8 @@ from pathlib import Path
 
 import pytest
 
+from .docker_util import docker
+
 DEPLOY = Path(__file__).resolve().parents[2] / "deploy"
 IMAGE = "rogue-web:downloads-test"
 STUB_IMAGE = "caddy:2.11.7-alpine"
@@ -26,11 +28,6 @@ SECURITY = {
     "cross-origin-resource-policy": "same-origin",
 }
 STUB = ':8000 {\n\trespond "upstream {http.request.method} {http.request.uri.path}"\n}\n'
-
-
-def docker(*args: str, check: bool = True) -> str:
-    done = subprocess.run(["docker", *args], capture_output=True, text=True, check=check, timeout=300)
-    return done.stdout.strip()
 
 
 def request(
