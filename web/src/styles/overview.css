@@ -133,23 +133,15 @@
   display: block;
   max-width: 100%;
 }
-.trend__ai-bg {
-  fill: color-mix(in srgb, var(--ai) 14%, var(--surface));
-}
-.trend__ai-line {
-  stroke: var(--ai);
-  stroke-width: 2.5;
-}
-.trend__unc-bg {
-  fill: color-mix(in srgb, var(--unc) 10%, var(--surface));
-}
-.trend__unc-dot {
-  fill: var(--unc);
+.trend__unc-line {
+  stroke: var(--unc);
+  stroke-width: 2;
 }
 .trend__seg {
   stroke-width: 1;
 }
 .trend__seg--ai {
+  fill: var(--ai);
   stroke: var(--ai);
 }
 .trend__seg--unc {

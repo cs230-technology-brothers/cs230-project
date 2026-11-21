@@ -1,4 +1,4 @@
-/* Design tokens of docs/design/DESIGN.md ("Quiet Console"). Dark is the no-JS default; the inline script in
+/* Design tokens of docs/design/DESIGN.md ("Polygraph"). Dark is the no-JS default; the inline script in
    index.html sets data-theme. Change a token in DESIGN.md in the same PR; contrast ratios are recorded there. */
 
 /* Palette ramps: reference only. Components use the semantic tokens below, never a ramp step. */

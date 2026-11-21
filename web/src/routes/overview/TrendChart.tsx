@@ -29,23 +29,18 @@ function useWidth(ref: RefObject<HTMLElement | null>): number {
   return width;
 }
 
-/** Fills that differ in pattern as well as hue: hatch = AI-like, dots = unclear, solid = human-like. */
+/** The session strip's encoding: solid = AI-like, hatched = unclear, solid blue = human-like. */
 function Defs({ uid }: { uid: string }) {
   return (
     <defs>
       <pattern
-        id={`${uid}-ai`}
-        width="6"
-        height="6"
+        id={`${uid}-unc`}
+        width="4"
+        height="4"
         patternUnits="userSpaceOnUse"
         patternTransform="rotate(45)"
       >
-        <rect width="6" height="6" className="trend__ai-bg" />
-        <line x1="0" y1="0" x2="0" y2="6" className="trend__ai-line" />
-      </pattern>
-      <pattern id={`${uid}-unc`} width="5" height="5" patternUnits="userSpaceOnUse">
-        <rect width="5" height="5" className="trend__unc-bg" />
-        <circle cx="2.5" cy="2.5" r="1.1" className="trend__unc-dot" />
+        <line x1="1" y1="0" x2="1" y2="4" className="trend__unc-line" />
       </pattern>
     </defs>
   );
@@ -63,7 +58,7 @@ function Swatch({ uid, kind }: { uid: string; kind: "ai" | "unc" | "human" | "al
           width="13"
           height="13"
           className={`trend__seg trend__seg--${kind}`}
-          fill={kind === "human" ? undefined : `url(#${uid}-${kind})`}
+          fill={kind === "unc" ? `url(#${uid}-unc)` : undefined}
         />
       )}
     </svg>
@@ -145,7 +140,7 @@ export function TrendChart({ days }: { days: Day[] }) {
                   width={bw}
                   height={y(base) - y(top)}
                   className={`trend__seg trend__seg--${kind}`}
-                  fill={kind === "human" ? undefined : `url(#${uid}-${kind})`}
+                  fill={kind === "unc" ? `url(#${uid}-unc)` : undefined}
                 />
               );
               base = top;

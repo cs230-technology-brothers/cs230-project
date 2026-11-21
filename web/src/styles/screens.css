@@ -901,6 +901,8 @@ table.timeline tbody tr:focus {
   justify-items: start;
 }
 .install__pkg select {
+  width: 100%;
+  min-width: 0;
   max-width: 100%;
 }
 .steps {
@@ -1535,11 +1537,19 @@ code.id {
   height: 0.75rem;
   background: var(--human);
 }
+/* Bar height is part of the key, as in the strip: AI-like is full height, unclear two thirds, human a third. */
+.strip__sw {
+  align-self: flex-end;
+}
 .strip__sw--ai {
   background: var(--ai);
 }
 .strip__sw--unc {
+  height: 0.5rem;
   background: repeating-linear-gradient(45deg, var(--unc) 0 2px, transparent 2px 4px);
+}
+.strip__sw--human {
+  height: 0.25rem;
 }
 .strip__sw--none {
   height: 2px;
