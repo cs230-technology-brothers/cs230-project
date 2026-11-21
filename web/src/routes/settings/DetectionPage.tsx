@@ -110,7 +110,7 @@ function Scoped({ groupId, canEdit }: { groupId: string | null; canEdit: boolean
             <AdvancedForm form={form} intro={overview.advanced_one_liner} onCheck={form.run} />
           )}
           {editing && <SavePanel form={form} active={overview.active} />}
-          <PolicyHistory canEdit={canEdit} groupId={groupId} />
+          <PolicyHistory canEdit={canEdit} groupId={groupId} groupName={group?.name ?? null} />
           <p className="meta">{overview.footnote}</p>
         </div>
       )}

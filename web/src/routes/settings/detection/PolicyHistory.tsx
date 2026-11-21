@@ -16,21 +16,46 @@ function setting(v: Version): string {
   return v.kind === "preset" ? v.name : "Advanced";
 }
 
+/** Every trigger off: the server's `detection_off` warning, so nothing would alert. */
+function detectionOff(v: Version): boolean {
+  return !(v.values.rolling || v.values.cusum || v.values.scrub_evasion);
+}
+
+/** The rows of `to` that differ from `from` as "old → new" (all of `to` without a `from`). */
+function changedRows(from: Version | undefined, to: Version): [string, string][] {
+  const before = new Map(from ? valueRows(from.values) : []);
+  return valueRows(to.values).flatMap(([k, value]): [string, string][] => {
+    const old = before.get(k);
+    if (from && old === value) return [];
+    return [[k, old === undefined ? value : `${old} → ${value}`]];
+  });
+}
+
 function RestoreDialog({
   version,
+  current,
+  scope,
   onDone,
   onCancel,
 }: {
   version: Version;
+  /** The version in force in this scope, when the history lists one. */
+  current: Version | undefined;
+  /** Where it applies: the group's name, or null for the global setting. */
+  scope: string | null;
   onDone: (saved: S["ActivePolicy"]) => void;
   onCancel: () => void;
 }) {
   const [note, setNote] = useState("");
   const restore = useRestorePolicy();
+  const rows = changedRows(current, version);
+  const now = current ? `${setting(current)} ${label(current)}` : null;
+  const target = `${setting(version)} ${label(version)}`;
   return (
     <ConfirmDialog
       title={`Restore ${label(version)}?`}
       confirmLabel="Restore"
+      busyLabel="Restoring…"
       busy={restore.isPending}
       canConfirm={noteOk(note) && version.id !== null}
       onCancel={onCancel}
@@ -40,10 +65,45 @@ function RestoreDialog({
       }}
     >
       <p>
-        This saves a new version with the values of <strong>{setting(version)}</strong>{" "}
-        {label(version)} and makes it the setting in force. Alerts already raised keep the setting
-        they fired under.
+        {now ? (
+          <>
+            Replace <strong>{now}</strong> with <strong>{target}</strong>
+          </>
+        ) : (
+          <>
+            Use <strong>{target}</strong> instead of the setting in force
+          </>
+        )}{" "}
+        {scope ? (
+          <>
+            for hosts in <strong>{scope}</strong>
+          </>
+        ) : (
+          "for all hosts that have no group setting of their own"
+        )}
+        . It is saved as a new version. New sessions are judged by it right away; alerts already
+        raised keep the setting they fired under.
       </p>
+      {detectionOff(version) && (
+        <p className="notice" role="alert">
+          Every trigger is off in {label(version)}: restoring it means nothing will alert.
+        </p>
+      )}
+      {rows.length === 0 ? (
+        <p className="meta">Its values are the same as the ones in force.</p>
+      ) : (
+        <>
+          <p>{current ? "Values that change:" : "Its values:"}</p>
+          <dl className="facts">
+            {rows.map(([k, value]) => (
+              <Fragment key={k}>
+                <dt>{k}</dt>
+                <dd>{value}</dd>
+              </Fragment>
+            ))}
+          </dl>
+        </>
+      )}
       <NoteField
         label="Why are you restoring it?"
         help="Kept in the history."
@@ -77,7 +137,16 @@ function Values({ v }: { v: Version }) {
   );
 }
 
-export function PolicyHistory({ canEdit, groupId = null }: { canEdit: boolean; groupId?: Scope }) {
+export function PolicyHistory({
+  canEdit,
+  groupId = null,
+  groupName = null,
+}: {
+  canEdit: boolean;
+  groupId?: Scope;
+  /** The group's name when `groupId` is set. */
+  groupName?: string | null;
+}) {
   const id = useId();
   const history = usePolicyHistory(groupId);
   const [restoring, setRestoring] = useState<Version | null>(null);
@@ -169,6 +238,8 @@ export function PolicyHistory({ canEdit, groupId = null }: { canEdit: boolean; g
       {restoring && (
         <RestoreDialog
           version={restoring}
+          current={items.find((v) => v.active)}
+          scope={groupId === null ? null : (groupName ?? "this group")}
           onCancel={() => {
             setRestoring(null);
           }}

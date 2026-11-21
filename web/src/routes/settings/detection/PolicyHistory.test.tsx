@@ -95,6 +95,18 @@ describe("detection settings: history and restore", () => {
     await userEvent.click(t.getByRole("button", { name: "Restore v1" }));
 
     const dialog = await screen.findByRole("dialog", { name: "Restore v1?" });
+    expect(dialog).toHaveTextContent(
+      "Replace Advanced v2 with Balanced v1 for all hosts that have no group setting",
+    );
+    // only what differs from the version in force, as old → new
+    expect(within(dialog).getByText("Commands before alerting").nextSibling).toHaveTextContent(
+      `7 → ${String(BALANCED_VALUES.n_min)}`,
+    );
+    expect(within(dialog).getByText("Sustained activity").nextSibling).toHaveTextContent(
+      "Off → On",
+    );
+    expect(within(dialog).queryByText("Drift")).toBeNull();
+    expect(dialog).not.toHaveTextContent("nothing will alert");
     const confirm = within(dialog).getByRole("button", { name: "Restore" });
     expect(confirm).toBeDisabled();
     expect(await axe(container)).toHaveNoViolations();
@@ -108,6 +120,40 @@ describe("detection settings: history and restore", () => {
     expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
     await waitFor(() => {
       expect(history).toBeGreaterThan(before);
+    });
+  });
+
+  it("warns in the restore dialog when the version has every trigger off, and shows Restoring… while it saves", async () => {
+    let release: () => void = () => undefined;
+    const gate = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    const OFF: S["PolicyVersion"] = {
+      ...V1,
+      values: { ...BALANCED_VALUES, rolling: false, cusum: false, scrub_evasion: false },
+    };
+    server.use(
+      ...signedIn("admin"),
+      ...detectionHandlers(),
+      http.post("/api/v1/detection/policy/:id/restore", async () => {
+        await gate;
+        return HttpResponse.json({ ...ACTIVE_POLICY, id: 3, version: 3 }, { status: 201 });
+      }),
+    );
+    withHistory([V2, OFF]);
+    renderApp("/settings/detection");
+    const t = await table();
+    await userEvent.click(t.getByRole("button", { name: "Restore v1" }));
+    const dialog = await screen.findByRole("dialog", { name: "Restore v1?" });
+    expect(within(dialog).getByRole("alert")).toHaveTextContent(
+      "Every trigger is off in v1: restoring it means nothing will alert.",
+    );
+    await userEvent.type(within(dialog).getByLabelText("Why are you restoring it?"), "Rollback");
+    await userEvent.click(within(dialog).getByRole("button", { name: "Restore" }));
+    expect(await within(dialog).findByRole("button", { name: "Restoring…" })).toBeDisabled();
+    release();
+    await waitFor(() => {
+      expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
     });
   });
 
