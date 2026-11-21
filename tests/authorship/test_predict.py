@@ -90,6 +90,32 @@ def test_tiny_run_serves(tiny_run, monkeypatch):
         served.predict("x" * (MAX_PASTE_CHARS + 1))
 
 
+TRAINING_ONLY = ["datasets", "accelerate", "sklearn", "duckdb", "setfit"]
+
+
+def test_serving_needs_no_training_packages(tiny_run):
+    """A server image leaves out the training packages: the serving path imports none of them.
+
+    A subprocess puts None in sys.modules for each (so importing it raises ImportError), then loads and scores.
+    """
+    import subprocess
+    import sys
+
+    code = f"""
+import sys
+for name in {TRAINING_ONLY!r}:
+    sys.modules[name] = None
+from rogue_authorship.predict import Predictor
+served = Predictor({str(tiny_run)!r}, device="cpu", serving=True)
+out = served.predict("ls -la\\ngit status\\ncd /tmp && make")
+assert out["unit"].tolist() == ["command"] * 3 + ["window", "session"], out
+assert out["P(AI)"].between(0, 1).all()
+print("ok")
+"""
+    done = subprocess.run([sys.executable, "-c", code], capture_output=True, text=True, timeout=300)
+    assert done.returncode == 0 and done.stdout.strip().endswith("ok"), done.stderr[-2000:]
+
+
 def test_tiny_run_refuses_another_scrubber(tiny_run, tmp_path):
     run = tmp_path / tiny_run.name
     shutil.copytree(tiny_run, run)
