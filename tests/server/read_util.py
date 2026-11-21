@@ -6,7 +6,7 @@ import secrets
 import uuid
 from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
-from typing import Any
+from typing import Any, Literal
 
 from rogue_server import scrub
 
@@ -72,7 +72,18 @@ class Seed:
         )
         return Release(tag, calib)
 
-    def host(self, *, status: str = "active", seen: datetime | None = NOW, name: str | None = None, **cols: Any) -> str:
+    def host(
+        self,
+        *,
+        status: str = "active",
+        seen: datetime | None | Literal["now"] = "now",
+        name: str | None = None,
+        **cols: Any,
+    ) -> str:
+        """`seen` defaults to the moment of the call, not to `NOW` (fixed at import): a suite that runs for minutes
+        would otherwise age every default host past the 3 minute silent threshold."""
+        if seen == "now":
+            seen = datetime.now(UTC)
         host_id = self.q(
             "INSERT INTO hosts (name, kind, status, last_seen_at, scrubber_version, capture_stats)"
             " VALUES (:n, 'sensor', :s, :seen, :v, CAST(:stats AS jsonb)) RETURNING id",
