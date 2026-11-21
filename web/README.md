@@ -4,7 +4,7 @@ React 19, Vite, strict TypeScript, TanStack Query, React Router, `openapi-fetch`
 
 ## Node runs in a container only
 
-The host has no Node and must not get one. Every `npm`/`node` command goes through [scripts/node.sh](scripts/node.sh), which runs `node:22-bookworm-slim` as your uid with `web/` mounted at `/web` and the npm cache in `~/.cache/rogue-web-npm`. Use the `just` recipes from `project/`:
+The host has no Node and must not get one. Every `npm`/`node` command goes through [scripts/node.sh](scripts/node.sh), which runs `node:22-bookworm-slim` as your uid with `web/` mounted at `/web` and the npm cache in `~/.cache/rogue-web-npm`. Use the `just` recipes from the repo root:
 
 | Recipe             | What it does                                                                                           |
 | ------------------ | ------------------------------------------------------------------------------------------------------ |
@@ -17,7 +17,7 @@ The host has no Node and must not get one. Every `npm`/`node` command goes throu
 | `just web-test`    | Vitest (jsdom, msw, jest-axe)                                                                          |
 | `just web-e2e`     | Playwright smoke test against the running stack, in the Playwright image                               |
 
-`just lint` and `just test` also run `web-lint` and `web-test` when a Docker daemon is reachable (`ROGUE_WEB_REQUIRED=1` turns a skip into an error). To add a dependency: `web/scripts/node.sh npm install <pkg>` and commit `package-lock.json`.
+`just lint` and `just test` also run `web-lint` and `web-test`; they need a Docker daemon and fail without one. To add a dependency: `web/scripts/node.sh npm install <pkg>` and commit `package-lock.json`.
 
 The `rogue-web` image (`deploy/proxy/Dockerfile`) builds the SPA in its own Node stage and serves `dist/` from Caddy; `just stack-up` rebuilds it.
 

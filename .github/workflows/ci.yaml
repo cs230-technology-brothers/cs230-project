@@ -4,7 +4,6 @@ on:
   push:
     branches: [ "main" ]
   pull_request:
-    branches: [ "main" ]
 
 jobs:
   check:
@@ -19,20 +18,142 @@ jobs:
         enable-cache: true
         cache-dependency-glob: uv.lock
 
-    # dev (default), authorship and notebooks, so ty resolves every import (the notebooks' too) and tests/authorship
-    # runs; the free disk is printed before and after because the authorship group pins the CUDA torch wheels (~6 GB)
+    # dev (default), authorship, notebooks and server, so ty resolves every import (the notebooks' and the server's
+    # too) and tests/authorship and tests/server run; the free disk is printed before and after because the
+    # authorship group pins the CUDA torch wheels (~6 GB)
     - name: Install project
       run: |
         df -h /
-        uv sync --locked --group authorship --group notebooks
+        uv sync --locked --group authorship --group notebooks --group server
         df -h /
 
     - name: Lint and type check
       run: |
         uv run ruff format --check
         uv run ruff check
-        uv run --group authorship --group notebooks ty check
+        uv run --group authorship --group notebooks --group server ty check
         uv run nbstripout --keep-id --extra-keys metadata.language_info --verify notebooks/*.ipynb
 
+    # The database tests skip here (no database): the server-db job runs them. web/ has its own job.
     - name: Test
-      run: uv run --group authorship pytest
+      run: uv run --group authorship --group server pytest
+
+  # tests/server/*_db.py against a real Postgres 17. On a runner of its own: the CUDA torch install leaves ~8 GB.
+  server-db:
+    runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: postgres:17-bookworm
+        env:
+          POSTGRES_USER: rogue_test
+          POSTGRES_PASSWORD: dev-only-test-password
+          POSTGRES_DB: rogue_test
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U rogue_test -d rogue_test"
+          --health-interval 2s
+          --health-timeout 3s
+          --health-retries 30
+    env:
+      ROGUE_TEST_DATABASE_URL: postgresql://rogue_test:dev-only-test-password@127.0.0.1:5432/rogue_test
+    steps:
+    - name: Checkout
+      uses: actions/checkout@v7
+
+    - name: Install uv
+      uses: astral-sh/setup-uv@1c37ad07a6a961277cf70c0d37d6f313000f5884 # v10.3.0
+      with:
+        enable-cache: true
+        cache-dependency-glob: uv.lock
+
+    - name: Install project
+      run: |
+        df -h /
+        uv sync --locked --group authorship --group server
+        df -h /
+
+    # A skipped database test is a failure: the job exists to run them.
+    - name: Server tests against Postgres
+      run: |
+        set -o pipefail
+        uv run --group authorship --group server pytest tests/server -q -rs | tee pytest.log
+        if grep -q "ROGUE_TEST_DATABASE_URL is not set" pytest.log; then
+          echo "database tests were skipped" >&2
+          exit 1
+        fi
+
+  # web/ on Node 22: types, lint, format, tests, and web/openapi.json against the schema the server generates.
+  web:
+    runs-on: ubuntu-latest
+    steps:
+    - name: Checkout
+      uses: actions/checkout@v7
+
+    - name: Install uv
+      uses: astral-sh/setup-uv@1c37ad07a6a961277cf70c0d37d6f313000f5884 # v10.3.0
+      with:
+        enable-cache: true
+        cache-dependency-glob: uv.lock
+
+    - name: Install Node
+      uses: actions/setup-node@v6
+      with:
+        node-version: 22
+        cache: npm
+        cache-dependency-path: web/package-lock.json
+
+    - name: Install web dependencies
+      run: npm ci --no-fund --no-audit
+      working-directory: web
+
+    - name: Check web/openapi.json and the generated client types
+      run: |
+        uv run --group server python -m rogue_server.api.openapi /tmp/openapi.json
+        diff -u web/openapi.json /tmp/openapi.json
+        npx openapi-typescript openapi.json -o /tmp/schema.d.ts
+        diff -u src/api/schema.d.ts /tmp/schema.d.ts
+      working-directory: web
+
+    - name: Typecheck, lint and format check
+      run: |
+        npx tsc --noEmit
+        npx eslint .
+        npx prettier --check .
+      working-directory: web
+
+    - name: Test
+      run: npm test
+      working-directory: web
+
+  # The server image (CPU torch, no training packages) builds and loads the pinned release; the proxy image tests
+  # build their own images.
+  image:
+    runs-on: ubuntu-latest
+    steps:
+    - name: Checkout
+      uses: actions/checkout@v7
+
+    - name: Install uv
+      uses: astral-sh/setup-uv@1c37ad07a6a961277cf70c0d37d6f313000f5884 # v10.3.0
+      with:
+        enable-cache: true
+        cache-dependency-glob: uv.lock
+
+    - name: Build the server image
+      run: docker build -f deploy/Dockerfile --build-arg TORCH_FLAVOR=cpu -t rogue-server:ci .
+
+    # What the models service and the worker do, in the image: fetch and verify the pinned release, build the real
+    # scorer on the CPU and score two inputs. The token reaches this one container only; it is never printed.
+    - name: Load the model in the image
+      env:
+        GH_TOKEN: ${{ github.token }}
+      run: |
+        mkdir -m 0777 "$RUNNER_TEMP/runs"
+        docker run --rm -u 10001:10001 -e GH_TOKEN \
+          -v "$RUNNER_TEMP/runs:/app/runs" -v "$PWD/deploy/model_check.py:/check.py:ro" \
+          rogue-server:ci python /check.py
+
+    # Builds and runs the proxy image against stub upstreams (Caddy headers, the host allow-list, downloads).
+    - name: Proxy image tests
+      run: uv run --group authorship --group server pytest tests/server/test_proxy_canary.py tests/server/test_proxy_downloads.py tests/server/test_proxy_host.py -q -rs
