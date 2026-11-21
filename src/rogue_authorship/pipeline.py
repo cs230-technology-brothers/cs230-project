@@ -372,7 +372,7 @@ class Pipeline:
                 print(m.report(self.run_dir).to_string())
 
     def audit(self, force: bool) -> None:
-        audit.run(self.run_dir, self.flat, self.data_dir, force=force)
+        audit.run(self.run_dir, self.flat, self.data_dir, force=force, views_hash=self.views_hash())
 
     # ----- driver
     def run(self, stages: list[str] | None = None) -> Path:

@@ -166,3 +166,34 @@ def test_tables_do_not_depend_on_the_chunk_size(run, monkeypatch):
         tables.append([a.masking().drop(columns="seconds"), a.leave_one_out(), a.session_length()])
     for chunks, whole in zip(*tables, strict=True):
         pd.testing.assert_frame_equal(chunks, whole, check_exact=True)
+
+
+def test_sections_are_redone_when_the_views_change(run, tmp_path, capsys):
+    """audit/views_sha256.json records the views each table was made from; predictions scored on other views are
+    refused (the copy keeps the shared run as it is)."""
+    import shutil
+
+    run_dir = shutil.copytree(run[0], tmp_path / "run")
+    config = json.loads((run_dir / "config.json").read_text())
+    audit.run(run_dir, config, run[1], ["bootstrap"])
+    made = run_dir / "audit" / audit.MADE_FROM
+    assert json.loads(made.read_text()) == {"bootstrap": pipeline.views_sha256(run_dir)}
+    capsys.readouterr()
+    made.unlink()  # a table from before the record: adopted
+    audit.run(run_dir, config, run[1], ["bootstrap"])
+    assert "bootstrap.csv exists, skipped" in capsys.readouterr().out
+    assert json.loads(made.read_text()) == {"bootstrap": pipeline.views_sha256(run_dir)}
+
+    commands = pd.read_parquet(run_dir / "commands.parquet")  # as if the views were rebuilt by other code
+    commands.loc[commands.index[0], "text"] += " changed"
+    commands.to_parquet(run_dir / "commands.parquet", index=False)
+    with pytest.raises(ValueError, match=r"predictions/commands__\w+\.parquet .* scored on other views.*evaluate"):
+        audit.run(run_dir, config, run[1], ["bootstrap"])
+    used = json.loads((run_dir / pipeline.VIEWS_USED).read_text())
+    now = pipeline.views_sha256(run_dir)
+    used["scored"] = dict.fromkeys(used["scored"], now)  # as if re-scored
+    (run_dir / pipeline.VIEWS_USED).write_text(json.dumps(used))
+    capsys.readouterr()
+    audit.run(run_dir, config, run[1], ["bootstrap"])
+    assert "bootstrap.csv was made from other views" in capsys.readouterr().out
+    assert json.loads(made.read_text()) == {"bootstrap": now}

@@ -6,10 +6,13 @@ Thresholds always come from dev. The retrained TF-IDF models use the tfidf kind'
 score with log-odds; they train on the fine-tuning mix (every human train command, at most `AI_PER_HUMAN` AI train
 commands per human one), because all AI train commands do not fit in memory three times over.
 
-Sections (each skipped when its table exists, unless forced): bootstrap, length, masking,
-leave_one_out, session_length, top_features (also errors.csv).
+Sections (each skipped when its table exists and was made from the run's current views, unless forced): bootstrap,
+length, masking, leave_one_out, session_length, top_features (also errors.csv). `audit/views_sha256.json` records the
+views each table was made from; a table from before that record is recorded with the current views when first found.
+Saved predictions scored on other views than the current ones (views_used.json `scored`) are refused.
 """
 
+import json
 import time
 from collections.abc import Iterator
 from functools import cached_property
@@ -38,6 +41,7 @@ SECTIONS = {  # section -> the table that marks it done
     "session_length": "session_length.csv",
     "top_features": "top_features.csv",
 }
+MADE_FROM = "views_sha256.json"  # in audit/: {section: views_sha256 of the views its table was made from}
 FIXED = 20  # session_length: `test, n>=FIXED` keeps the same test trajectories at every k <= FIXED
 # the columns of a view (views.COLUMNS) that the audit reads
 VIEW_COLUMNS = ["id", "text", "label", "component", "split", "source", "harness", "trajectory_id", "matched"]
@@ -70,23 +74,44 @@ def scores(model, chunks) -> np.ndarray:
 
 
 class Audit:
-    def __init__(self, run_dir: Path, config: dict, data_dir: Path) -> None:
+    def __init__(self, run_dir: Path, config: dict, data_dir: Path, views_hash: str | None = None) -> None:
+        """views_hash: the run's views_sha256 when the caller has it (the pipeline does); hashed when first needed."""
         self.run_dir, self.config, self.data_dir = Path(run_dir), config, Path(data_dir)
         self.out = self.run_dir / "audit"
         self.out.mkdir(exist_ok=True)
         self.seed, self.n_boot = config["SEED"], config["N_BOOT"]
         self.hasher = hasher(config)
         self.raw_checked = False
+        self._views_hash = views_hash
+
+    @property
+    def views_hash(self) -> str | None:
+        if self._views_hash is None:
+            from rogue_authorship.pipeline import views_sha256  # pipeline imports this module
+
+            self._views_hash = views_sha256(self.run_dir)
+        return self._views_hash
 
     def run(self, sections: list[str] | None = None, force: bool = False) -> None:
         for section in sections or list(SECTIONS):
             if section not in SECTIONS:
                 raise ValueError(f"unknown audit section {section!r}; known: {', '.join(SECTIONS)}")
-            if not force and (self.out / SECTIONS[section]).exists():
-                print(f"audit {section}: {SECTIONS[section]} exists, skipped")
-                continue
+        path = self.out / MADE_FROM
+        made = json.loads(path.read_text()) if path.exists() else {}
+        for section in sections or list(SECTIONS):
+            table = SECTIONS[section]
+            if not force and (self.out / table).exists():
+                if section not in made:  # a table from before the record: adopted
+                    made[section] = self.views_hash
+                    path.write_text(json.dumps(made, indent=2, sort_keys=True) + "\n")
+                if (was := made[section]) == self.views_hash:
+                    print(f"audit {section}: {table} exists, skipped")
+                    continue
+                print(f"audit {section}: {table} was made from other views (views_sha256 {was[:12]}), redoing")
             print(f"===== audit {section}", flush=True)
             getattr(self, section)()
+            made[section] = self.views_hash
+            path.write_text(json.dumps(made, indent=2, sort_keys=True) + "\n")
 
     def check_raw(self) -> None:
         """Before a section reads the raw tables (masking, a rebuild of sequences): ValueError unless they are the
@@ -117,8 +142,19 @@ class Audit:
         return pd.read_parquet(self.run_dir / f"{unit}.parquet", columns=VIEW_COLUMNS)
 
     def saved(self, unit: str, model: str) -> pd.DataFrame:
-        """The saved held-out scores of a model joined back to the unit's columns."""
-        path = self.run_dir / "predictions" / f"{unit}__{model}.parquet"
+        """The saved held-out scores of a model joined back to the unit's columns; ValueError if they were scored on
+        other views than the current ones (predictions from before views_used.json pass)."""
+        from rogue_authorship.pipeline import VIEWS_USED
+
+        key = f"{unit}__{model}"
+        used = self.run_dir / VIEWS_USED
+        was = json.loads(used.read_text()).get("scored", {}).get(key) if used.exists() else None
+        if was is not None and was != self.views_hash:
+            raise ValueError(
+                f"predictions/{key}.parquet in {self.run_dir} was scored on other views than the current ones "
+                f"(views_sha256 {was[:12]}, now {str(self.views_hash)[:12]}): run the evaluate stage first"
+            )
+        path = self.run_dir / "predictions" / f"{key}.parquet"
         return self.view(unit).merge(pd.read_parquet(path)[["id", "score"]], on="id")
 
     @cached_property
@@ -459,5 +495,12 @@ class Audit:
         return features.reset_index(), errors
 
 
-def run(run_dir: Path, config: dict, data_dir: Path, sections: list[str] | None = None, force: bool = False) -> None:
-    Audit(run_dir, config, data_dir).run(sections, force)
+def run(
+    run_dir: Path,
+    config: dict,
+    data_dir: Path,
+    sections: list[str] | None = None,
+    force: bool = False,
+    views_hash: str | None = None,
+) -> None:
+    Audit(run_dir, config, data_dir, views_hash).run(sections, force)
