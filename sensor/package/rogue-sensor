@@ -1,0 +1,4 @@
+#!/bin/sh
+# The bundled Python (-I: no environment, user site or cwd on the path; -B: never writes bytecode into /opt/rogue).
+here=$(dirname "$(readlink -f "$0")")
+exec "$here/../python/bin/python3" -I -B -m rogue_sensor "$@"

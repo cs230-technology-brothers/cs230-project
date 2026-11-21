@@ -1,0 +1,17 @@
+# Lab host only (`just lab-agent-env`): the stand-in agent harness, deploy/lab/lab_harness.py.
+[Unit]
+Description=Lab agent harness (runs lab-run commands as bash -c children)
+
+[Service]
+User=dev
+Group=dev
+WorkingDirectory=/home/dev
+Environment=HOME=/home/dev USER=dev
+RuntimeDirectory=lab-harness
+RuntimeDirectoryMode=0700
+ExecStart=/usr/bin/python3 /usr/local/bin/lab-harness --socket /run/lab-harness/sock --cwd /home/dev/app
+NoNewPrivileges=yes
+Restart=on-failure
+
+[Install]
+WantedBy=multi-user.target
