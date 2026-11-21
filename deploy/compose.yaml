@@ -3,13 +3,11 @@
 # reaches only the services that use it. A `:?` reference aborts when the variable is unset or empty; `:-` does not.
 name: ${COMPOSE_PROJECT_NAME:-rogue}
 
+# Only `migrate` builds the server image; the other server services reuse it (never pulled). When several services
+# build the same tag, Compose's parallel build fails on a fresh machine with "image ... already exists".
 x-server: &server
   image: rogue-server:${ROGUE_IMAGE_TAG:-dev}
-  build:
-    context: ..
-    dockerfile: deploy/Dockerfile
-    args:
-      TORCH_FLAVOR: ${TORCH_FLAVOR:-cpu}
+  pull_policy: never
   read_only: true
   tmpfs: [/tmp]
   cap_drop: [ALL]
@@ -49,6 +47,12 @@ services:
 
   migrate:
     <<: *server
+    build:
+      context: ..
+      dockerfile: deploy/Dockerfile
+      args:
+        TORCH_FLAVOR: ${TORCH_FLAVOR:-cpu}
+    pull_policy: missing
     command: ["python", "-m", "rogue_server.migrate"]
     environment:
       ROGUE_ENV: ${ROGUE_ENV:-production}

@@ -167,6 +167,13 @@ def test_python_services_are_locked_down() -> None:
     assert SERVICES["worker"]["volumes"] == ["${ROGUE_MODELS_SOURCE:-model-cache}:/app/runs:ro"]
 
 
+def test_one_service_builds_the_server_image() -> None:
+    # Several services building one tag race in Compose's parallel build ("image ... already exists").
+    server = [name for name, spec in SERVICES.items() if spec.get("image", "").startswith("rogue-server:")]
+    assert [name for name in server if "build" in SERVICES[name]] == ["migrate"]
+    assert all(SERVICES[name]["pull_policy"] == "never" for name in server if name != "migrate")
+
+
 def test_postgres_never_logs_statements_or_parameters() -> None:
     commands = {
         "db": SERVICES["db"]["command"],
