@@ -249,6 +249,8 @@ describe("hosts", () => {
     expect(dialog).toHaveTextContent("Sessions already recorded stay");
     await userEvent.click(within(dialog).getByRole("button", { name: "Cancel" }));
     expect(revoked).toBe(0);
+    // focus is back on the menu button, not lost to the page
+    expect(screen.getByLabelText("Actions for lab-vm-1", { selector: "summary" })).toHaveFocus();
 
     await userEvent.click(screen.getByText("Disconnect…"));
     await userEvent.click(
@@ -332,6 +334,7 @@ describe("hosts", () => {
     server.use(
       ...signedIn("admin"),
       http.get("/api/v1/hosts", () => HttpResponse.json({ items: [HOST], next_cursor: null })),
+      packages(PACKAGES),
     );
     renderApp("/hosts");
     await userEvent.click(await screen.findByRole("button", { name: "Add host" }));
@@ -465,15 +468,53 @@ describe("hosts", () => {
       const reveal = await addHost("lab-vm-9");
 
       expect(await within(reveal).findByText(/No sensor package is published/)).toBeInTheDocument();
-      expect(within(reveal).getByLabelText("build command")).toHaveTextContent(
-        "just sensor-package",
-      );
+      expect(within(reveal).getByText(/nothing to install on it yet/)).toBeInTheDocument();
+      expect(within(reveal).queryByText(/just sensor-package/)).toBeNull();
+      expect(within(reveal).queryByText(/Build one/)).toBeNull();
       expect(within(reveal).queryByRole("list", { name: /Install the sensor/ })).toBeNull();
+      expect(within(reveal).getByRole("button", { name: "Done, hide the token" })).toHaveClass(
+        "btn--primary",
+      );
+      expect(within(reveal).getByRole("button", { name: /Next: wait/ })).not.toHaveClass(
+        "btn--primary",
+      );
 
       list = [PKG];
       await userEvent.click(within(reveal).getByRole("button", { name: "Check again" }));
       expect(await within(reveal).findByLabelText("install script")).toBeInTheDocument();
       expect(within(reveal).getByLabelText("Enrollment token")).toHaveValue(SECRET);
+    });
+
+    it("tells the admin before issuing a token that there is no package, and not when there is one", async () => {
+      server.use(...signedIn("admin"), hosts, created, packages({ ...PACKAGES, packages: [] }));
+      renderApp("/hosts");
+      await userEvent.click(await screen.findByRole("button", { name: "Add host" }));
+      const form = screen.getByRole("form", { name: "Name the host" });
+      expect(await within(form).findByRole("status")).toHaveTextContent(
+        "No sensor package is published on this server yet.",
+      );
+      // the host can still be added
+      expect(within(form).getByRole("button", { name: "Add host and issue token" })).toBeEnabled();
+    });
+
+    it("shows no such notice on the name step when a package exists", async () => {
+      let asked = false;
+      server.use(
+        ...signedIn("admin"),
+        hosts,
+        created,
+        http.get("/api/v1/sensor/package", () => {
+          asked = true;
+          return HttpResponse.json(PACKAGES);
+        }),
+      );
+      renderApp("/hosts");
+      await userEvent.click(await screen.findByRole("button", { name: "Add host" }));
+      const form = screen.getByRole("form", { name: "Name the host" });
+      await vi.waitFor(() => {
+        expect(asked).toBe(true);
+      });
+      expect(within(form).queryByText(/No sensor package/)).toBeNull();
     });
 
     it("keeps the token usable when the install steps fail to load", async () => {

@@ -182,8 +182,10 @@ describe("add-host wizard", () => {
       await vi.advanceTimersByTimeAsync(61_000);
     });
     const help = await vi.waitFor(() => screen.getByRole("group", { name: "Troubleshooting" }));
-    expect(help).toHaveTextContent("sudo rogue-sensor status");
     expect(help).toHaveTextContent("Re-enroll");
+    expect(help).not.toHaveTextContent("rogue-sensor");
+    // announced politely: the group appears inside a live region that was already on the page
+    expect(help.closest("[aria-live='polite']")).not.toBeNull();
   });
 
   it("never stores the token", async () => {

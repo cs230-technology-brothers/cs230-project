@@ -4,7 +4,7 @@ import { useQueryClient } from "@tanstack/react-query";
 import { useCreateHost, useHost, type S } from "../../api/queries";
 import { describeError } from "../../components/bits";
 import { duration, utc } from "../../lib/format";
-import { InstallSteps } from "./InstallSteps";
+import { InstallSteps, NoPackageNotice, useNoSensorPackage } from "./InstallSteps";
 
 export type Issued = S["EnrollmentIssued"] & { name: string };
 
@@ -41,6 +41,7 @@ function Progress({ at }: { at: number }) {
 
 function NameStep({ onIssued, onCancel }: { onIssued: (i: Issued) => void; onCancel: () => void }) {
   const create = useCreateHost();
+  const noPackage = useNoSensorPackage();
   const [name, setName] = useState("");
   const input = useRef<HTMLInputElement>(null);
   useEffect(() => {
@@ -77,6 +78,7 @@ function NameStep({ onIssued, onCancel }: { onIssued: (i: Issued) => void; onCan
           one-time enrollment token.
         </span>
       </div>
+      {noPackage && <NoPackageNotice />}
       {create.isError && (
         <p className="notice" role="alert">
           Couldn't add the host:{" "}
@@ -111,6 +113,7 @@ function InstallStep({
   onClose: () => void;
 }) {
   const [copied, setCopied] = useState("");
+  const noPackage = useNoSensorPackage();
   const [left] = useState(() => (new Date(issued.expires_at).getTime() - Date.now()) / 1000);
   const heading = useRef<HTMLHeadingElement>(null);
   useEffect(() => {
@@ -162,10 +165,14 @@ function InstallStep({
       </div>
       <InstallSteps />
       <div className="form-actions reveal-done">
-        <button type="button" className="btn btn--primary" onClick={onNext}>
+        <button type="button" className={noPackage ? "btn" : "btn btn--primary"} onClick={onNext}>
           Next: wait for the sensor
         </button>
-        <button type="button" className="btn btn--ghost" onClick={onClose}>
+        <button
+          type="button"
+          className={noPackage ? "btn btn--primary" : "btn btn--ghost"}
+          onClick={onClose}
+        >
           Done, hide the token
         </button>
       </div>
@@ -182,7 +189,8 @@ function Troubleshooting({ hostName, expired }: { hostName: string; expired: boo
       <ul>
         <li>The install script finished without an error. Run it again if the checksum failed.</li>
         <li>
-          The sensor is running: <code>sudo rogue-sensor status</code>
+          The sensor service is running on the host (check it with the host&rsquo;s service
+          manager).
         </li>
         <li>
           It can reach this server: <code>curl -fsS &lt;server URL&gt;/healthz</code>, or look for a
@@ -250,7 +258,9 @@ function WaitStep({
           seconds.
         </p>
       )}
-      {!connected && late && <Troubleshooting hostName={issued.name} expired={expired} />}
+      <div aria-live="polite">
+        {!connected && late && <Troubleshooting hostName={issued.name} expired={expired} />}
+      </div>
       <div className="form-actions">
         {connected && (
           <>

@@ -43,6 +43,22 @@ export function installCommands(server: string, p: Pkg, checksums: string) {
   return { ...c, script };
 }
 
+/** True once the server has answered and lists no sensor package (the same query as InstallSteps). */
+export function useNoSensorPackage() {
+  const q = useSensorPackages();
+  return q.data !== undefined && q.data.packages.length === 0;
+}
+
+/** What to say when there is nothing to install yet. */
+export function NoPackageNotice() {
+  return (
+    <p className="notice" role="status">
+      No sensor package is published on this server yet. Packages come with the sensor release. You
+      can add the host now, but there is nothing to install on it yet.
+    </p>
+  );
+}
+
 /** Numbered steps shown with the one-time token. Packages and the server URL come from the API. */
 export function InstallSteps() {
   const q = useSensorPackages();
@@ -66,11 +82,8 @@ export function InstallSteps() {
       <h3 id="install-h">Install the sensor on the host</h3>
       {!pkg ? (
         <>
-          <p className="notice" role="status">
-            No sensor package is published on this server yet. Build one on the machine that runs
-            the stack, then check again. Don&rsquo;t reload the page: that hides the token.
-          </p>
-          <CodeBlock label="build command" text="just sensor-package" />
+          <NoPackageNotice />
+          <p className="steps__aside">Don&rsquo;t reload the page: that hides the token.</p>
           <div>
             <button
               type="button"
