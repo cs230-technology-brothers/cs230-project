@@ -1,6 +1,6 @@
 # Using the models
 
-Score shell commands with the released models from the command line, the notebooks or Python. All commands run from the repository root and need the project environment (`uv sync`) and access to the release (`gh auth login`; see [releases.md](releases.md)). The first use downloads the default release, `authorship-20261114-153013`.
+Score shell commands with the released models from the command line, the notebooks or Python. All commands run from the repository root and need the project environment (`uv sync --group authorship`) and access to the release (`gh auth login`; see [releases.md](releases.md)). The first use downloads the default release, `authorship-20261114-153013`.
 
 ## Command line
 
@@ -12,7 +12,7 @@ just authorship-predict --run runs/authorship/<run>   # another run dir or pinne
 just authorship-predict --tfidf                       # add the TF-IDF baseline's column (loads a pickle)
 ```
 
-`just authorship-predict` runs `uv run python -m rogue_authorship predict`. Options:
+`just authorship-predict` runs `uv run --group authorship python -m rogue_authorship predict`. It refuses input over 1M characters (`MAX_PASTE_CHARS`) before it loads or downloads a model; split longer input. Options:
 
 | Option | Default | Meaning |
 |---|---|---|
@@ -27,7 +27,7 @@ A short human session, run from the repository root:
 
 ```bash
 printf 'ls\ncd Downloads/\nls -l\ntar xzvf node-v20.11.1-linux-x64.tar.gz\nsl\nman tar\ncd ..\nvim .bashrc\nsource ~/.bashrc\n' \
-  | uv run python -m rogue_authorship predict --tfidf
+  | uv run --group authorship python -m rogue_authorship predict --tfidf
 ```
 
 Output (the device is `cuda` or `cpu`, depending on your machine):
@@ -89,7 +89,7 @@ Limitations:
 - **Command output is not detected.** Paste commands only, or prompts plus commands. Output lines would be scored as commands.
 - A multi-line `for ...; do` / `done` without trailing `\` is split line by line.
 - Agent tool calls often hold a whole multi-line script as one command. Score those with `--mode one`.
-- **Long or adversarial pastes.** Quotes are not tracked in a command longer than 64 KB, or once 5M characters of a paste have been re-parsed for quotes (`QUOTE_MAX_CHARS`, `QUOTE_BUDGET`); there a quote counts as closed. `predict()` refuses text over 1M characters (`MAX_PASTE_CHARS`).
+- **Long quotes.** Quotes are tracked in one pass over the lines; a quote that never closes (by the end of the paste, or within 200 lines, `MAX_QUOTED_LINES`) leaves its line as a command of its own, and the lines after it are split again. A trailing unescaped `\` continues the command. `predict()` refuses text over 1M characters (`MAX_PASTE_CHARS`).
 
 `tests/authorship/test_text.py` has examples of each rule.
 
@@ -111,7 +111,7 @@ To train a run, see [training.md](training.md).
 
 ## Python
 
-Run from the repository root (for example `uv run python`, or a notebook on the project kernel):
+Run from the repository root (for example `uv run --group authorship python`, or a notebook started with `just lab`):
 
 ```python
 from rogue_authorship import MODEL, read_thresholds, verdict

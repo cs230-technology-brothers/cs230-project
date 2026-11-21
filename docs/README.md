@@ -9,7 +9,7 @@ All paths are relative to the repository root, and every command runs from there
 You need [uv](https://docs.astral.sh/uv/), [just](https://just.systems/) and the [GitHub CLI](https://cli.github.com) (`gh`), and your GitHub account needs access to the private repo `cs230-technology-brothers/cs230-project`.
 
 ```bash
-uv sync                   # install all dependencies, incl. torch (CUDA 13 wheel on Linux)
+uv sync --group authorship # the classifier's packages, incl. torch (CUDA 13 wheel on Linux)
 gh auth login             # once per machine
 just models-pull          # download, verify and unpack the default release into runs/authorship/
 just authorship-predict   # paste shell commands, then press Ctrl-D on an empty line

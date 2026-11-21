@@ -44,7 +44,7 @@ Trained models ship as GitHub release assets, never as git commits. You need the
 and access to this repository:
 
 ```bash
-uv sync                    # once: installs everything, incl. torch (CUDA 13 wheel on Linux)
+uv sync --group authorship # once: the classifier's packages, incl. torch (CUDA 13 wheel on Linux)
 gh auth login              # once
 just models-pull           # download, verify and extract the pinned release into runs/authorship/
 just authorship-predict    # paste shell commands, then Ctrl-D

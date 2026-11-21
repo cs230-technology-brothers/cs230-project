@@ -81,7 +81,7 @@ flowchart TB
 | Deduplication | Test windows whose text is in train are dropped | Duplicates within a split, train texts found under both labels, and held-out texts that are in train are all dropped |
 | Class balance | Balanced few-shot samples | All human train rows plus at most 10 AI rows per human row, with a class-weighted loss |
 | Backbone | DistilBERT pretrained from scratch with MLM | `distilbert-base-cased` from the hub (from scratch is an option) |
-| Classifier | Few-shot LR / fine-tuning / SetFit | Full fine-tuning (SetFit on windows is an option, §9) |
+| Classifier | Few-shot LR / fine-tuning / SetFit | Full fine-tuning (SetFit on windows is trained for comparison; `[setfit]` in the config) |
 | Baselines | Logistic regression on embeddings | Length and other one-feature probes, character n-gram TF-IDF + logistic regression |
 | Metrics | Precision, recall, F1 | AUROC, AP, macro F1, TPR and FPR at a dev threshold for 1% human FPR |
 
@@ -157,13 +157,16 @@ What these values mean in practice:
 - The thresholds belong to one unit and one run. Don't compare a command P(AI) with a window threshold, and don't reuse thresholds across runs.
 - The scores are not calibrated (see Limitations). The alert thresholds sit very close to 1 (0.9992 and 0.9982), and the balanced ones very close to 0 (0.0016 and 0.0018). Fine-tuning was class-balanced, so the class ratio (122 to 1 for dev commands, 145 to 1 for dev windows) doesn't explain this.
 - "1% FPR" is a target on dev. On test, the alert threshold flags 0.9% of human commands (0.0095) and 0.0% of human windows. Dev has only 2,002 human commands and 184 human windows, so the window alert threshold rests on one flagged human window (dev FPR 0.0054 = 1/184).
+- **The 1% holds only for humans like the training sources.** Dev and test humans come from the same sources as the training humans. On the one unseen human source, `terminalbench_oracles` (eval_only), the alert threshold flags 64% of commands and 89% of windows.
 - Balanced flags many more humans. On test commands at the balanced threshold (`flagged@f1` of the per-source rows), 18.2% of `nl2bash`, 26.0% of `kypo_process_mining`, 18.8% of `muni_kypo_commands`, 29.5% of `stackexchange_seed_answers`, 33.3% of `nl2sh_alfa` and 25.0% of `edurange_fie2024` (40 rows) are flagged.
 
 ## Data
 
-All units come from the raw table (`src/rogue_data/schema.py`), one row per command. The run used every built source with `author` human or ai, except the `BASELINE` sources `autoshell_v2` and `sead_sft`. Keystrokes that never ran (`extra.entered == false`) and canary-writing commands (`extra.canary == true`) are left out, and the text is scrubbed (see Cleaning). AI sources are capped at `MAX_AI_TRAJECTORIES` = 20,000 trajectories each, picked by `SALT`. See [data/SOURCES.md](../data/SOURCES.md) for each source's license and caveats.
+All units come from the raw table (`src/rogue_data/schema.py`), one row per command. The run used every built source with `author` human or ai, except the `BASELINE` sources `autoshell_v2` and `sead_sft`. Keystrokes that never ran (`extra.entered == false`) and canary-writing commands (`extra.canary == true`) are left out, and the text is scrubbed (see Cleaning). AI sources are capped at `MAX_AI_TRAJECTORIES` = 20,000 trajectories each, picked by `SALT`. The cap applies to eval_only sources too, so their scores come from a sample: `terminalbench2_trajectories` has 28,013 AI trajectories in its built table, and 20,000 are scored. See [data/SOURCES.md](../data/SOURCES.md) for each source's license and caveats.
 
-Sources of the run (`sources` and `EVAL_ONLY` in `config.json`). After cleaning, deduplication and the cap, `commands.parquet` has 22,687 human and 2,436,967 AI commands. The largest sources are `open_swe_traces` (628,958), `kwai_klear_swesmith` (357,641) and `litecoder_terminal_sft` (284,319); the human sources are `nl2bash` 10,252, `muni_kypo_commands` 3,873, `stackexchange_seed_answers` 3,829, `kypo_process_mining` 1,891, `terminalbench_oracles` 1,830, `edurange_fie2024` 552 and `nl2sh_alfa` 460.
+Sources of the run (`sources` and `EVAL_ONLY` in `config.json`). After cleaning, deduplication and the cap, `commands.parquet` has 22,687 human and 2,436,967 AI commands. The largest sources are `open_swe_traces` (628,958), `kwai_klear_swesmith` (357,641) and `litecoder_terminal_sft` (284,319); the human sources are `nl2bash` 10,252, `muni_kypo_commands` 3,873, `stackexchange_seed_answers` 3,829, `kypo_process_mining` 1,891, `terminalbench_oracles` 1,830, `edurange_fie2024` 552 and `nl2sh_alfa` 460. Per-source counts leave out texts credited to another source: `views.dedupe` keeps the row whose id sorts first, and ids start with the source name, so a text found in several sources (such as `ls`) is counted under the alphabetically first one.
+
+**`stackexchange_seed_answers` rows are whole code blocks.** Each code block of an answer enters the human class as one command: `read_raw` does not split it into commands or strip pasted prompts. Of its 3,910 human rows before cleaning, 1,973 have three or more line breaks and 787 are longer than 300 characters, and `text.split_commands` would cut 2,210 (56.5%) into several commands. So serving, which splits a paste into commands before scoring, never scores such a block as one unit. The next retrain splits the blocks or keeps shell blocks only.
 
 | Role | Sources |
 |---|---|
@@ -209,7 +212,7 @@ Train counts are `split == "train"` in `commands.parquet` and `windows.parquet`,
 | Base model | `distilbert-base-cased` (Hugging Face hub, with its tokenizer; no MLM pretraining of our own) |
 | Models | `commands__distilbert_distilbert-base-cased`, `windows__distilbert_distilbert-base-cased`; TF-IDF baselines `tfidf_commands.joblib`, `tfidf_windows.joblib` |
 | Output | 2 logits (human, AI); P(AI) = softmax of the AI logit |
-| Intended use | Research: a signal for whether shell activity on a host comes from an AI agent. Not a basis for decisions about individual people. |
+| Intended use | Research: a signal for whether shell activity on a host comes from an AI agent. Not a basis for decisions about individual people. The alert threshold's 1% false-positive rate holds only for humans like the training sources; it flags 64% of the commands of the one unseen human source (`terminalbench_oracles`). |
 
 **Fine-tuning hyperparameters** (`config.json`):
 
@@ -232,6 +235,15 @@ Dev AUROC per epoch (`*_log.csv`): commands 0.9955, 0.9968, 0.9972 (2,841 steps 
 
 **Headline metrics.** AUROC and macro F1 (at balanced) treat AI as the positive class. TPR and FPR are at the alert threshold. All thresholds come from dev. Every rate is over distinct cleaned texts, not over commands as typed: a text counts once per split and label, and a held-out text that is still in the deduplicated train set is dropped (`views.dedupe`). The rate per typed command, where every repeat of `ls` or `cd ..` counts, is not in these tables.
 
+*Summary, commands AUROC.* The eval_only rows are the only place where the human source was not in training (one source, `terminalbench_oracles`). There DistilBERT ranks commands no better than their length does, within retraining noise; on test, every source is also a training source, so a model that recognised sources would score as well.
+
+| Commands, AUROC | DistilBERT | TF-IDF | Length only |
+|---|---|---|---|
+| Test (sources also in training) | 0.998 | 0.996 | 0.813 |
+| eval_only (unseen sources) | 0.678 (re-run 0.644) | 0.638 | 0.649 |
+
+The re-run is the reproduction run above: same settings, views and seed.
+
 *Commands, test* (2,327 human, 222,718 AI):
 
 | Model | AUROC | macro F1 | TPR @ alert | FPR @ alert |
@@ -248,11 +260,11 @@ Dev AUROC per epoch (`*_log.csv`): commands 0.9955, 0.9968, 0.9972 (2,841 steps 
 | TF-IDF | 0.982 | 0.898 | 0.744 | 0.004 |
 | Length only | 0.653 | 0.514 | 0.006 | 0.000 |
 
-*Commands, eval_only* (252,150 unseen AI and 1,830 unseen human commands from `terminalbench_oracles`; "FPR" is the share of those human commands flagged):
+*Commands, eval_only* (252,150 unseen AI and 1,830 unseen human commands from `terminalbench_oracles`; "FPR" is the share of those human commands flagged). No model is bolded: the differences are within retraining noise (DistilBERT's re-run reached 0.644).
 
 | Model | AUROC | macro F1 | AI flagged @ alert | Human flagged @ alert |
 |---|---|---|---|---|
-| DistilBERT | **0.678** | **0.514** | **0.852** | 0.637 |
+| DistilBERT | 0.678 | 0.514 | 0.852 | 0.637 |
 | TF-IDF | 0.638 | 0.513 | 0.720 | 0.527 |
 | Length only | 0.649 | 0.513 | 0.051 | 0.036 |
 
@@ -279,7 +291,7 @@ How to read the numbers:
 
 The window model was not evaluated on a matched subset (`results.csv` has no windows `test_matched` rows).
 
-**Previous release.** `authorship-20261024-131347` is still pinned in `RELEASES` and can be pulled (`just models-pull authorship-20261024-131347`, or `just authorship-predict --run authorship-20261024-131347`). It was trained on older data, with masks that have no left boundary, and its headline test AUROC is 0.998 on commands. Its eval_only held AI rows only, so its numbers are not comparable with eval_only here.
+**Previous release.** `authorship-20261024-131347` is still pinned in `RELEASES` and can be pulled (`just models-pull authorship-20261024-131347`, or `just authorship-predict --run authorship-20261024-131347`). It was trained on older data, with masks that have no left boundary, and its headline test AUROC is 0.998 on commands. Its eval_only held AI rows only, so its numbers are not comparable with eval_only here. Its tables were scrubbed when they were built, but its `config.json` predates the `SCRUBBER_VERSION` key, so `Predictor` takes the version from its `RELEASES` entry and scrubs input as for the default release; that record holds by equivalence (the rules changed after its tag, with no difference on the training texts).
 
 ## Limitations
 
@@ -292,6 +304,22 @@ The window model was not evaluated on a matched subset (`results.csv` has no win
 - **The session score uses command thresholds.** The session row is the mean of the command log-odds, judged against the command alert and balanced thresholds, which were tuned for single commands. Its error rates have not been measured for the DistilBERT model.
 - **Little unseen-human data.** The only human eval_only source is `terminalbench_oracles` (`lastraj_v3` was not built), and the model flags 63.7% of its commands and 89.0% of its windows as AI at the alert threshold. How well the model generalises to unseen humans is therefore poor on the one case measured, and untested elsewhere. The leave-one-out audit points the same way (`stackexchange_seed_answers` and `nl2sh_alfa` flagged at 33% and 40% when left out). The FPR on test, 0.9% of commands, holds only for humans like the training sources.
 - **Probabilities are not calibrated.** `P(AI)` = 0.9 can still be a human, and the thresholds sit near 1 (alert: commands 0.9992, windows 0.9982) or near 0 (balanced: 0.0016 and 0.0018). Fine-tuning was class-balanced (10:1 sampling plus class weights), so the 122:1 ratio of AI to human commands in dev isn't the cause. Use the `alert` and `balanced` thresholds, and expect different error rates on a real host's mix of humans and agents.
+
+## Known issues, fixed at the next retrain
+
+The published model carries these. Each fix changes its views, split, thresholds or scrubbing, so it waits for the next retrain instead of changing this release.
+
+- **The split is not the Lab's.** Sides come from this pipeline's own hash, not the shared split file; 67% of sessions agree with the Lab's v1 split (see [Data](#data)). Effect: test numbers are not comparable with results on the Lab's split.
+- **Capping before linking.** `MAX_AI_TRAJECTORIES` is applied before sessions are linked, so which sessions are kept decides component names and sides. Effect: the split depends on the cap; no reported number is wrong for this run, but a run with another cap has another split.
+- **eval_only sources are capped.** `terminalbench2_trajectories` is scored on 20,000 of its 28,013 AI trajectories (see [Data](#data)). Effect: its eval_only figures come from a sample. On synthetic tables the cap can also move sessions linked to an eval_only source into train and dev.
+- **`lastraj_v3` was not built.** 7,186 LinuxArena AI sessions linked to it stayed in train (5,276) and dev (1,910) instead of test (see [Data](#data)). Effect: no number changes, but there is no LinuxArena human test.
+- **Held-out deduplication.** Within a split a text is kept once per label, and a dev, test or eval_only text that is also in train (under either label) is dropped: 40,849 held-out commands. 816 train commands whose text occurs under both labels are dropped from train. Effect: held-out metrics are over texts unseen in training, and rows are not weighted by how often a command is typed.
+- **Per-source credit.** A text found in several sources is kept under the alphabetically first one (see [Data](#data)). Effect: per-source rows of `results.csv` and the leave-one-out audit leave such texts out of the later sources.
+- **Row filters.** `read_raw` filters only on `entered`, `canary`, `is_input` and `key_press`, so each `stackexchange_seed_answers` code block is one human command (see [Data](#data)). Effect: that source's human rows are longer and more multi-line than what serving scores.
+- **`terminalbench_oracles` is outside the `terminalbench` namespace** (`data.namespaces`). Effect: none on this split, where all 1,450 `terminal_wrench` runs that share a group with an oracle script also share its task text and so go to test; the protection rests on that wording staying identical.
+- **Thresholds from float32 scores.** `t_fpr` is chosen on the float32 softmax. If more than 1% of dev humans tie at exactly 1.0 the threshold becomes infinite and the alert never fires; `evaluate()` now warns. Effect: none on this release (its thresholds are finite).
+- **Scrubber limits.** `SCRUBBER_VERSION` `scrub-1d306be4c3ac` misses some secret shapes, keeps the tail of a secret containing a space, `$` or `@`, rewrites some ordinary text and is not fully idempotent (the list is in `src/rogue_data/scrub.py`). Effect: the training text keeps those secrets as typed, and the same rules run when scoring.
+- **The `<SANDBOX>` mask after a placeholder.** See the `<SANDBOX>` token above. Effect: home-directory paths are masked as sandbox paths.
 
 ## References
 
