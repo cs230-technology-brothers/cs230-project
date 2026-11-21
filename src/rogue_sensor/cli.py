@@ -330,15 +330,24 @@ def enroll_state(args: argparse.Namespace) -> int:
     ingest = Ingest(url, state, transport=UrllibTransport(ca_file=conf.ca_file), max_attempts=3)
     ingest.user_agent = USER_AGENT
     ingest.host = None
+    # The server tells its scrubber version only to an enrolled host (`/ingest/config`), so the check below runs
+    # after the token is spent. A config cached by an earlier enrollment must not stand in for the server's answer.
     ingest.enroll(token, SENSOR_VERSION)
+    del token
+    state.forget_config()
     config = ingest.fetch_config()
     assert ingest.host is not None
-    print(f"enrolled as host {ingest.host['host_id']} at {url}; state in {conf.state_dir}", file=sys.stderr)
+    host_id = ingest.host["host_id"]
     if config.get("scrubber_version") != SCRUBBER_VERSION:
+        # Undo the enrollment here: no token stays on a host whose redaction would not match the server's.
+        state.forget_enrollment()
         raise ClientError(
-            f"the server expects scrubber {config.get('scrubber_version')}, this sensor has {SCRUBBER_VERSION}:"
-            " install the sensor package that matches the server's model release"
+            f"the server expects scrubber {config.get('scrubber_version')}, this sensor has {SCRUBBER_VERSION}."
+            f" Enrollment on this host was undone, but the token is used and the server now lists host {host_id}:"
+            " revoke it on the server's Hosts page, install the sensor package that matches the server's model"
+            " release, and enroll with a new token"
         )
+    print(f"enrolled as host {host_id} at {url}; state in {conf.state_dir}", file=sys.stderr)
     return EXIT_OK
 
 

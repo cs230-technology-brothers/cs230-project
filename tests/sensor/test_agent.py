@@ -1,6 +1,7 @@
 """The agent's spool, shipper and CLI: caps, byte-identical retries, quarantine, http refusal, enrollment, status and a
 whole run against a fake capture socket and a fake server (no kernel, no root, no network)."""
 
+import functools
 import gzip
 import io
 import json
@@ -292,15 +293,47 @@ def test_enroll_from_stdin_stores_the_token_privately(
     assert json.loads(out.out)["host"]["host_id"] == HOST
 
 
-def test_enroll_fails_on_a_scrubber_mismatch(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+def test_enroll_undoes_itself_on_a_scrubber_mismatch(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """The server shows its scrubber version only after enrollment (no public endpoint has it), so the token is
+    spent; what must not happen is a host token left behind that would start shipping text redacted differently."""
     issued = {"host_id": HOST, "host_token": HOST_TOKEN, "expires_at": "2099-01-01T00:00:00Z"}
     issued["rotate_after"] = "2098-01-01T00:00:00Z"
     other = {**config(), "scrubber_version": "scrub-000000000000"}
     server = Server({"/api/v1/ingest/enroll": reply(200, issued), "/api/v1/ingest/config": reply(200, other)})
     monkeypatch.setattr(cli, "UrllibTransport", lambda **_kwargs: server)
     monkeypatch.setattr("sys.stdin", io.StringIO(ENROLL_TOKEN + "\n"))
+    state_dir = tmp_path / "s"
     args = ["enroll", "--no-service", "--server", "http://proxy:8080", "--token-stdin", "--allow-insecure-http"]
-    assert cli.main([*args, "--state-dir", str(tmp_path / "s")]) == cli.EXIT_ERROR
+    assert cli.main([*args, "--state-dir", str(state_dir)]) == cli.EXIT_ERROR
+    assert [url.rsplit("/", 1)[1] for _, url, _, _ in server.calls] == ["enroll", "config"]
+    assert not (state_dir / "host.json").exists()
+    assert not (state_dir / "config.json").exists()
+    err = capsys.readouterr().err
+    assert "undone" in err and f"host {HOST}" in err and "revoke" in err
+    assert "enrolled as host" not in err
+    for secret in (HOST_TOKEN, ENROLL_TOKEN, HMAC_KEY):
+        assert secret not in err
+    assert cli.main(["status", "--json", "--state-dir", str(state_dir)]) == cli.EXIT_OK
+    assert json.loads(capsys.readouterr().out)["enrolled"] is False
+
+
+def test_enroll_does_not_trust_a_config_cached_by_an_earlier_enrollment(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A re-enrollment whose `/config` call fails must not pass the scrubber check on the old host's cached config."""
+    state_dir = tmp_path / "s"
+    enrolled(state_dir)  # its config.json has the matching scrubber version
+    issued = {"host_id": HOST, "host_token": HOST_TOKEN, "expires_at": "2099-01-01T00:00:00Z"}
+    issued["rotate_after"] = "2098-01-01T00:00:00Z"
+    server = Server({"/api/v1/ingest/enroll": reply(200, issued), "/api/v1/ingest/config": ConnectionError()})
+    monkeypatch.setattr(cli, "UrllibTransport", lambda **_kwargs: server)
+    monkeypatch.setattr(cli, "Ingest", functools.partial(Ingest, sleep=lambda _delay: None))
+    monkeypatch.setattr("sys.stdin", io.StringIO(ENROLL_TOKEN + "\n"))
+    args = ["enroll", "--no-service", "--server", "http://proxy:8080", "--token-stdin", "--allow-insecure-http"]
+    assert cli.main([*args, "--force", "--state-dir", str(state_dir)]) == cli.EXIT_ERROR
+    assert not (state_dir / "config.json").exists()
 
 
 def test_enroll_rejects_a_host_token(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:

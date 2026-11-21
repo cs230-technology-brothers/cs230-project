@@ -119,6 +119,16 @@ class State:
     def save_host(self, host: dict[str, Any]) -> None:
         self._write_json("host.json", host)
 
+    def forget_config(self) -> None:
+        """Remove the cached server config."""
+        (self.root / "config.json").unlink(missing_ok=True)
+        fsync_dir(self.root)
+
+    def forget_enrollment(self) -> None:
+        """Remove the host token and the cached server config, e.g. when enrollment has to be undone."""
+        (self.root / "host.json").unlink(missing_ok=True)
+        self.forget_config()
+
     def load_config(self) -> dict[str, Any] | None:
         return self._read_json("config.json")
 
