@@ -77,11 +77,12 @@ else
     echo "uninstall.sh: no rogue user recorded by install.sh; state directories left in place: $state_dirs" >&2
 fi
 
-# Leftover processes of the service users (an admin's `rogue-sensor` run) would block userdel.
+# Leftover processes of the service users (an admin's `rogue-sensor` run) would block userdel. Only those in this
+# host's pid and user namespace: a container user with the same uid number (999 in the postgres image) is not ours.
 for user in rogue rogue-capture; do
     if ours passwd "$user"; then
-        pkill -KILL -u "$user" 2>/dev/null || true
-        for _ in 1 2 3 4 5; do pgrep -u "$user" >/dev/null || break; sleep 1; done
+        pkill -KILL --ns 1 --nslist pid,user -u "$user" 2>/dev/null || true
+        for _ in 1 2 3 4 5; do pgrep --ns 1 --nslist pid,user -u "$user" >/dev/null || break; sleep 1; done
     fi
 done
 

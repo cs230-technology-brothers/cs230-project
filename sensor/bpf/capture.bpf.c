@@ -130,9 +130,12 @@ const struct line_hdr *unused_line_hdr __attribute__((unused));
 // cannot read its nesting level (NSpid only lists levels visible from the procfs mount), so the BPF side finds it.
 volatile const u32 cap_pidns_inum = 0;
 #define MAX_PIDNS_LEVEL 8
-// The agent's uid (init user namespace): every task with this real uid is excluded, not only the connected agent.
+// The agent's uid (init user namespace): every task with this real uid in rogue-capture's own pid and user namespace
+// is excluded, not only the connected agent. A container user with the same number (postgres images use 999, as
+// `useradd --system` may) lives in another pid namespace and stays in scope.
 #define NO_UID 0xffffffff
 volatile const u32 excluded_uid = NO_UID;
+volatile const u32 cap_userns_inum = 0;
 
 struct {
 	__uint(type, BPF_MAP_TYPE_CGROUP_ARRAY);
@@ -220,6 +223,24 @@ static __always_inline u32 tgid_in_capture_ns(struct task_struct *task)
 	return 0;
 }
 
+// Whether the task's own (innermost) pid namespace and its user namespace are rogue-capture's.
+static __always_inline bool in_capture_ns(struct task_struct *task)
+{
+	struct pid *pid = BPF_CORE_READ(task, group_leader, thread_pid);
+	struct upid up = {};
+	u32 level;
+
+	if (!pid)
+		return false;
+	level = BPF_CORE_READ(pid, level);
+	if (level >= MAX_PIDNS_LEVEL)
+		return false;
+	bpf_core_read(&up, sizeof(up), &pid->numbers[level]);
+	if (BPF_CORE_READ(up.ns, ns.inum) != cap_pidns_inum)
+		return false;
+	return BPF_CORE_READ(task, cred, user_ns, ns.inum) == cap_userns_inum;
+}
+
 // In the scope cgroup subtree, and not rogue-capture, its connected agent or the agent's user.
 static __always_inline bool in_scope(struct task_struct *task)
 {
@@ -227,7 +248,7 @@ static __always_inline bool in_scope(struct task_struct *task)
 
 	if (bpf_current_task_under_cgroup(&scope, 0) != 1)
 		return false;
-	if (excluded_uid != NO_UID && (u32)bpf_get_current_uid_gid() == excluded_uid) {
+	if (excluded_uid != NO_UID && (u32)bpf_get_current_uid_gid() == excluded_uid && in_capture_ns(task)) {
 		count(ST_SELF_EXCLUDED);
 		return false;
 	}

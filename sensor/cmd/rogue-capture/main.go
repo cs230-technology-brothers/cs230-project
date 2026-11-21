@@ -85,8 +85,11 @@ func run(cfg config) error {
 	}
 	defer scope.Close()
 
-	var nsSt unix.Stat_t
+	var nsSt, userSt unix.Stat_t
 	if err := unix.Stat("/proc/self/ns/pid", &nsSt); err != nil {
+		return err
+	}
+	if err := unix.Stat("/proc/self/ns/user", &userSt); err != nil {
 		return err
 	}
 
@@ -99,7 +102,7 @@ func run(cfg config) error {
 			return fmt.Errorf("--agent-uid: %w", err)
 		}
 		if uid == 0 {
-			return errors.New("--agent-uid must not be root: every task of the agent's uid is excluded from capture")
+			return errors.New("--agent-uid must not be root: the agent's uid is excluded from capture in this pid namespace")
 		}
 		excludeUID = uid
 		gid, err := lookupGID(cfg.socketGroup)
@@ -117,7 +120,7 @@ func run(cfg config) error {
 	if err := rlimit.RemoveMemlock(); err != nil {
 		slog.Warn("memlock", "err", err)
 	}
-	p, err := load(scope, uint32(nsSt.Ino), excludeUID, cfg.bash)
+	p, err := load(scope, uint32(nsSt.Ino), uint32(userSt.Ino), excludeUID, cfg.bash)
 	if err != nil {
 		return err
 	}
@@ -127,18 +130,12 @@ func run(cfg config) error {
 	_ = unix.Uname(&uts)
 	bootID, _ := os.ReadFile("/proc/sys/kernel/random/boot_id")
 	ncpu, _ := ebpf.PossibleCPU()
-	hooked := uint64(0)
-	for _, b := range p.bash {
-		if b.Status == proto.BashHooked {
-			hooked++
-		}
-	}
 	hello := func() []byte {
 		h := &proto.Hello{
 			Proto: proto.Version, LabHost: cfg.labHost, Clock: clock(), ScopeCgroupID: scopeID,
 			CaptureVersion: version, Kernel: unix.ByteSliceToString(uts.Release[:]),
 			Machine: unix.ByteSliceToString(uts.Machine[:]), BootID: strings.TrimSpace(string(bootID)),
-			Scope: dir, Bash: p.bash,
+			Scope: dir, Bash: p.bashList(),
 		}
 		b, err := proto.Encode(h)
 		if err != nil {
@@ -158,12 +155,15 @@ func run(cfg config) error {
 		q.push(c, b)
 	}
 
-	bashLog := make([]any, 0, len(p.bash))
-	for _, b := range p.bash {
-		bashLog = append(bashLog, map[string]any{"path": b.Path, "resolved": b.Resolved, "status": b.Status, "error": b.Error})
+	bashLog := func(list []proto.Bash) []any {
+		out := make([]any, 0, len(list))
+		for _, b := range list {
+			out = append(out, map[string]any{"path": b.Path, "resolved": b.Resolved, "status": b.Status, "error": b.Error})
+		}
+		return out
 	}
 	slog.Info("started", "version", version, "scope", dir, "scope_cgroup_id", scopeID, "lab_host", cfg.labHost,
-		"excluded_uid", excludeUID, "dump_json", cfg.dumpJSON, "bash", bashLog)
+		"excluded_uid", excludeUID, "dump_json", cfg.dumpJSON, "bash", bashLog(p.bashList()))
 
 	execRd, err := ringbuf.NewReader(p.coll.Maps["exec_rb"])
 	if err != nil {
@@ -203,6 +203,10 @@ func run(cfg config) error {
 	go readRing(lineRd, decodeLineRing, &st.lineRecords, keep)
 
 	stats := func() *proto.Stats {
+		// A replaced bash binary: hook the new file, so new shells keep sending lines.
+		if added := p.rehook(cfg.bash); len(added) > 0 {
+			slog.Warn("bash binary replaced; hooked the new file", "bash", bashLog(added))
+		}
 		cs, err := p.counters()
 		if err != nil {
 			slog.Error("counters", "err", err)
@@ -217,7 +221,7 @@ func run(cfg config) error {
 			{proto.CPeerRejected, st.peerRejected.Load()}, {proto.CBusyRejected, st.busyRejected.Load()},
 			{proto.CSendErrors, st.sendErrors.Load()}, {proto.CDecodeErrors, st.decodeErrors.Load()},
 			{proto.CConnections, st.connections.Load()}, {proto.CHandshakeErrors, st.handshakeErrors.Load()},
-			{proto.CBashHooked, hooked},
+			{proto.CBashHooked, p.hooked()},
 		} {
 			cs = append(cs, proto.Counter{ID: c.id, Value: c.v})
 		}

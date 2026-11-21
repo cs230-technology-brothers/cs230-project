@@ -9,6 +9,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"sync"
 
 	"github.com/cilium/ebpf"
 	"github.com/cilium/ebpf/link"
@@ -39,27 +40,40 @@ var (
 	lineHdrSize = binary.Size(captureLineHdr{})
 )
 
+// The hello's bash list grows as replaced binaries are hooked again; these keep it well inside proto.MaxBody.
+const (
+	maxBashEntries = 32
+	maxBashBytes   = 32 << 10
+)
+
 type probes struct {
 	coll  *ebpf.Collection
+	mu    sync.Mutex // guards links and bash after load: rehook runs on the stats tick, hello on a connection
 	links []link.Link
 	bash  []proto.Bash
+	tried map[[2]uint64]bool // every (dev, ino) attachBash has seen, hooked or not
 }
 
 func (p *probes) Close() {
+	p.mu.Lock()
+	defer p.mu.Unlock()
 	for i := len(p.links) - 1; i >= 0; i-- {
 		p.links[i].Close()
 	}
 	p.coll.Close()
 }
 
-// load loads the programs with the scope cgroup and self-exclusion (this process, and every task of excludeUID unless
-// it is noUID) configured, and attaches them.
-func load(scope *os.File, pidnsInum uint32, excludeUID uint32, bash []string) (*probes, error) {
+// load loads the programs with the scope cgroup and self-exclusion (this process, and every task of excludeUID in
+// this process's pid and user namespace unless it is noUID) configured, and attaches them.
+func load(scope *os.File, pidnsInum, usernsInum uint32, excludeUID uint32, bash []string) (*probes, error) {
 	spec, err := loadCapture()
 	if err != nil {
 		return nil, fmt.Errorf("load spec: %w", err)
 	}
 	if err := spec.Variables["cap_pidns_inum"].Set(pidnsInum); err != nil {
+		return nil, err
+	}
+	if err := spec.Variables["cap_userns_inum"].Set(usernsInum); err != nil {
 		return nil, err
 	}
 	if err := spec.Variables["excluded_uid"].Set(excludeUID); err != nil {
@@ -91,11 +105,68 @@ func load(scope *os.File, pidnsInum uint32, excludeUID uint32, bash []string) (*
 		}
 		p.links = append(p.links, l)
 	}
-	seen := map[[2]uint64]bool{}
+	p.tried = map[[2]uint64]bool{}
 	for _, b := range bash {
-		p.bash = append(p.bash, p.attachBash(b, seen))
+		p.bash = append(p.bash, p.attachBash(b, p.tried))
 	}
 	return p, nil
+}
+
+// bashList is a copy of the bash entries, for a hello.
+func (p *probes) bashList() []proto.Bash {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	return append([]proto.Bash(nil), p.bash...)
+}
+
+// hooked counts the hooked bash entries (the bash_hooked gauge).
+func (p *probes) hooked() uint64 {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	n := uint64(0)
+	for _, b := range p.bash {
+		if b.Status == proto.BashHooked {
+			n++
+		}
+	}
+	return n
+}
+
+// rehook hooks a configured bash path whose file is now another inode (a package upgrade replaced the binary, so new
+// shells run a file the probes are not on). The old hooks stay for the shells still running the old file. Each new
+// inode is tried once; the entries are appended to the hello's bash list, which is bounded. It returns the new
+// entries.
+func (p *probes) rehook(paths []string) []proto.Bash {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	var added []proto.Bash
+	size := 0
+	for _, b := range p.bash {
+		size += bashEntryBytes(b)
+	}
+	for _, path := range paths {
+		if len(p.bash) >= maxBashEntries || size+2*len(path)+2*pathLen > maxBashBytes {
+			break
+		}
+		resolved, err := filepath.EvalSymlinks(path)
+		if err != nil {
+			continue
+		}
+		var st unix.Stat_t
+		if unix.Stat(resolved, &st) != nil || p.tried[[2]uint64{st.Dev, st.Ino}] {
+			continue
+		}
+		r := p.attachBash(path, p.tried)
+		p.bash = append(p.bash, r)
+		added = append(added, r)
+		size += bashEntryBytes(r)
+	}
+	return added
+}
+
+// bashEntryBytes is the encoded size of one hello bash entry (capture-proto.md).
+func bashEntryBytes(b proto.Bash) int {
+	return 1 + 1 + 4 + 4 + 8 + 3*4 + len(b.Path) + len(b.Resolved) + len(b.Error)
 }
 
 // attachBash hooks readline and read_command of one bash binary, both or neither.
