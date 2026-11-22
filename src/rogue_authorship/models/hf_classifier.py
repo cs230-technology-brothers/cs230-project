@@ -266,18 +266,21 @@ class HFClassifier(Model):
     @torch.inference_mode()
     def logits(self, texts: Sequence[str], batch_size: int = 256) -> torch.Tensor:
         """float32 logits (human, AI) of cleaned texts, truncated to MAX_LEN tokens, padded per batch."""
-        out = [torch.zeros((0, 2))]
+        out = []
         for i in range(0, len(texts), batch_size):
+            # as numpy: the same int64 arrays, and np.asarray reads the tokenizer's lists faster than torch.tensor
             batch = self.tokenizer(
                 list(texts[i : i + batch_size]),
                 truncation=True,
                 max_length=self.config["MAX_LEN"],
                 padding=True,
-                return_tensors="pt",
-            ).to(self.torch_device)
+                return_tensors="np",
+            )
+            inputs = {name: torch.from_numpy(array).to(self.torch_device) for name, array in batch.items()}
             with torch.autocast(self.torch_device.type, dtype=torch.bfloat16, enabled=self.bf16):
-                out.append(self.model(**batch).logits.float().cpu())
-        return torch.cat(out)
+                # left on the device: .cpu() here would wait for the GPU before the next batch is tokenized
+                out.append(self.model(**inputs).logits.float())
+        return torch.cat([torch.zeros((0, 2)), *(scored.cpu() for scored in out)])
 
     def score(self, texts: Sequence[str], batch_size: int = 256) -> np.ndarray:
         logits = self.logits(texts, batch_size)

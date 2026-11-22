@@ -90,6 +90,28 @@ def test_tiny_run_serves(tiny_run, monkeypatch):
         served.predict("x" * (MAX_PASTE_CHARS + 1))
 
 
+def test_logits_are_the_model_on_each_padded_batch(tiny_run):
+    """logits() returns, on the CPU, exactly what the model gives for the tokenizer's own padded batches."""
+    import torch
+
+    config = json.loads(RELEASE_CONFIG.read_text())
+    unit, name = HFClassifier.names(config)[0]
+    model = HFClassifier(config, unit, name, "cpu").load(tiny_run)
+    texts = ["ls -la", "", "cd /tmp && make " * 200, "git status", "echo héllo ✓"]
+    expected = []
+    with torch.inference_mode():
+        for i in range(0, len(texts), 2):
+            batch = model.tokenizer(
+                texts[i : i + 2], truncation=True, max_length=config["MAX_LEN"], padding=True, return_tensors="pt"
+            )
+            expected.append(model.model(**batch).logits)
+    logits = model.logits(texts, batch_size=2)
+    assert logits.dtype == torch.float32 and logits.device.type == "cpu"
+    assert torch.equal(logits, torch.cat(expected))
+    empty = model.logits([])
+    assert empty.shape == (0, 2) and empty.dtype == torch.float32 and empty.device.type == "cpu"
+
+
 def test_tiny_run_refuses_another_scrubber(tiny_run, tmp_path):
     run = tmp_path / tiny_run.name
     shutil.copytree(tiny_run, run)
