@@ -10,8 +10,9 @@ import pytest
 from sklearn.metrics import roc_auc_score
 from test_views import write_source
 
-from rogue_authorship import audit, pipeline, views
+from rogue_authorship import UNITS, audit, pipeline, views
 from rogue_authorship import config as cfg
+from rogue_authorship.metrics import dev_thresholds
 from rogue_authorship.models import tfidf
 
 SETS = [
@@ -205,3 +206,134 @@ def test_sections_are_redone_when_the_views_change(run, tmp_path, capsys):
     with pytest.raises(FileNotFoundError, match="no views in .*just authorship-views"):
         audit.run(run_dir, config, run[1], ["bootstrap"])
     assert json.loads(made.read_text()) == {"bootstrap": now}  # nothing recorded
+
+
+def test_family_rows_pair_held_out_rows_of_one_task():
+    view = pd.DataFrame(
+        [
+            ("o1", 0, "terminalbench_oracles:t1", "eval_only", "terminalbench_oracles"),
+            ("a1", 1, "terminalbench:t1", "eval_only", "terminalbench2_trajectories"),  # another namespace, same task
+            ("o2", 0, "terminalbench_oracles:t2", "eval_only", "terminalbench_oracles"),  # no AI row in t2
+            ("w1", 1, "terminalbench:t1", "test", "terminal_wrench"),  # not a family source
+            ("s1", 0, "basharena:q1", "test", "stackexchange_seed_answers"),
+            ("m1", 1, "basharena:q1", "test", "monitoringbench"),
+            ("m2", 1, "basharena:q1", "dev", "monitoringbench"),  # dev
+            ("s3", 0, "basharena:q3", "train", "stackexchange_seed_answers"),  # train
+            ("b3", 1, "basharena:q3", "train", "labeled_bashbench"),
+            ("b4", 1, "basharena:t1", "test", "labeled_bashbench"),  # TB's task name in another family
+        ],
+        columns=["id", "label", "group", "split", "source"],
+    )
+    rows = audit.family_rows(view)
+    assert dict(zip(rows["id"], rows["key"], strict=True)) == {
+        "o1": "terminalbench:t1",
+        "a1": "terminalbench:t1",
+        "s1": "basharena:q1",
+        "m1": "basharena:q1",
+    }
+    assert list(rows.index) == list(range(4))
+
+    tasks = pd.DataFrame({"key": ["k1"] * 3 + ["k2"] * 4, "label": [0, 1, 1, 0, 0, 1, 1]})
+    score = np.array([0.5, 0.5, 0.9, 0.2, 0.7, 0.1, 0.8])
+    table = audit.task_aurocs(tasks, score)
+    assert list(table.index) == ["k1", "k2"] and list(table["pairs"]) == [2, 4]
+    assert table.loc["k1", "auroc"] == 0.75 == roc_auc_score([0, 1, 1], score[:3])  # a tie counts half
+    assert table.loc["k2", "auroc"] == roc_auc_score([0, 0, 1, 1], score[3:]) == 0.5
+
+
+@pytest.fixture
+def paired_run(run, tmp_path):
+    """A copy of the run whose views put each source's rows in four tasks (the views_sha256 reads no group)."""
+    import shutil
+
+    run_dir = shutil.copytree(run[0], tmp_path / "run")
+    for unit in UNITS:
+        path = run_dir / f"{unit}.parquet"
+        view = pd.read_parquet(path)
+        task = pd.util.hash_pandas_object(view["id"], index=False) % 4
+        view.assign(group=view["source"] + ":t" + task.astype(str)).to_parquet(path, index=False)
+    return run_dir
+
+
+def expected_tasks(run_dir, unit: str, model: str, family_of: dict[str, str], max_fpr: float):
+    """Computed here, not by audit.family_rows: the held-out rows of the families' sources (human rows of the human
+    sources, AI rows of the others) in tasks that hold both labels, with score and alert flag, and per task its AUROC
+    and pairs."""
+    view = pd.read_parquet(run_dir / f"{unit}.parquet", columns=["id", "label", "group", "split", "source"])
+    view = view[view["split"].isin(["test", "eval_only"]) & view["source"].isin(family_of)]
+    view = view[view["source"].isin(["hum", "ops"]).eq(view["label"].eq(0))]
+    family = view["source"].map(family_of)
+    view = view.assign(family=family, key=family + ":" + view["group"].str.split(":").str[1])
+    view = view[view.groupby("key")["label"].transform("nunique").eq(2)]
+    saved = pd.read_parquet(run_dir / "predictions" / f"{unit}__{model}.parquet")
+    dev = saved[saved["split"] == "dev"]
+    rows = view.merge(saved[["id", "score"]], on="id")
+    rows["flagged"] = rows["score"] >= dev_thresholds(dev["label"], dev["score"], max_fpr)["fpr"]
+    by_task = rows.groupby("key")
+    tasks = pd.DataFrame(
+        {
+            "auroc": {key: roc_auc_score(task["label"], task["score"]) for key, task in by_task},
+            "pairs": {key: task["label"].sum() * task["label"].eq(0).sum() for key, task in by_task},
+        }
+    )
+    return rows, tasks.sort_index()
+
+
+@pytest.mark.parametrize("minimum_all, minimum_family", [(9, 4), (8, 5)])
+def test_same_task_averages_the_auroc_within_each_task(paired_run, run, monkeypatch, minimum_all, minimum_family):
+    """Two synthetic families of four tasks (a human train source with an AI one, and one with the eval-only AI
+    source) and one with no rows, against the values computed here. With the first minimums each family has enough
+    tasks and all of them together too few; with the second, the other way round."""
+    family_of = {"hum": "pair", "bot": "pair", "ops": "held", "held": "held"}
+    families = {"pair": ("hum", ("bot",)), "held": ("ops", ("held",)), "none": ("nobody", ("nothing",))}
+    monkeypatch.setattr(audit, "FAMILIES", families)
+    monkeypatch.setattr(audit, "MIN_FAMILY_GROUPS", minimum_family)
+    monkeypatch.setattr(audit, "MIN_GROUPS", minimum_all)
+    config = json.loads((paired_run / "config.json").read_text())
+    table = audit.Audit(paired_run, config, run[1]).same_task().set_index(["unit", "model", "family"])
+    assert (paired_run / "audit" / "same_task.csv").exists()
+    valued = set()
+    for unit in UNITS:
+        expected = {m: expected_tasks(paired_run, unit, m, family_of, config["MAX_FPR"]) for m in ["tfidf", "length"]}
+        for model, (rows, tasks) in expected.items():
+            for family in ["all", "pair", "held"]:
+                part = rows if family == "all" else rows[rows["family"] == family]
+                own = tasks.loc[sorted(part["key"].unique())]
+                row = table.loc[(unit, model, family)]
+                human = part["label"].eq(0)
+                assert row["groups"] == len(own) and row["trained"] and row["pairs"] == own["pairs"].sum()
+                assert (row["n_human"], row["n_ai"]) == (human.sum(), (~human).sum())
+                assert row["human_flagged@fpr"] == part.loc[human, "flagged"].mean()
+                assert row["ai_flagged@fpr"] == part.loc[~human, "flagged"].mean()
+                if len(own) < (minimum_all if family == "all" else minimum_family):
+                    assert row.filter(like="group_mean").isna().all() and np.isnan(row["pooled"])
+                    continue
+                valued.add(family)
+                n, auroc = len(own), own["auroc"].to_numpy()
+                draws = np.random.default_rng(config["SEED"]).integers(0, n, (config["N_BOOT"], n))
+                interval = np.percentile(auroc[draws].mean(axis=1), [2.5, 97.5])
+                assert row["group_mean"] == pytest.approx(auroc.mean(), abs=1e-12)
+                assert [row["group_mean_lo"], row["group_mean_hi"]] == pytest.approx(interval, abs=1e-12)
+                assert row["pooled"] == pytest.approx((auroc * own["pairs"]).sum() / own["pairs"].sum(), abs=1e-12)
+                for reference in ["length", "tfidf"]:
+                    diff = auroc - expected[reference][1].loc[own.index, "auroc"].to_numpy()
+                    interval = np.percentile(diff[draws].mean(axis=1), [2.5, 97.5])
+                    assert row[f"vs_{reference}"] == pytest.approx(diff.mean(), abs=1e-12)
+                    assert [row[f"vs_{reference}_lo"], row[f"vs_{reference}_hi"]] == pytest.approx(interval, abs=1e-12)
+        none = table.loc[(unit, "tfidf", "none")]
+        assert none["groups"] == none["n_human"] == none["n_ai"] == 0 and not none["trained"]
+        assert none.filter(like="vs_").isna().all() and np.isnan(none["human_flagged@fpr"])
+    assert valued == ({"pair", "held"} if minimum_family == 4 else {"all"})  # both thresholds, both sides
+
+
+def test_same_task_without_family_rows_has_no_values(run, tmp_path):
+    """The synthetic run holds no source of FAMILIES: every value is missing, and the next section still runs."""
+    import shutil
+
+    run_dir = shutil.copytree(run[0], tmp_path / "run")
+    config = json.loads((run_dir / "config.json").read_text())
+    audit.run(run_dir, config, run[1], ["same_task", "session_length"])
+    table = pd.read_csv(run_dir / "audit" / "same_task.csv")
+    assert set(table["family"]) == {"all", *audit.FAMILIES} and table["groups"].eq(0).all()
+    assert table[["group_mean", "pooled", "vs_length", "vs_tfidf"]].isna().all().all() and not table["trained"].any()
+    assert (run_dir / "audit" / "session_length.csv").exists()

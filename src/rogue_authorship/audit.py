@@ -1,15 +1,16 @@
 """Shortcut audit, CPU only: how much of the TF-IDF result is authorship, and how much is
 source, length, masking or harness? Tables go to `<run>/audit/`, the plot to `<run>/plots/`.
 
-Needs the run's views and the TF-IDF and length-probe predictions (the `evaluate` stage), not the transformers.
+Needs the run's views and the TF-IDF and length-probe predictions (the `evaluate` stage), not the transformers;
+`same_task` reads every model's saved predictions, the transformers' too, and no model file.
 Thresholds always come from dev. The retrained TF-IDF models use the tfidf kind's settings on pre-hashed features and
 score with log-odds; they train on the fine-tuning mix (every human train command, at most `AI_PER_HUMAN` AI train
 commands per human one), because all AI train commands do not fit in memory three times over.
 
 Sections (each skipped when its table exists and was made from the run's current views, unless forced): bootstrap,
-length, masking, leave_one_out, session_length, top_features (also errors.csv). `audit/views_sha256.json` records the
-views each table was made from; a table from before that record is recorded with the current views when first found.
-Saved predictions scored on other views than the current ones (views_used.json `scored`) are refused.
+same_task, length, masking, leave_one_out, session_length, top_features (also errors.csv). `audit/views_sha256.json`
+records the views each table was made from; a table from before that record is recorded with the current views when
+first found. Saved predictions scored on other views than the current ones (views_used.json `scored`) are refused.
 """
 
 import json
@@ -35,6 +36,7 @@ from rogue_authorship.text import normalize
 
 SECTIONS = {  # section -> the table that marks it done
     "bootstrap": "bootstrap.csv",
+    "same_task": "same_task.csv",
     "length": "length.csv",
     "masking": "masking.csv",
     "leave_one_out": "leave_one_out.csv",
@@ -45,6 +47,18 @@ MADE_FROM = "views_sha256.json"  # in audit/: {section: views_sha256 of the view
 FIXED = 20  # session_length: `test, n>=FIXED` keeps the same test trajectories at every k <= FIXED
 # the columns of a view (views.COLUMNS) that the audit reads
 VIEW_COLUMNS = ["id", "text", "label", "component", "split", "source", "harness", "trajectory_id", "matched"]
+# same_task: where a person and agents worked on the same task, the AUROC within each task, averaged over tasks with
+# each task weighted alike, on the views' rows (each distinct text once; see docs/model.md, Same-task score).
+# Each family is a human source and the AI sources whose rows answer the same tasks. A task is a row's group without
+# its namespace: terminalbench_oracles is outside the terminalbench namespace (data.namespaces), but its scripts carry
+# TB2's task names
+FAMILIES = {
+    "terminalbench": ("terminalbench_oracles", ("terminalbench2_trajectories",)),  # oracle scripts, agent runs
+    "basharena": ("stackexchange_seed_answers", ("monitoringbench", "labeled_bashbench")),  # by seed question
+}
+MIN_GROUPS = 20  # same_task: with fewer tasks holding both labels, over all families, there is no value
+MIN_FAMILY_GROUPS = 5  # and with fewer in one family, no value for that family
+REFERENCES = ("length", "tfidf")  # same_task: the baselines every model is compared with, on the same tasks and draws
 
 
 def held_subsets(split: pd.Series, label: pd.Series, matched) -> dict[str, pd.Series]:
@@ -55,6 +69,52 @@ def held_subsets(split: pd.Series, label: pd.Series, matched) -> dict[str, pd.Se
         "matched": (test | eval_only) & matched,
         "eval_only": eval_only | (test & ~label.isin(label[eval_only])),
     }
+
+
+def family_rows(view: pd.DataFrame) -> pd.DataFrame:
+    """The test and eval-only rows of FAMILIES (each family's human rows and its AI sources' AI rows) in tasks that
+    hold both labels, with `family`, `task` and `key` (family and task) added and a fresh index."""
+    parts = []
+    for family, (human, ai) in FAMILIES.items():
+        authored = (view["source"].eq(human) & view["label"].eq(0)) | (view["source"].isin(ai) & view["label"].eq(1))
+        rows = view[view["split"].isin(["test", "eval_only"]) & authored]
+        task = rows["group"].str.replace(r"^[^:]*:", "", regex=True)  # a string column even with no rows
+        rows = rows.assign(family=family, task=task, key=family + ":" + task)
+        parts.append(rows[rows.groupby("task")["label"].transform("nunique").eq(2)])
+    return pd.concat(parts, ignore_index=True)
+
+
+def task_aurocs(rows: pd.DataFrame, score: np.ndarray) -> pd.DataFrame:
+    """Per `key` of family_rows(): the AUROC within the task (AI above human, ties half) and its pairs, the task's AI
+    rows times its human rows."""
+    frame = pd.DataFrame({"key": rows["key"].to_numpy(), "label": rows["label"].to_numpy(), "score": score})
+    by_task = {key: (task["label"], task["score"]) for key, task in frame.groupby("key", sort=True)}
+    return pd.DataFrame(
+        {
+            "auroc": {key: roc_auc_score(label, score) for key, (label, score) in by_task.items()},
+            "pairs": {key: int(label.sum() * (len(label) - label.sum())) for key, (label, _) in by_task.items()},
+        }
+    )
+
+
+def group_mean(tasks: pd.DataFrame, references: dict[str, pd.DataFrame], draws: np.ndarray | None) -> dict[str, float]:
+    """task_aurocs() rows of some tasks -> their mean AUROC with its 95% interval over `draws` (rows of resampled task
+    positions), the AUROC pooled over pairs, and per REFERENCES model the mean difference to its rows of the same tasks
+    with its interval over the same draws (NaN for a reference without rows). All NaN when draws is None (too few
+    tasks)."""
+    r = dict.fromkeys(["group_mean", "group_mean_lo", "group_mean_hi", "pooled"], np.nan)
+    r |= dict.fromkeys([f"vs_{name}{end}" for name in REFERENCES for end in ["", "_lo", "_hi"]], np.nan)
+    if draws is None:
+        return r
+    auroc = tasks["auroc"].to_numpy()
+    r["group_mean"] = auroc.mean()
+    r["group_mean_lo"], r["group_mean_hi"] = np.percentile(auroc[draws].mean(axis=1), [2.5, 97.5])
+    r["pooled"] = (auroc * tasks["pairs"]).sum() / tasks["pairs"].sum()
+    for name, reference in references.items():
+        diff = auroc - reference["auroc"].to_numpy()
+        r[f"vs_{name}"] = diff.mean()
+        r[f"vs_{name}_lo"], r[f"vs_{name}_hi"] = np.percentile(diff[draws].mean(axis=1), [2.5, 97.5])
+    return r
 
 
 def length_matched(frame: pd.DataFrame, seed: int, ratio: int = 5) -> pd.DataFrame:
@@ -139,13 +199,14 @@ class Audit:
     def _thresholds(self, y, score) -> dict[str, float]:
         return dev_thresholds(y, score, self.config["MAX_FPR"])
 
-    def view(self, unit: str) -> pd.DataFrame:
-        """A unit's view (VIEW_COLUMNS), read where it is used and not kept: the refits run without it."""
-        return pd.read_parquet(self.run_dir / f"{unit}.parquet", columns=VIEW_COLUMNS)
+    def view(self, unit: str, columns: list[str] | None = None) -> pd.DataFrame:
+        """A unit's view (`columns`, by default VIEW_COLUMNS), read where it is used and not kept: the refits run
+        without it."""
+        return pd.read_parquet(self.run_dir / f"{unit}.parquet", columns=columns or VIEW_COLUMNS)
 
-    def saved(self, unit: str, model: str) -> pd.DataFrame:
-        """The saved held-out scores of a model joined back to the unit's columns; ValueError if they were scored on
-        other views than the current ones (predictions from before views_used.json pass)."""
+    def saved(self, unit: str, model: str, columns: list[str] | None = None) -> pd.DataFrame:
+        """The saved held-out scores of a model joined back to the unit's columns (view()); ValueError if they were
+        scored on other views than the current ones (predictions from before views_used.json pass)."""
         from rogue_authorship.pipeline import VIEWS_USED
 
         key = f"{unit}__{model}"
@@ -157,7 +218,7 @@ class Audit:
                 f"(views_sha256 {str(was)[:12]}, now {str(self.views_hash)[:12]}): run the evaluate stage first"
             )
         path = self.run_dir / "predictions" / f"{key}.parquet"
-        return self.view(unit).merge(pd.read_parquet(path)[["id", "score"]], on="id")
+        return self.view(unit, columns).merge(pd.read_parquet(path)[["id", "score"]], on="id")
 
     @cached_property
     def cmds(self) -> pd.DataFrame:
@@ -233,6 +294,53 @@ class Audit:
         boots.to_csv(self.out / "bootstrap.csv", index=False)
         print(ci(boots).to_string(index=False))
         return boots
+
+    def same_task(self) -> pd.DataFrame:
+        """The same-task score for each unit and saved model, over all FAMILIES and per family: group_mean() of the
+        tasks, and the shares of the human and AI rows flagged at the alert threshold. Rows are the views' (one per
+        distinct text). `trained` says whether a family's sources have train rows: its tasks are held out either way."""
+        table = []
+        for unit in UNITS:
+            view = self.view(unit, ["id", "label", "group", "split", "source"])
+            rows = family_rows(view)
+            in_train = set(view.loc[view["split"].eq("train"), "source"])
+            del view
+            human = rows["label"].eq(0).to_numpy()
+            prefix = f"{unit}__"
+            models = sorted(
+                p.stem.removeprefix(prefix) for p in (self.run_dir / "predictions").glob(f"{prefix}*.parquet")
+            )
+            per_task, flagged = {}, {}
+            for model in models:
+                scored = self.saved(unit, model, ["id", "label", "split"])
+                dev = scored[scored["split"] == "dev"]
+                alert = self._thresholds(dev["label"], dev["score"])["fpr"]
+                score = rows[["id"]].merge(scored[["id", "score"]], how="left", on="id")["score"].to_numpy()
+                if np.isnan(score).any():
+                    raise ValueError(f"predictions/{prefix}{model}.parquet has no score for some rows of FAMILIES")
+                per_task[model], flagged[model] = task_aurocs(rows, score), score >= alert
+            scopes = {"all": (list(FAMILIES), MIN_GROUPS)} | {f: ([f], MIN_FAMILY_GROUPS) for f in FAMILIES}
+            for scope, (families, minimum) in scopes.items():
+                member = rows["family"].isin(families).to_numpy()
+                keys = sorted(rows.loc[member, "key"].unique())
+                # fewer tasks than the minimum: no value; the same draws for every model, so the differences pair
+                enough, rng = len(keys) >= minimum, np.random.default_rng(self.seed)
+                draws = rng.integers(0, len(keys), (self.n_boot, len(keys))) if enough else None
+                trained = any(s in in_train for f in families for s in [FAMILIES[f][0], *FAMILIES[f][1]])
+                references = {name: per_task[name].loc[keys] for name in REFERENCES if name in per_task}
+                for model in models:
+                    tasks = per_task[model].loc[keys]
+                    r: dict[str, object] = {"unit": unit, "model": model, "family": scope, "groups": len(keys)}
+                    r |= {"trained": trained, "n_human": (member & human).sum(), "n_ai": (member & ~human).sum()}
+                    r |= {"pairs": tasks["pairs"].sum()} | group_mean(tasks, references, draws)
+                    for name, side in [("human", member & human), ("ai", member & ~human)]:
+                        r[f"{name}_flagged@fpr"] = flagged[model][side].mean() if side.any() else np.nan
+                    table.append(r)
+        table = pd.DataFrame(table)
+        table.to_csv(self.out / "same_task.csv", index=False)
+        with pd.option_context("display.width", 250):
+            print(ci(table).round(3).to_string(index=False))
+        return table
 
     def length(self) -> pd.DataFrame:
         """TF-IDF AUROC within quintiles of length (human test cut points) and on a length-matched subset."""
