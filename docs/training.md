@@ -108,6 +108,7 @@ The audit's sections (`--sections`), each written to `audit/`:
 | Section | Output | Question |
 |---|---|---|
 | `bootstrap` | `bootstrap.csv` | 95% intervals for TF-IDF and length from a grouped bootstrap over components |
+| `same_task` | `same_task.csv` | Every saved model's AUROC within each task that a human source and agent runs share, averaged over tasks with an interval over task resamples ([model.md § Same-task score](model.md#same-task-score)) |
 | `length` | `length.csv` | TF-IDF AUROC within length quintiles and on a length-matched test subset |
 | `masking` | `masking.csv` | TF-IDF retrained with masks, with `<SANDBOX>` deleted, and with no masks |
 | `leave_one_out` | `leave_one_out.csv` | Each human source, and each large AI harness, removed from train and dev |
@@ -161,6 +162,14 @@ just authorship-views --out /tmp/views       # into another dir: a release's MAN
 ```
 
 `views.write_views` replays the views stage with the run's `config.json`. It fails with a `just data` hint if a source the run used is missing, checks that the rebuilt held-out `(id, split, label)` rows equal those of every file in `predictions/` (a mismatch lists the differing sources), and writes the views into the run dir, refusing to overwrite a different file. Build the raw tables at the run's commit (`config["git"]`) if the sources have changed since.
+
+`authorship-audit` refuses a pulled release, but its `same_task` section ([model.md § Same-task score](model.md#same-task-score)) reads only views and saved predictions, no model file. To run it on a release, rebuild the views into another dir, copy in the release's `config.json` and `predictions/`, and audit that dir. The rebuild needs every raw table the release read, the local-only ones included:
+
+```bash
+just authorship-views --out runs/authorship/release-views
+cp -R runs/authorship/20261114-153013/config.json runs/authorship/20261114-153013/predictions runs/authorship/release-views/
+just authorship-audit release-views --sections same_task
+```
 
 ## The Liu & Buford replication
 

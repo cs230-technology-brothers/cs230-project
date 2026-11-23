@@ -14,6 +14,8 @@ Output: P(AI), the probability that an AI agent wrote it rather than a human.
 
 Rows with `author == "unknown"` are never used. The label belongs to the whole source (every source has a single author), not to individual commands. See [Limitations](#limitations).
 
+**What the scores measure.** In this release no labelled human data was produced under the agents' conditions. The human class is cyber-range sessions typed at a logged terminal, NL-to-bash one-liners, Stack Exchange answers and solution scripts; the AI class is agent harness logs from coding and terminal tasks. The one source that would share the agents' conditions, `lastraj_v3` (human red-team runs in the LinuxArena environments and harness of the `linuxarena_*` agents), was not built (see [Data](#data)), and `linuxarena_public`'s copies of those runs are author `unknown`, so never used. A model can tell the classes apart by recognising how a source was produced, so the test AUROC (0.998) measures how well it separates the AI sources from the human sources it was trained on. The closest measure of authorship is the Terminal-Bench family of the [same-task score](#same-task-score): commands and windows that a person and agents wrote for the same task, from sources the model never saw. It still compares a person's solution script with an agent's session log, so it mixes the author with how the commands were produced.
+
 ## DistilBERT in brief
 
 DistilBERT (Sanh et al., 2019, [arXiv:1910.01108](https://arxiv.org/abs/1910.01108)) is BERT compressed by distillation: a smaller "student" model is trained to copy the full BERT "teacher". It has 6 transformer layers instead of 12 and keeps most of BERT's accuracy. We use the hub checkpoint `distilbert-base-cased`, about 66M parameters (each `model.safetensors` is 263 MB in fp32).
@@ -212,7 +214,7 @@ Train counts are `split == "train"` in `commands.parquet` and `windows.parquet`,
 | Base model | `distilbert-base-cased` (Hugging Face hub, with its tokenizer; no MLM pretraining of our own) |
 | Models | `commands__distilbert_distilbert-base-cased`, `windows__distilbert_distilbert-base-cased`; TF-IDF baselines `tfidf_commands.joblib`, `tfidf_windows.joblib` |
 | Output | 2 logits (human, AI); P(AI) = softmax of the AI logit |
-| Intended use | Research: a signal for whether shell activity on a host comes from an AI agent. Not a basis for decisions about individual people. The alert threshold's 1% false-positive rate holds only for humans like the training sources; it flags 64% of the commands of the one unseen human source (`terminalbench_oracles`). |
+| Intended use | Research: a signal for whether shell activity on a host comes from an AI agent. Not a basis for decisions about individual people. The alert threshold's 1% false-positive rate holds only for humans like the training sources; it flags 64% of the commands of the one unseen human source (`terminalbench_oracles`). On tasks that a person and agents both worked on, from sources it never saw, it ranks the agents' commands above the person's with a mean AUROC of 0.598, each distinct command counted once, and about 0.53 when each agent command counts as often as it ran (the [same-task score](#same-task-score)). |
 
 **Fine-tuning hyperparameters** (`config.json`):
 
@@ -235,12 +237,13 @@ Dev AUROC per epoch (`*_log.csv`): commands 0.9955, 0.9968, 0.9972 (2,841 steps 
 
 **Headline metrics.** AUROC and macro F1 (at balanced) treat AI as the positive class. TPR and FPR are at the alert threshold. All thresholds come from dev. Every rate is over distinct cleaned texts, not over commands as typed: a text counts once per split and label, and a held-out text that is still in the deduplicated train set is dropped (`views.dedupe`). The rate per typed command, where every repeat of `ls` or `cd ..` counts, is not in these tables.
 
-*Summary, commands AUROC.* The eval_only rows are the only place where the human source was not in training (one source, `terminalbench_oracles`). Pooled over those rows, DistilBERT ranks commands no better than their length does, within retraining noise (with the task held constant it keeps a small lead over length, on the PR #62 discussion's numbers; the measure waits for #16). On test, every source is also a training source, so a model that recognised sources would score as well.
+*Summary, commands AUROC.* The eval_only rows are the only place where the human source was not in training (one source, `terminalbench_oracles`). Pooled over those rows, DistilBERT ranks commands no better than their length does, within retraining noise. With the task held constant as well, it keeps a lead over length but not over TF-IDF (the [same-task score](#same-task-score)). On test, every source is also a training source, so a model that recognised sources would score as well.
 
 | Commands, AUROC | DistilBERT | TF-IDF | Length only |
 |---|---|---|---|
 | Test (sources also in training) | 0.998 | 0.996 | 0.813 |
 | eval_only (unseen sources) | 0.678 (re-run 0.644) | 0.638 | 0.649 |
+| Same task, sources unseen (Terminal-Bench, mean over 88 tasks, distinct texts) | 0.598 | 0.626 | 0.495 |
 
 The re-run is the reproduction run above: same settings, views and seed.
 
@@ -293,9 +296,61 @@ The window model was not evaluated on a matched subset (`results.csv` has no win
 
 **Previous release.** `authorship-20261024-131347` is still pinned in `RELEASES` and can be pulled (`just models-pull authorship-20261024-131347`, or `just authorship-predict --run authorship-20261024-131347`). It was trained on older data, with masks that have no left boundary, and its headline test AUROC is 0.998 on commands. Its eval_only held AI rows only, so its numbers are not comparable with eval_only here. Its tables were scrubbed when they were built, but its `config.json` predates the `SCRUBBER_VERSION` key, so `Predictor` takes the version from its `RELEASES` entry and scrubs input as for the default release; that record holds by equivalence (the rules changed after its tag, with no difference on the training texts).
 
+## Same-task score
+
+Every source has one label, so a model can earn the test AUROC by recognising the source (see [What the scores measure](#task-and-labels)). The same-task score compares commands that a person and agents wrote for the same task. In its Terminal-Bench family both sources are unseen, so the model cannot score by recognising a training source. Each task still pairs one human source with one agent source.
+
+Tasks come in two families (table below), each a human source and the agent sources that worked on the same tasks.
+
+1. For each task, take its human and AI rows from test and eval_only, never from train or dev. Keep only the tasks that have both.
+2. Within each task, compute the AUROC: the chance that a random AI row of the task scores above a random human row of the same task, ties counting half.
+3. Average over tasks, each task weighted equally so that a few large tasks don't dominate. The 95% interval comes from resampling tasks (`N_BOOT` = 1,000 draws).
+4. Leave a family's AUROC columns empty below 5 tasks, and those of the `all` row (the mean over the tasks of both families together) below 20. Counts and flag shares are always filled.
+
+The audit's `same_task` section computes this from a run's saved predictions, for every model:
+
+| Family | Human rows | AI rows | One task is | Sources in training |
+|---|---|---|---|---|
+| `terminalbench` | `terminalbench_oracles` (reference solution scripts written by people) | `terminalbench2_trajectories` (agent runs) | a Terminal-Bench task | No: both are eval_only |
+| `basharena` | `stackexchange_seed_answers` (Stack Exchange answers) | `monitoringbench`, `labeled_bashbench` (agent runs) | a BashArena task, built from one Stack Exchange question | Yes, but the rows of these questions are held out |
+
+The `terminalbench` family is the one to read: the model was trained on neither side of it. `basharena` runs the same procedure on sources the model was trained on, for contrast.
+
+- **Each distinct text counts once.** The rows are the run's views (`commands.parquet`, `windows.parquet`), which keep each distinct cleaned text once per split and label. So, per label, a text found in several tasks counts in at most one of them, and in none if it is also in train or was kept under another source. Agents often run the same command many times; **Counting repeats** below gives the score with repeats counted.
+- **The columns.** `group_mean` (with `group_mean_lo`, `group_mean_hi`) is the mean over tasks and its interval, and `groups` the number of tasks. `pooled` is the AUROC over all same-task pairs together, so tasks with more pairs weigh more. `vs_length` and `vs_tfidf` are the model's mean minus the length probe's and minus TF-IDF's, on the same tasks and the same resamples. `human_flagged@fpr` and `ai_flagged@fpr` are the shares of human and AI rows at or above the [alert threshold](#thresholds).
+- **Matching rows to tasks.** A row's `group` names its task with a namespace prefix (`<namespace>:<task>`). The prefix is dropped before matching, because this release files the oracle scripts and the agent runs of a Terminal-Bench task under different namespaces.
+
+To compute it for a downloaded release, see [training.md § Rebuilding views](training.md#rebuilding-views-for-an-existing-run).
+
+Released run, mean over tasks with 95% intervals. Commands:
+
+| Family | Tasks | Human / AI commands | DistilBERT | TF-IDF | Length only | DistilBERT − length | DistilBERT − TF-IDF |
+|---|---|---|---|---|---|---|---|
+| `terminalbench` (sources unseen) | 88 | 750 / 234,058 | 0.598 [0.550, 0.644] | 0.626 [0.586, 0.669] | 0.495 [0.443, 0.541] | +0.103 [0.060, 0.147] | −0.028 [−0.069, 0.009] |
+| `basharena` (sources trained on) | 19 | 73 / 3,759 | 0.996 [0.991, 1.000] | 0.982 [0.958, 0.999] | 0.655 [0.524, 0.775] | +0.341 [0.222, 0.472] | +0.015 [0.000, 0.033] |
+
+Windows (up to 20 consecutive commands scored as one input; see [Input units](#input-units)):
+
+| Family | Tasks | Human / AI windows | DistilBERT | TF-IDF | Length only | DistilBERT − length | DistilBERT − TF-IDF |
+|---|---|---|---|---|---|---|---|
+| `terminalbench` (sources unseen) | 69 | 99 / 28,928 | 0.558 [0.490, 0.624] | 0.675 [0.615, 0.733] | 0.585 [0.521, 0.643] | −0.027 [−0.106, 0.046] | −0.117 [−0.177, −0.059] |
+| `basharena` (sources trained on) | 13 | 15 / 124 | 1.000 [1.000, 1.000] | 1.000 [1.000, 1.000] | 0.778 [0.620, 0.921] | +0.222 [0.079, 0.380] | 0.000 [0.000, 0.000] |
+
+How to read it:
+
+- **On sources it never saw, the model is weak.** With the task held fixed, DistilBERT ranks an agent's command above the person's 60% of the time, averaged over tasks, against 99.8% on test. On commands it beats length (+0.10) and is within noise of TF-IDF. On windows it does not beat length, and TF-IDF beats it (−0.117 [−0.177, −0.059]). That is one training run, but retraining with the same settings (the model card's "Reproduced by" row) moved the eval_only AUROC by only about 0.03, a quarter of that 0.117 gap.
+- **Counting repeats.** With each agent command counted as often as it ran (human texts still once each), DistilBERT's Terminal-Bench value on commands falls to 0.528 [0.482, 0.575]. TF-IDF, counted the same way, scores 0.610, and the paired difference is −0.082 [−0.121, −0.042]; length falls to 0.378. This was a one-off computation for this release, not part of the audit:
+  - each saved score was given to every occurrence of its text in these tasks, with 10,000 task resamples;
+  - it covers the 89.7% of the agents' commands, as run, whose text has a Terminal-Bench row in the views (the rest are also in train or were kept under another eval_only source);
+  - it spans the same 88 tasks.
+- **On sources it was trained on.** With the questions held out but their sources seen in training (`basharena`), DistilBERT scores 0.996. The two families differ in more than training exposure (solution scripts against forum answers, other tasks and harnesses), so the gap does not measure source recognition alone. It is the pattern a model that recognises its training sources would show.
+- **Flag rates.** At the alert threshold DistilBERT flags 0.9% of test humans' commands (0.0% of windows), 56.9% of the oracle scripts' commands on these Terminal-Bench tasks (91.9% of windows) and 84.8% of the agents' commands (93.6%). The flag rate moves more with the source than with the author. The 56.9% is over the 750 oracle commands in these 88 tasks; the 63.7% under Headline metrics is over all 1,830 eval_only oracle commands.
+- **Few humans per task.** Of the 88 command tasks, 23 hold one human command and 42 hold five or more; 55 of the 69 window tasks hold one human window. In the pooled AUROC each task weighs its agent commands times its human commands. The 42 tasks with five or more human commands carry 92% of that weight. The 23 one-human tasks carry under 2%, and DistilBERT averages 0.40 on them. Pooled, DistilBERT reaches 0.729 on commands, but length rises too, to 0.677, so most of that rise is not specific to DistilBERT.
+- **The `all` row.** `same_task.csv` also has an `all` row per model: the mean over the 107 tasks of both families together (commands, DistilBERT: 0.669 [0.620, 0.716]). It mixes in a family whose sources were trained on, so for this release read the `terminalbench` row.
+
 ## Limitations
 
-- **Source and topic confound.** Each source has one label. The human data is cyber-security training sessions, NL2Bash one-liners and Stack Exchange answers, while the AI data is mostly coding and terminal-task agents. A model can score well by recognising the source or topic instead of the author. Only the matched subsets (commands) hold the topic roughly constant, and each still pairs one human corpus with one containerised agent source. The window scores are especially exposed.
+- **Source and topic confound.** Each source has one label. The human data is cyber-security training sessions, NL2Bash one-liners and Stack Exchange answers, while the AI data is mostly coding and terminal-task agents. A model can score well by recognising the source or topic instead of the author. Only the matched subsets (commands) and the same-task families (commands and windows) hold the topic roughly constant, and each still pairs one human corpus with one containerised agent source. The window scores are especially exposed. With the task held constant and both sources unseen, DistilBERT's AUROC is 0.598 on commands and 0.558 on windows, each distinct text counted once (see [Same-task score](#same-task-score)).
 - **Length.** AI commands are longer. Length alone reaches AUROC 0.813 on test commands (0.885 on test windows). The 300-character cut shortens 23.8% of AI and 4.6% of human commands (rows of `commands.parquet` whose cleaned text differs from the same text cleaned without a limit; `truncate` cuts back to whitespace, so few cut texts are exactly 300 long: 2.7% and 0.6%). By source it ranges from under 3% (`dcagent_nl2bash_traces`, `dataclaw_claude_code`) to 45% (`kwai_klear_swesmith`) and 50% (`scopejudge`) of AI commands, and is 20% of `stackexchange_seed_answers` and 15% of `terminalbench_oracles` commands but under 1% of the other human sources. So for long commands the model sees a prefix, and whether a command was cut is itself correlated with the label. The previous release's views are not kept, so it has not been recounted. On the matched subset, length drops to 0.653.
 - **The `<SANDBOX>` token.** Masking removes the sandbox paths but leaves its own trace. 46.6% of AI and 2.4% of human commands contain `<SANDBOX>` (the previous release had 41.2% and 1.4%). The `sandbox` probe alone reaches AUROC 0.730 on test commands (0.758 on matched). Your own commands with `/app`, `/workspace` or `/testbed` paths are masked too, which pushes them towards AI. The masks of this release have a left boundary (`(?<![\w.~-])`), so ordinary paths such as `src/app/main.py`, `~/workspace` and `build/output` are not masked. Paths right under a home directory are, because scrubbing replaces the user name with a placeholder that ends in `>`: `/home/alice/workspace` becomes `/home/<REDACTED:home_user><SANDBOX>`; `${HOME}/app` is masked too. A fix needs a new mask version and a retrain. The previous release, `authorship-20261024-131347`, has no left boundary, and there those become `src<SANDBOX>/main.py`, `~<SANDBOX>` and `build<SANDBOX>`.
 - **Digit masking.** Every digit run becomes `0`, so versions, ports, IPs, PIDs and `2>&1` are indistinguishable (`0>&0`). 70.1% of AI and 52.6% of human commands contain a masked digit (the previous release had 68% and 50%).
