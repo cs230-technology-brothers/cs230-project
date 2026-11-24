@@ -227,3 +227,6 @@ data/processed/*.parquet.partial
 
 # Training run outputs and checkpoints
 runs/
+
+# I don't care about Pycharm's project structure
+.idea
