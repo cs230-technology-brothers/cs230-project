@@ -13,6 +13,7 @@ dependencies = [
     "pyarrow>=26.0.0",
     "pyyaml>=6.0.3",
     # 0.26.0 segfaults while walking tree-sitter-bash 0.25.1 trees
+    "scipy-stubs~=1.18.1",
     "tree-sitter>=0.25.2,<0.26",
     "tree-sitter-bash>=0.25.1",
 ]
