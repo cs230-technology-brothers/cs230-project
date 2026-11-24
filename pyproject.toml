@@ -85,6 +85,7 @@ notebooks = [
     "ipython>=9.17.1",
     "ipywidgets>=8.1.9",
     "jupyterlab>=4.6.5",
+    "marimo[lsp]>=0.25.2",
 ]
 dev = [
     "nbstripout>=0.9.1",
