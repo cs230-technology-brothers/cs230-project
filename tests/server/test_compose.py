@@ -32,9 +32,10 @@ def test_no_service_uses_env_file() -> None:
 
 
 def test_services() -> None:
-    assert set(SERVICES) == {"db", "migrate", "models", "api", "worker", "notifier", "proxy", "mailpit"}
+    assert set(SERVICES) == {"db", "migrate", "models", "api", "worker", "notifier", "proxy", "replay", "mailpit"}
+    assert SERVICES["replay"]["profiles"] == ["dev"]
     assert SERVICES["mailpit"]["profiles"] == ["mail"]
-    assert all("profiles" not in spec for name, spec in SERVICES.items() if name != "mailpit")
+    assert all("profiles" not in spec for name, spec in SERVICES.items() if name not in ("replay", "mailpit"))
 
 
 def test_the_test_database_has_a_compose_file_of_its_own() -> None:
@@ -48,7 +49,7 @@ def test_secrets_reach_only_their_services() -> None:
     assert services_with("GH_TOKEN") == {"models"}
     assert services_with("ROGUE_DB_ADMIN_URL") == {"migrate"}
     assert services_with("ROGUE_DEV_ENROLL_TOKEN") == {"migrate"}
-    assert services_with("ROGUE_ENROLL_TOKEN") == set()
+    assert services_with("ROGUE_ENROLL_TOKEN") == set()  # the replay service reads it from a secret file
     assert services_with("ROGUE_DB_OWNER_PASSWORD") == {"migrate"}
     assert services_with("ROGUE_DB_API_PASSWORD") == {"migrate"}
     assert services_with("ROGUE_DB_WORKER_PASSWORD") == {"migrate"}
@@ -128,6 +129,7 @@ def test_networks() -> None:
     assert attached["api"] == {"edge", "backend"}
     assert attached["proxy"] == {"front", "edge"}
     assert attached["models"] == {"egress"}  # the only service that reaches GitHub
+    assert attached["replay"] == {"front"}  # reaches the api only through the proxy
 
 
 def test_proxy_alias_is_the_hostname() -> None:
@@ -157,7 +159,7 @@ def test_healthchecks() -> None:
 
 
 def test_python_services_are_locked_down() -> None:
-    for service in ("migrate", "models", "api", "worker"):
+    for service in ("migrate", "models", "api", "worker", "notifier", "replay"):
         spec = SERVICES[service]
         assert spec["image"] == "rogue-server:${ROGUE_IMAGE_TAG:-dev}"
         assert spec["read_only"] is True
@@ -172,6 +174,28 @@ def test_one_service_builds_the_server_image() -> None:
     server = [name for name, spec in SERVICES.items() if spec.get("image", "").startswith("rogue-server:")]
     assert [name for name in server if "build" in SERVICES[name]] == ["migrate"]
     assert all(SERVICES[name]["pull_policy"] == "never" for name in server if name != "migrate")
+
+
+def test_replay_is_a_dev_only_client_of_the_proxy() -> None:
+    spec = SERVICES["replay"]
+    assert env_of("replay")["ROGUE_REPLAY_URL"] == "http://proxy:8080"
+    assert spec["volumes"] == ["../tests/fixtures:/fixtures:ro", "../data:/data:ro", "replay-state:/state"]
+    assert spec["entrypoint"][:3] == ["python", "-m", "rogue_sensor.replay"]
+    assert "--allow-insecure-http" in spec["entrypoint"]
+    assert spec["command"] == ["/fixtures/replay_sessions.jsonl"]  # the fixture stays the default input
+    assert spec["depends_on"] == {"proxy": {"condition": "service_healthy"}}
+    assert "build" not in spec and spec["pull_policy"] == "never"  # the image `migrate` builds
+
+
+def test_replay_reads_the_enroll_token_from_a_secret_file_never_the_environment() -> None:
+    spec = SERVICES["replay"]
+    assert not [name for name in env_of("replay") if "TOKEN" in name]
+    assert "${ROGUE_DEV_ENROLL_TOKEN" not in yaml.safe_dump(spec)
+    entrypoint = spec["entrypoint"]
+    assert entrypoint[entrypoint.index("--enroll-token-file") + 1] == "/run/secrets/replay_enroll_token"
+    assert not any(a.startswith("rge_") for a in entrypoint + spec["command"])
+    assert spec["secrets"] == ["replay_enroll_token"]
+    assert COMPOSE["secrets"]["replay_enroll_token"] == {"file": "./secrets/replay_enroll_token"}
 
 
 def test_postgres_never_logs_statements_or_parameters() -> None:
@@ -189,7 +213,7 @@ def test_images_are_pinned() -> None:
     images = [
         spec["image"]
         for name, spec in SERVICES.items()
-        if name not in ("migrate", "models", "api", "worker", "notifier", "proxy")
+        if name not in ("migrate", "models", "api", "worker", "notifier", "proxy", "replay")
     ]
     assert images == ["postgres:17.11-bookworm", "axllent/mailpit:v1.32.0"]
     test_image = yaml.safe_load((DEPLOY / "compose.test.yaml").read_text())["services"]["db-test"]["image"]

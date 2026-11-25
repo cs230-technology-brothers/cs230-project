@@ -41,7 +41,8 @@ jobs:
         uv run --group authorship --group notebooks --group server ty check
         uv run nbstripout --keep-id --extra-keys metadata.language_info --verify notebooks/*.ipynb
 
-    # The database tests skip here (no database): the server-db job runs them. web/ has its own job.
+    # The database tests skip here (no database): the server-db job runs them. web/ has its own job. tests/sensor and
+    # tests/lab run here too (the Go side is the sensor job).
     - name: Test
       run: uv run --group authorship --group server pytest
 
@@ -91,6 +92,41 @@ jobs:
           echo "database tests were skipped" >&2
           exit 1
         fi
+
+  # sensor/ (Go + eBPF) in the same toolchain container as `just sensor-*` (sensor/build.Dockerfile: Go, bpf2go, clang,
+  # bpftool; nothing installed on the runner): the BPF object compiles against the runner kernel's BTF, then gofmt,
+  # go vet, go test and both binaries. Nothing is loaded into the kernel here; that happens only on lab hosts. Then the
+  # Python agent's tests with the server group only (the server's ingest schema checks what the agent sends);
+  # test_demo.py needs pandas from the authorship group and runs in `check` with the rest of tests/sensor.
+  sensor:
+    runs-on: ubuntu-latest
+    steps:
+    - name: Checkout
+      uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      with:
+        persist-credentials: false
+
+    - name: Build the BPF object, gofmt, go vet, go test and the binaries
+      run: |
+        test -s /sys/kernel/btf/vmlinux
+        sensor/scripts/toolchain.sh sh -euc '
+          ls -l "cmd/rogue-capture/capture_$(go env GOARCH | sed s/^amd64$/x86/)_bpfel.o"
+          out=$(gofmt -l cmd internal); [ -z "$out" ] || { echo "gofmt: $out" >&2; exit 1; }
+          go vet ./...
+          go test ./...
+          go build -trimpath -o bin/rogue-capture ./cmd/rogue-capture
+          go build -trimpath -o bin/capture-peek ./cmd/capture-peek'
+
+    - name: Install uv
+      uses: astral-sh/setup-uv@1c37ad07a6a961277cf70c0d37d6f313000f5884 # v10.3.0
+      with:
+        enable-cache: true
+        cache-dependency-glob: uv.lock
+
+    - name: Python agent and lab harness tests
+      run: |
+        uv sync --locked --group server
+        uv run --group server pytest tests/sensor tests/lab -q -rs --ignore=tests/sensor/test_demo.py
 
   # web/ on Node 22: types, lint, format, tests, and web/openapi.json against the schema the server generates.
   web:

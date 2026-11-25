@@ -18,6 +18,9 @@ notebooks
 docs
 tests
 deploy
+# the sensor's Go caches and built packages (sensor/.cache can hold gigabytes)
+sensor
+dist
 web/node_modules
 **/*.log
 **/*.parquet
