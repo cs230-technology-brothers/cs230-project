@@ -7,7 +7,6 @@ from rogue_authorship import config as cfg
 from rogue_authorship import models
 
 DISTILBERT = cfg.CONFIGS / "distilbert.toml"
-RELEASE = cfg.CONFIGS / "release-20261114-153013.toml"
 
 
 def write(path, text):
@@ -60,41 +59,11 @@ def test_distilbert_matches_the_release_run_config():
     assert [k for k in legacy if flat[k] != packed[k]] == ["EVAL_ONLY", "NAMESPACES"]
 
 
-def test_release_config_records_the_release_run():
-    """release-20261114-153013.toml stands alone (no `extends`) and records every setting and table of the release.
-    It names sources since removed, so it is read without validation (cfg.load would refuse it)."""
-    with RELEASE.open("rb") as f:
-        assert "extends" not in tomllib.load(f)
-    release = cfg.read(RELEASE)
-    assert cfg.sources(release) == RELEASE_SOURCES
-    flat = json.loads(json.dumps(cfg.flat(release)))
-    packed = json.loads((cfg.ROOT / "tests/authorship/data/authorship-20261114-153013.config.json").read_text())
-    legacy = list(cfg.FLAT.values())
-    assert {k: flat[k] for k in legacy} == {k: packed[k] for k in legacy}  # every setting the release recorded
-    with pytest.raises(cfg.ConfigError, match="unknown sources"):
-        cfg.load(RELEASE)
-
-
 def test_sources_must_be_a_list_of_strings():
     with pytest.raises(cfg.ConfigError, match=r'data\.sources must be a list of strings or "none", got \[1\]'):
         cfg.load(DISTILBERT, ["data.sources=[1]"])
     with pytest.raises(cfg.ConfigError, match=r"data\.sources must be a list of strings"):
         cfg.load(DISTILBERT, ['data.sources="nl2bash"'])
-
-
-RELEASE_SOURCES = [  # run 20261114-153013's config.json `sources`
-    *[
-        "dataclaw_claude_code",
-        "dcagent_nl2bash_traces",
-        "edurange_fie2024",
-        "jetbrains_swesmith",
-        "kwai_klear_swesmith",
-    ],
-    *["kypo_process_mining", "labeled_bashbench", "linuxarena_eval_aware", "linuxarena_public"],
-    *["litecoder_terminal_sft", "monitoringbench", "muni_kypo_commands", "nemotron_terminal_corpus", "nl2bash"],
-    *["nl2sh_alfa", "open_swe_traces", "scopejudge", "stackexchange_seed_answers", "termgrade", "terminal_wrench"],
-    *["terminalbench2_trajectories", "terminalbench_oracles"],
-]
 
 
 def test_smoke_flag_equals_smoke_config():
@@ -293,8 +262,7 @@ def test_source_names_must_be_declared(assignment, error):
 
 def test_every_config_loads():
     for path in sorted(cfg.CONFIGS.glob("*.toml")):
-        if path != RELEASE:  # a historical record naming removed sources (test_release_config_records_the_release_run)
-            assert cfg.load(path)["name"]
+        assert cfg.load(path)["name"]
 
 
 def test_type_check_allows_numbers_none_and_new_keys():
