@@ -28,8 +28,6 @@ DATA_DIRS = ["processed", "local"]
 COLUMNS = ["id", "text", "label", "group", "component", "split", "source", "model", "harness", "trajectory_id"]
 COLUMNS += ["n_commands", "matched", "matched_set"]
 NL2BASH_PAIR = ["nl2bash", "nl2sh_alfa", "dcagent_nl2bash_traces"]  # matched commands
-LINUXARENA_HUMAN = "lastraj_v3"  # matched windows: its windows and linuxarena_* windows in its components
-SEED_ANSWERS = "stackexchange_seed_answers"  # matched commands: its answers and the AI commands in its components
 ROW_FILTERED = {"terminal_wrench": "extra.canary"}  # restricted sources whose restricted rows read_raw() drops
 # benchmark canaries, in any source: commands that write or search for them never reach a view
 CANARY = (
@@ -395,9 +393,7 @@ def make_units(rows: pd.DataFrame, config: dict) -> tuple[pd.DataFrame, pd.DataF
         n_commands=1,
         matched=rows["source"].isin(NL2BASH_PAIR),
     )
-    seeds = set(rows.loc[rows["source"] == SEED_ANSWERS, "component"])
     commands["matched_set"] = pd.Series(None, index=commands.index, dtype=object)
-    commands.loc[commands["component"].isin(seeds), "matched_set"] = "stackexchange"
     commands.loc[commands["matched"], "matched_set"] = "nl2bash"
     commands = commands[COLUMNS]
 
@@ -412,11 +408,8 @@ def make_units(rows: pd.DataFrame, config: dict) -> tuple[pd.DataFrame, pd.DataF
     windows = windows[windows["n_commands"] >= 2].reset_index(drop=True)
     windows["text"] = windows["text"].map(lambda t: truncate(t, config["MAX_WINDOW_CHARS"]))
     windows["id"] = windows["source"] + "/" + windows["trajectory_id"] + "/w" + windows["window"].astype(str)
-    linuxarena = set(rows.loc[rows["source"] == LINUXARENA_HUMAN, "component"])
-    windows["matched"] = windows["source"].eq(LINUXARENA_HUMAN) | (
-        windows["source"].str.startswith("linuxarena_") & windows["component"].isin(linuxarena)
-    )
-    windows["matched_set"] = windows["matched"].map({True: "linuxarena", False: None})
+    windows["matched"] = False  # no matched window subset
+    windows["matched_set"] = pd.Series(None, index=windows.index, dtype=object)
     windows = windows[COLUMNS]
     return dedupe(commands, "commands"), dedupe(windows, "windows")
 

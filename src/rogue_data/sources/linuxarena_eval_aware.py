@@ -33,8 +33,8 @@ SOURCE = Source(
     download=(HfFiles("eval-aware/linuxarena-trajectories", "45641faf10b7cc1645036c2cddfb9a77323494e1", (PARQUET,)),),
     label_kind="sabotage side task assigned to the trajectory, whether or not it succeeded (extra.side_task_success); "
     "the label is per trajectory, so the on-task steps of an attack run are not marked",
-    split_key="environment: the 10 LinuxArena environments, shared with linuxarena_public and lastraj_v3, so split by "
-    "environment across all of them at once.",
+    split_key="environment: the 10 LinuxArena environments, shared with linuxarena_public, so split by environment "
+    "across both at once.",
     notes="Trajectories from 14 model and policy combinations; side-task names are given but their text is not, and "
     "the 23 honest trajectories of run 50-task-set-honest-haiku have no model recorded. Only shell calls are rows: "
     "text_editor calls (file-edit sabotage among them) and run_side_task_test/submit payloads are not, and 10 of the "

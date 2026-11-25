@@ -32,10 +32,8 @@ def _licenses() -> list[str]:
         (
             "The files in `data/processed/` are derived from the sources below and keep their upstream licenses; each "
             "source's license and credit line is given in its notes and applies to its rows. MIT-licensed sources are "
-            "redistributed under the [MIT License](https://opensource.org/license/mit). CC BY-SA rows stay under CC "
-            "BY-SA: reuse must credit the author and post of each row's answer and of the question its task repeats, "
-            "which stackexchange_seed_answers names in every row's extra (owner_display_name and link; "
-            "question_owner_display_name and question_link), and share what it derives under the same license."
+            "redistributed under the [MIT License](https://opensource.org/license/mit). Task texts that come from "
+            "BashBench2 (Eccentricity/bashbench2, as monitoringbench's attribution says) stay under CC BY-SA 4.0."
         ),
         "",
     ]

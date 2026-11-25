@@ -52,14 +52,27 @@ def test_distilbert_matches_the_release_run_config():
     assert flat["FRACTIONS"] == {"train": 0.8, "dev": 0.1, "test": 0.1} and flat["NGRAMS"] == [1, 5]
     assert flat["K"] == [*range(1, 21), 30, 50, 100, 200] and flat["SETFIT_N"] == [64]
     assert flat["MODELS_KINDS"] == ["probes", "tfidf", "hf_classifier", "setfit"]
-    packed = json.loads((cfg.ROOT / "tests/authorship/data/authorship-20261114-153013.config.json").read_text())
-    assert {k: flat[k] for k in legacy} == {k: packed[k] for k in legacy}  # every setting the release recorded
     assert "sources" not in flat and "DATA_SOURCES" not in flat  # config.json's `sources` is computed (COMPUTED)
-    # the template reads every table; the release's config pins the tables the release read
+    # the template reads every table
     assert cfg.sources(cfg.load(DISTILBERT)) is None and cfg.sources(cfg.load(cfg.SMOKE)) is None
-    release = cfg.load(RELEASE)
-    assert cfg.sources(release) == RELEASE_SOURCES  # the release's views on a clone with more tables
-    assert cfg.differences(cfg.load(DISTILBERT), release) == ["data.sources"]
+    # since the removed sources left eval_only and namespaces, only those settings differ from the release's
+    packed = json.loads((cfg.ROOT / "tests/authorship/data/authorship-20261114-153013.config.json").read_text())
+    assert [k for k in legacy if flat[k] != packed[k]] == ["EVAL_ONLY", "NAMESPACES"]
+
+
+def test_release_config_records_the_release_run():
+    """release-20261114-153013.toml stands alone (no `extends`) and records every setting and table of the release.
+    It names sources since removed, so it is read without validation (cfg.load would refuse it)."""
+    with RELEASE.open("rb") as f:
+        assert "extends" not in tomllib.load(f)
+    release = cfg.read(RELEASE)
+    assert cfg.sources(release) == RELEASE_SOURCES
+    flat = json.loads(json.dumps(cfg.flat(release)))
+    packed = json.loads((cfg.ROOT / "tests/authorship/data/authorship-20261114-153013.config.json").read_text())
+    legacy = list(cfg.FLAT.values())
+    assert {k: flat[k] for k in legacy} == {k: packed[k] for k in legacy}  # every setting the release recorded
+    with pytest.raises(cfg.ConfigError, match="unknown sources"):
+        cfg.load(RELEASE)
 
 
 def test_sources_must_be_a_list_of_strings():
@@ -280,7 +293,8 @@ def test_source_names_must_be_declared(assignment, error):
 
 def test_every_config_loads():
     for path in sorted(cfg.CONFIGS.glob("*.toml")):
-        assert cfg.load(path)["name"]
+        if path != RELEASE:  # a historical record naming removed sources (test_release_config_records_the_release_run)
+            assert cfg.load(path)["name"]
 
 
 def test_type_check_allows_numbers_none_and_new_keys():

@@ -38,14 +38,8 @@ def test_config_is_notebook_01s_but_restricted():
         "SAMPLES_PER_CLASS": [16, 32, 64, 128, 256, 512, 1024, 2048],
         "SEEDS": [0, 1, 2, 3, 4],
         "NAME": None,
-        # notebook 01's list plus terminalbench_oracles: no source with a use_restriction is trained on
-        "EVAL_ONLY": [
-            "dataclaw_claude_code",
-            "lastraj_v3",
-            "scopejudge",
-            "terminalbench2_trajectories",
-            "terminalbench_oracles",
-        ],
+        # no source with a use_restriction is trained on
+        "EVAL_ONLY": ["dataclaw_claude_code", "scopejudge", "terminalbench2_trajectories"],
         "BASELINE": ["autoshell_v2", "sead_sft"],
     }
 

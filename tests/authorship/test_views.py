@@ -270,12 +270,11 @@ def test_max_ai_trajectories(data_dir):
 
 
 def test_matched_set(data_dir, monkeypatch):
-    monkeypatch.setattr(views, "SEED_ANSWERS", "hum")
     monkeypatch.setattr(views, "NL2BASH_PAIR", ["held"])
     _, commands, windows = views.build(CONFIG, data_dir)
-    expected = commands["source"].map({"hum": "stackexchange", "held": "nl2bash", "bot": "-"})
+    expected = commands["source"].map({"hum": "-", "held": "nl2bash", "bot": "-"})
     assert commands["matched_set"].fillna("-").tolist() == expected.tolist()
-    assert windows["matched_set"].isna().all()
+    assert windows["matched_set"].isna().all() and not windows["matched"].any()
 
 
 def test_a_table_in_both_data_dirs_is_refused(data_dir):

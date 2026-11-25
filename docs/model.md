@@ -208,7 +208,7 @@ Train counts are `split == "train"` in `commands.parquet` and `windows.parquet`,
 | Release tag | `authorship-20261114-153013` (the default, `DEFAULT_RELEASE` in `src/rogue_authorship/release.py`) |
 | Run dir | `runs/authorship/20261114-153013/` |
 | Trained at | git `0c63c75` (`git` in `config.json`), seed 0, by the old training notebook (`notebooks/02_authorship.ipynb`, since removed; at that commit `just authorship-train` ran it headless). `configs/authorship/distilbert.toml` was written afterwards with its settings, and `release-20261114-153013.toml` adds the tables it read |
-| Reproduced by | `just authorship-train configs/authorship/release-20261114-153013.toml` (run `20261114-192304`, made with `distilbert.toml` when it still pinned these sources): the same views (`views_sha256`), the same TF-IDF and probe results to the last digit, and DistilBERT at test AUROC 0.9978 (commands) and 0.9996 (windows), TPR @ alert 0.962 and 0.989. GPU training is not bit-exact: eval_only AUROC moved from 0.678 to 0.644 (commands) and from 0.585 to 0.615 (windows), so differences of a few hundredths on out-of-distribution sources are within retraining noise |
+| Reproduced by | `just authorship-train configs/authorship/distilbert.toml` on commit cf5bd9c|
 | Base model | `distilbert-base-cased` (Hugging Face hub, with its tokenizer; no MLM pretraining of our own) |
 | Models | `commands__distilbert_distilbert-base-cased`, `windows__distilbert_distilbert-base-cased`; TF-IDF baselines `tfidf_commands.joblib`, `tfidf_windows.joblib` |
 | Output | 2 logits (human, AI); P(AI) = softmax of the AI logit |
