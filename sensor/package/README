@@ -1,0 +1,44 @@
+ROGUE sensor for Linux lab hosts
+================================
+
+Captures the commands typed into bash and the strings given to `sh -c` / `bash -c`, redacts secrets on this host,
+and ships the redacted sessions to a ROGUE server, which scores them as human- or AI-written. Lab VMs and
+containers only.
+
+Requirements: Linux 6.6 or newer with BTF (/sys/kernel/btf/vmlinux), cgroup v2, systemd, root. Everything else
+(a Python runtime included) is in this package.
+
+Install and enroll (as root; the server's "Add host" dialog gives the one-time enrollment token):
+
+    sha256sum -c --ignore-missing SHA256SUMS
+    tar xzf rogue-sensor-<version>-linux-<arch>.tar.gz
+    sudo ./rogue-sensor-<version>/install.sh            # --lab-host for host-wide capture on a lab VM
+    sudo rogue-sensor enroll --server https://SERVER   # asks for the token without echo (or --token-stdin)
+    sudo rogue-sensor status
+
+The server must be https, or http on loopback. Plain http to another host (the dev stack's http://proxy:8080 from
+a lab container on its compose network) needs `install.sh --allow-insecure-http`. install.sh sets lab_host and
+allow_insecure_http from its flags on every run: re-running it without a flag turns that setting off.
+
+Day to day: `sudo rogue-sensor start|stop|restart|status|selftest`. Remove everything (units, /opt/rogue,
+/etc/rogue, the state directory with the spool and token, the users): `sudo rogue-sensor uninstall`, or
+`sudo /opt/rogue/uninstall.sh`. install.sh creates the users and groups rogue and rogue-capture and records
+them in /etc/rogue/accounts; it refuses to run if one of them already exists without that record, and
+uninstall.sh deletes only recorded accounts.
+
+Layout:
+  /opt/rogue/bin/rogue-capture       eBPF capture (systemd: rogue-capture.service, user rogue-capture, CAP_BPF and
+                                     CAP_PERFMON only, no network)
+  /opt/rogue/bin/rogue-sensor        the agent and CLI, on the bundled Python in /opt/rogue/python
+                                     (systemd: rogue-agent.service, user rogue, no capabilities)
+  /etc/rogue/sensor.toml             settings: scope, lab_host, socket, state_dir, allow_insecure_http (and server,
+                                     ca_file)
+  /var/lib/rogue/                    host token, cached server config and the spool (redacted text only), 0700
+  /run/rogue/capture.sock            capture to agent socket
+
+Scope: `scope = "cgroup:/"` captures the whole visible cgroup tree. In a container with a private cgroup namespace
+that is the container; on a real host it is the whole host, which rogue-capture refuses unless `lab_host = true`
+(install.sh --lab-host). Processes of the user rogue (the agent, and `rogue-sensor` commands it runs) are never
+captured; commands run as root, including `sudo rogue-sensor ...`, are.
+
+VERSION lists the package version, the capture protocol, the scrubber and the bundled Python.

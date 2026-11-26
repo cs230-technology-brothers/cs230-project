@@ -12,34 +12,29 @@ checkpoint.
 The model is saved as `<unit>__<name>/` (safetensors, tokenizer), which Predictor loads; score() is the one scoring
 loop of training-time evaluation and serving. The fine-tuning recipe's parts (finetune_sample, class_weights,
 weighted_loss, training_args, dev_auroc) are public so that a notebook can train with the same code as fit().
+
+The serving path (HFClassifier.load and score, tokenizer_for) imports only torch and the transformers model and
+tokenizer classes. The training-only packages (`datasets`, and `accelerate` through Trainer) are imported inside the
+functions that train, so a server image can leave them out (tests/authorship/test_predict.py blocks them).
 """
 
 from collections.abc import Sequence
 from pathlib import Path
+from typing import TYPE_CHECKING
 
 import numpy as np
 import pandas as pd
 import torch
-from datasets import Dataset, disable_progress_bars
 from torch.nn.functional import cross_entropy
-from transformers import (
-    AutoModelForSequenceClassification,
-    AutoTokenizer,
-    DataCollatorForLanguageModeling,
-    DataCollatorWithPadding,
-    DistilBertConfig,
-    DistilBertForMaskedLM,
-    PreTrainedTokenizerFast,
-    Trainer,
-    TrainingArguments,
-    set_seed,
-)
-from transformers.trainer_utils import get_last_checkpoint
+from transformers import AutoModelForSequenceClassification, AutoTokenizer, PreTrainedTokenizerFast
 
 from rogue_authorship import UNITS
 from rogue_authorship.models.base import HF_FILES, Model
 
-disable_progress_bars()
+if TYPE_CHECKING:
+    from datasets import Dataset
+    from transformers import TrainingArguments
+
 torch.set_float32_matmul_precision("high")  # TF32 for SetFit's fp32 training
 
 
@@ -82,7 +77,10 @@ def tokenizer_for(config: dict, run_dir: Path) -> PreTrainedTokenizerFast:
     return tokenizer
 
 
-def tokenized(tokenizer, texts, max_len: int, labels=None) -> Dataset:
+def tokenized(tokenizer, texts, max_len: int, labels=None) -> "Dataset":
+    from datasets import Dataset, disable_progress_bars
+
+    disable_progress_bars()
     data = {"text": list(texts)} | ({} if labels is None else {"label": list(labels)})
     return Dataset.from_dict(data).map(
         lambda b: tokenizer(b["text"], truncation=True, max_length=max_len), batched=True, remove_columns="text"
@@ -97,10 +95,23 @@ def encoder_state(config: dict, run_dir: Path) -> list[Path]:
 
 def encoder(config: dict, run_dir: Path) -> tuple[PreTrainedTokenizerFast, str]:
     """(tokenizer, the encoder to fine-tune): the hub model, or `mlm/` after MLM pretraining (done once per run)."""
+    from datasets import disable_progress_bars
+
+    disable_progress_bars()  # SetFit builds its datasets after calling this
     run_dir = Path(run_dir)
     tokenizer = tokenizer_for(config, run_dir)
     mlm_dir = run_dir / "mlm"
     if config["BASE_MODEL"] is None and not mlm_dir.exists():
+        from transformers import (
+            DataCollatorForLanguageModeling,
+            DistilBertConfig,
+            DistilBertForMaskedLM,
+            Trainer,
+            TrainingArguments,
+            set_seed,
+        )
+        from transformers.trainer_utils import get_last_checkpoint
+
         set_seed(config["SEED"])
         corpus = pd.read_parquet(run_dir / "pretrain_corpus.parquet")["text"]
         eval_texts = corpus.sample(frac=config["PRETRAIN_EVAL_FRAC"], random_state=config["SEED"])
@@ -176,9 +187,11 @@ def dev_auroc(prediction) -> dict[str, float]:
     return {"auroc": roc_auc_score(prediction.label_ids, logits[:, 1] - logits[:, 0])}
 
 
-def training_args(config: dict, output_dir: Path) -> TrainingArguments:
+def training_args(config: dict, output_dir: Path) -> "TrainingArguments":
     """Fine-tuning settings: FINETUNE_* epochs, batch size, LR and warmup, bf16, dev scored and a checkpoint saved
     each epoch, and the checkpoint with the best dev AUROC loaded at the end."""
+    from transformers import TrainingArguments
+
     return TrainingArguments(
         output_dir=str(output_dir),
         num_train_epochs=config["FINETUNE_EPOCHS"],
@@ -219,6 +232,9 @@ class HFClassifier(Model):
         return [*encoder_state(self.config, run_dir), Path(run_dir) / f"{self.unit}__{self.name}_checkpoints"]
 
     def fit(self, train: pd.DataFrame, dev: pd.DataFrame, run_dir: Path) -> None:
+        from transformers import DataCollatorWithPadding, Trainer, set_seed
+        from transformers.trainer_utils import get_last_checkpoint
+
         config, run_dir = self.config, Path(run_dir)
         tokenizer, model_dir = encoder(config, run_dir)
         # the classification head's init draws from the global RNG: seed here, so a model depends on its config only

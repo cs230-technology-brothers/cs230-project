@@ -1,0 +1,5 @@
+bin/
+.cache/
+bpf/vmlinux.h
+cmd/*/*_bpfel.go
+cmd/*/*_bpfel.o

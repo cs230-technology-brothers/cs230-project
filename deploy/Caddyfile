@@ -1,0 +1,101 @@
+# Caddy for the lab stack (architecture.md sections 8 and 9). Variables come from the proxy service's environment.
+# Plain HTTP only: TLS, where needed, is terminated outside compose (a cloud load balancer, ADR 0001).
+# Cloud deployments have no proxy: the load balancer and a response-headers policy take over these headers.
+{
+	auto_https off
+	# Unprivileged port inside the container; compose publishes ROGUE_HTTP_PORT to it.
+	http_port 8080
+}
+
+:8080 {
+	# Access log to stdout. Request headers (Authorization, Cookie, host tokens) are dropped altogether.
+	log {
+		output stdout
+		format filter {
+			wrap json
+			request>headers delete
+		}
+	}
+
+	# DNS rebinding guard: answer only for the expected Host values; nothing else is proxied. Each name is allowed with
+	# the published port and without a port (a TLS front or load balancer sends a portless Host); `proxy:8080` is for
+	# containers on the front network.
+	@badhost expression "!({http.request.hostport} in ['{$ROGUE_HOSTNAME}:{$ROGUE_HTTP_PORT:8080}', '{$ROGUE_HOSTNAME}', 'localhost:{$ROGUE_HTTP_PORT:8080}', 'localhost', '127.0.0.1:{$ROGUE_HTTP_PORT:8080}', '127.0.0.1', 'proxy:8080'])"
+	handle @badhost {
+		respond 421
+	}
+
+	# Page loads on another allowed Host (e.g. 127.0.0.1) go to the public URL: the api accepts login only from that
+	# origin, and the session cookie is per host. Only browser navigations; API, ingest and sensor traffic is never
+	# redirected. Without ROGUE_PUBLIC_URL (proxy tests) nothing matches.
+	@altorigin {
+		method GET HEAD
+		header Sec-Fetch-Mode navigate
+		expression "'{$ROGUE_PUBLIC_URL}' != '' && !('{$ROGUE_PUBLIC_URL}/'.contains('//' + {http.request.hostport} + '/'))"
+	}
+	handle @altorigin {
+		redir {$ROGUE_PUBLIC_URL}{uri} 308
+	}
+
+	header {
+		-Server
+		X-Content-Type-Options nosniff
+		Referrer-Policy no-referrer
+		Permissions-Policy "camera=(), microphone=(), geolocation=(), usb=(), payment=()"
+		Cross-Origin-Opener-Policy same-origin
+		Cross-Origin-Resource-Policy same-origin
+	}
+
+	# The size cap before the app's own: the compressed ingest limit (section 4).
+	handle /api/v1/ingest/* {
+		request_body {
+			max_size {$ROGUE_INGEST_MAX_BODY_KB:1024}KiB
+		}
+		reverse_proxy api:8000
+	}
+
+	handle /api/* {
+		request_body {
+			max_size 64KiB
+		}
+		reverse_proxy api:8000
+	}
+
+	handle /healthz {
+		reverse_proxy api:8000
+	}
+
+	handle /readyz {
+		reverse_proxy api:8000
+	}
+
+	# Sensor packages (section 8): public (they hold no secrets), read-only (GET and HEAD) and nothing else. The matcher
+	# is a whole-path allow-list: `SHA256SUMS` and `rogue-sensor-<version>-linux-<arch>.tar.gz`, one path segment, so no
+	# listing, no traversal (a decoded `/` or `..` cannot match), no other file. Anything else under /downloads is 404.
+	# The api serves the bytes (it opens with O_NOFOLLOW, so a symlink in dist/sensor is never served); Caddy's
+	# file_server follows symlinks and has no option to refuse them.
+	@downloads path /downloads /downloads/*
+	handle @downloads {
+		@artifact {
+			method GET HEAD
+			path_regexp ^/downloads/sensor/(?:SHA256SUMS|rogue-sensor-[0-9A-Za-z][0-9A-Za-z._+~-]{0,63}-linux-(?:arm64|amd64)\.tar\.gz)$
+		}
+		handle @artifact {
+			reverse_proxy api:8000
+		}
+		respond 404
+	}
+
+	# The SPA (web/ build). The hash is of the inline theme script in web/index.html (a test checks it). Hashed assets are
+	# immutable; every other path falls back to index.html for the client-side router.
+	handle {
+		header Content-Security-Policy "default-src 'none'; script-src 'self' 'sha256-HY0iZbWVQCk7SVFciUug70RTZZrJzBJQ8ymKpFHP4OU='; style-src 'self'; img-src 'self' data:; font-src 'self'; connect-src 'self'; manifest-src 'self'; base-uri 'none'; form-action 'self'; frame-ancestors 'none'; object-src 'none'"
+		header Cache-Control no-cache
+		@hashed path /assets/*
+		header @hashed Cache-Control "public, max-age=31536000, immutable"
+		@routes not path /assets/*
+		try_files @routes {path} /index.html
+		root * /srv/site
+		file_server
+	}
+}

@@ -87,7 +87,7 @@ The tables of `distilbert.toml`; each key is commented there:
 | `[setfit]` | `n` (windows per class), `batch_size`, `body_lr`, `iterations` |
 | `[audit]` | `n_boot`, `k` (session prefix lengths) |
 
-> **The served model name.** `rogue_authorship.MODEL` is `"distilbert_distilbert-base-cased"`, the name of `hf_classifier` on that hub model. Releases record their served models (`SERVE_NAMES`, `SERVE_FILES` in `config.json`) and `Predictor` loads those. A run with another encoder or `serve` kind can be packed and used with `just authorship-predict`; the planned server (a later PR) is expected to look up `MODEL` for calibration, so serve such a run only once it reads `SERVE_NAMES`. `serve` must name a kind with one model per unit that has files to ship (`hf_classifier` or `tfidf`, not `probes` or `setfit`), and `Predictor(serving=True)`, the mode meant for the server, loads only pickle-free kinds (`Model.pickle_free`: `hf_classifier`), never joblib or SetFit pickles.
+> **The served model name.** `rogue_authorship.MODEL` is `"distilbert_distilbert-base-cased"`, the name of `hf_classifier` on that hub model. Releases record their served models (`SERVE_NAMES`, `SERVE_FILES` in `config.json`) and `Predictor` loads those. A run with another encoder or `serve` kind can be packed and used with `just authorship-predict`; the server's calibration recipe (`src/rogue_server/calibration`) looks up `MODEL`, so serve such a run only once it reads `SERVE_NAMES`. `serve` must name a kind with one model per unit that has files to ship (`hf_classifier` or `tfidf`, not `probes` or `setfit`), and `Predictor(serving=True)`, the mode meant for the server, loads only pickle-free kinds (`Model.pickle_free`: `hf_classifier`), never joblib or SetFit pickles.
 
 ## Stages
 
@@ -123,7 +123,7 @@ One module, one registry entry, one config: subclass `models.base.Model` (`names
 | Path | What | In a release? |
 |---|---|---|
 | `config.resolved.toml` | The config as run (extends, `--smoke` and `--set` applied) | no |
-| `config.json` | Its flat UPPER_CASE keys (as the old training notebook wrote them; releases and `Predictor` read them, as the planned server will), plus `git` and `code_sha256` (of the session that created the run; resuming keeps them), `SCRUBBER_VERSION`, `sources`, `data_sha256`, `masks`, `SERVE_NAMES`, `SERVE_FILES` | yes |
+| `config.json` | Its flat UPPER_CASE keys (as the old training notebook wrote them; releases and `Predictor` read them, as the server does), plus `git` and `code_sha256` (of the session that created the run; resuming keeps them), `SCRUBBER_VERSION`, `sources`, `data_sha256`, `masks`, `SERVE_NAMES`, `SERVE_FILES` | yes |
 | `meta.json` | git sha, code and data hashes (the first session's), the views' hash, seed, host, and every session's argv, stages, start and end time, git sha, dirty flag and code hash | no |
 | `commands.parquet`, `windows.parquet`, `sequences.parquet`, `pretrain_corpus.parquet` | Training views | no (text from sources we may not redistribute) |
 | `results.csv` | One row per (unit, model, subset): metrics and the dev thresholds `t_f1`, `t_fpr` | yes |
@@ -149,7 +149,7 @@ Runs trained by the old training notebook (`notebooks/02_authorship.ipynb`, sinc
 
 ## Rebuilding views for an existing run
 
-Releases don't ship the views. To browse a pulled run's held-out rows (or, once the server lands, calibrate it from `commands.parquet`), rebuild them from your raw tables:
+Releases don't ship the views. To browse a pulled run's held-out rows (or calibrate it from `commands.parquet` with `just server-calibrate`), rebuild them from your raw tables:
 
 ```bash
 just data                                    # raw tables for every source in config["sources"]

@@ -1,0 +1,504 @@
+/* App frame and the shared controls (DESIGN.md: Layout, Components). */
+.app-header {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) auto;
+  grid-template-areas: "brand nav end";
+  align-items: center;
+  gap: var(--sp-2) var(--sp-6);
+  padding: var(--sp-2) var(--sp-5);
+  background: var(--surface);
+  border-top: 4px solid var(--cardinal);
+  border-bottom: 1px solid var(--divider);
+}
+.wordmark {
+  grid-area: brand;
+}
+.app-nav {
+  grid-area: nav;
+  min-width: 0;
+}
+.header-end {
+  grid-area: end;
+  display: flex;
+  align-items: center;
+  gap: var(--sp-2);
+}
+
+.icon {
+  width: 1.125rem;
+  height: 1.125rem;
+  flex: none;
+}
+
+.wordmark {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.25rem;
+  min-height: 2rem;
+  color: var(--brand);
+  text-decoration: none;
+}
+.wm-text {
+  font-family: var(--font-wordmark);
+  font-weight: 600;
+  font-size: 1.375rem;
+  line-height: 1;
+  letter-spacing: -0.005em;
+}
+.wm-trace {
+  width: 2.5rem;
+  height: 1.25rem;
+}
+.wm-rule {
+  stroke: var(--text-2);
+  stroke-width: 1;
+  stroke-dasharray: 2 2;
+}
+.wm-pen {
+  fill: none;
+  stroke: var(--brand);
+  stroke-width: 1.75;
+  stroke-linecap: round;
+}
+
+.app-nav ul {
+  display: flex;
+  gap: var(--sp-1);
+}
+.app-nav a {
+  display: inline-flex;
+  align-items: center;
+  min-height: 2rem;
+  padding: 0 var(--sp-2h);
+  color: var(--text-2);
+  white-space: nowrap;
+  border-radius: var(--r-sm);
+  text-decoration: none;
+}
+.app-nav a:hover {
+  color: var(--text);
+  background: var(--hover-bg);
+}
+.app-nav a[aria-current="page"] {
+  color: var(--text);
+  font-weight: 600;
+  box-shadow: inset 0 -2px 0 var(--brand);
+  border-radius: 4px 4px 0 0;
+}
+
+/* Icon-only button (theme toggle) and its tooltip. The tooltip sits inside the wrapper so it stays
+   open while the pointer moves onto it, and Escape dismisses it (WCAG 1.4.13). */
+.icon-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: var(--control-h);
+  height: var(--control-h);
+  padding: 0;
+  color: var(--text-2);
+  background: transparent;
+  border: 1px solid transparent;
+  border-radius: var(--r-sm);
+  cursor: pointer;
+}
+.icon-btn:hover {
+  color: var(--text);
+  background: var(--hover-bg);
+}
+.bell {
+  position: relative;
+  text-decoration: none;
+}
+.bell__n {
+  position: absolute;
+  top: 0;
+  right: 0;
+  min-width: 1.125rem;
+  padding: 0 var(--sp-1);
+  font-size: var(--fs-sm);
+  font-weight: 700;
+  line-height: 1.125rem;
+  text-align: center;
+  font-variant-numeric: tabular-nums;
+  color: var(--bg);
+  background: var(--text);
+  border-radius: 999px;
+}
+.tip-wrap {
+  position: relative;
+  display: inline-flex;
+}
+.tip {
+  position: absolute;
+  right: 0;
+  top: calc(100% + var(--sp-1h));
+  z-index: 20;
+  display: grid;
+  gap: var(--sp-0);
+  width: max-content;
+  max-width: 16rem;
+  padding: var(--sp-1h) var(--sp-2h);
+  font-size: var(--fs-sm);
+  line-height: 1.35;
+  color: var(--text);
+  background: var(--elevated);
+  border: 1px solid var(--divider);
+  border-radius: var(--r-md);
+  box-shadow: var(--shadow-overlay);
+}
+.tip__sub {
+  color: var(--text-2);
+}
+
+.user-menu {
+  position: relative;
+}
+.user-menu summary {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--sp-1h);
+  min-height: var(--control-h);
+  padding: 0 var(--sp-2);
+  color: var(--text-2);
+  border: 1px solid transparent;
+  border-radius: var(--r-sm);
+  cursor: pointer;
+  font-size: var(--fs-sm);
+  list-style: none;
+}
+.user-menu summary::-webkit-details-marker {
+  display: none;
+}
+.user-menu summary:hover,
+.user-menu[open] summary {
+  color: var(--text);
+  background: var(--hover-bg);
+}
+.user-menu__chev {
+  width: 0.875rem;
+  height: 0.875rem;
+}
+.user-menu__panel {
+  position: absolute;
+  right: 0;
+  top: calc(100% + var(--sp-1));
+  z-index: 10;
+  width: 17rem;
+  max-width: calc(100vw - 1.5rem);
+  display: grid;
+  padding: var(--sp-1) 0;
+  background: var(--elevated);
+  border: 1px solid var(--divider);
+  border-radius: var(--r-lg);
+  box-shadow: var(--shadow-overlay);
+}
+.menu-section {
+  display: grid;
+  gap: var(--sp-1h);
+  padding: var(--sp-2) var(--sp-3);
+}
+.menu-section + .menu-section {
+  border-top: 1px solid var(--divider);
+}
+.user-menu__who {
+  gap: var(--sp-0);
+  font-size: var(--fs-md);
+  overflow-wrap: anywhere;
+}
+.user-menu__role {
+  font-size: var(--fs-sm);
+  color: var(--text-2);
+}
+.menu-k {
+  font-size: var(--fs-sm);
+  font-weight: 600;
+  color: var(--text-2);
+}
+.menu-item {
+  display: flex;
+  align-items: center;
+  gap: var(--sp-2);
+  min-height: var(--control-h);
+  padding: 0 var(--sp-2);
+  margin: 0 calc(-1 * var(--sp-2));
+  width: calc(100% + 2 * var(--sp-2));
+  color: var(--text);
+  text-align: left;
+  text-decoration: none;
+  background: transparent;
+  border: 0;
+  border-radius: var(--r-sm);
+  cursor: pointer;
+}
+.menu-item:hover {
+  background: var(--hover-bg);
+}
+.menu-item .icon {
+  color: var(--text-2);
+}
+.menu-model {
+  display: grid;
+  gap: var(--sp-0);
+  font-size: var(--fs-sm);
+  color: var(--text-2);
+  text-decoration: none;
+}
+.menu-model:hover .menu-model__name {
+  text-decoration: underline;
+}
+.menu-model__name {
+  color: var(--text);
+}
+.menu-model__warn {
+  color: var(--sev-high);
+  font-weight: 600;
+}
+
+/* Three-way theme choice inside the user menu */
+.theme-choice {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  border: 1px solid var(--control);
+  border-radius: var(--r-sm);
+  overflow: hidden;
+}
+.theme-choice label {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: var(--sp-1);
+  min-height: var(--control-h);
+  font-size: var(--fs-sm);
+  color: var(--text-2);
+  cursor: pointer;
+}
+.theme-choice label + label {
+  border-left: 1px solid var(--divider);
+}
+.theme-choice label:hover {
+  color: var(--text);
+  background: var(--hover-bg);
+}
+.theme-choice label:has(input:checked) {
+  color: var(--text);
+  font-weight: 600;
+  background: var(--sel-bg);
+  box-shadow: inset 0 -2px 0 var(--brand);
+}
+.theme-choice label:has(input:focus-visible) {
+  outline: var(--focus-ring);
+  outline-offset: -2px;
+  z-index: 1;
+}
+.theme-choice input {
+  position: absolute;
+  inset: 0;
+  margin: 0;
+  opacity: 0;
+  cursor: pointer;
+}
+.theme-choice .icon {
+  width: 0.9375rem;
+  height: 0.9375rem;
+}
+
+main {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 1.25rem;
+  padding: 0 1.25rem 2rem;
+}
+main:focus {
+  outline: none;
+}
+
+.section-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 0.25rem 1rem;
+  padding: 1rem 0 0.5rem;
+}
+.section-head h1 {
+  font-size: 1.5rem;
+  line-height: 1.2;
+  font-weight: 700;
+}
+.meta {
+  font-size: var(--fs-sm);
+  color: var(--text-2);
+}
+
+.panel {
+  background: var(--surface);
+  border: 1px solid var(--divider);
+  border-radius: 6px;
+}
+.empty {
+  padding: 0.5rem 0.75rem;
+  color: var(--text-2);
+  border: 1px dashed var(--divider);
+  border-radius: 4px;
+}
+
+/* Buttons. Secondary (.btn) is the default; one primary per view, danger only for destructive acts,
+   ghost for low-emphasis actions inside menus and toolbars. */
+.btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: var(--sp-1h);
+  min-height: var(--control-h);
+  padding: 0 var(--sp-3);
+  color: var(--text);
+  font-weight: 500;
+  text-decoration: none;
+  background: transparent;
+  border: 1px solid var(--control);
+  border-radius: var(--r-sm);
+  cursor: pointer;
+}
+.btn:hover {
+  background: var(--hover-bg);
+}
+.btn:active {
+  background: var(--sel-bg);
+}
+.btn .icon {
+  width: 1rem;
+  height: 1rem;
+}
+.btn--primary {
+  color: var(--on-primary);
+  font-weight: 600;
+  background: var(--primary-bg);
+  border-color: var(--primary-bg);
+}
+.btn--primary:hover,
+.btn--primary:active {
+  background: var(--primary-hover);
+  border-color: var(--primary-hover);
+}
+.btn--danger {
+  color: var(--danger);
+  border-color: var(--danger);
+}
+.btn--danger:hover,
+.btn--danger:active {
+  background: var(--danger-tint);
+}
+.btn--ghost {
+  border-color: transparent;
+}
+.btn[disabled],
+.btn[aria-disabled="true"] {
+  color: var(--text-2);
+  background: transparent;
+  border-color: var(--divider);
+  cursor: default;
+}
+
+/* Forms: login and password change */
+.auth {
+  width: min(100%, 24rem);
+  margin: 2rem auto 0;
+  padding: 1rem 1.25rem 1.25rem;
+}
+.auth h1 {
+  font-size: 1.25rem;
+  line-height: 1.25;
+  font-weight: 700;
+  margin-bottom: 0.5rem;
+}
+.auth p {
+  font-size: var(--fs-sm);
+  line-height: 1.5;
+  color: var(--text-2);
+}
+.form {
+  display: grid;
+  gap: 0.75rem;
+  margin-top: 1rem;
+}
+.field {
+  display: grid;
+  gap: 0.25rem;
+}
+.field label {
+  font-size: var(--fs-sm);
+  font-weight: 600;
+}
+.field input {
+  min-height: 2rem;
+  padding: 0 0.5rem;
+  background: var(--bg);
+  border: 1px solid var(--control);
+  border-radius: 4px;
+}
+.field__hint {
+  font-size: var(--fs-sm);
+  color: var(--text-2);
+}
+.notice {
+  padding: 0.5rem 0.75rem;
+  color: var(--text);
+  border: 1px solid var(--control);
+  border-radius: var(--r-sm);
+  font-size: var(--fs-sm);
+  overflow-wrap: anywhere;
+}
+.notice--warn {
+  border-color: var(--sev-medium);
+}
+.notice__head {
+  display: flex;
+  align-items: flex-start;
+  gap: var(--sp-1h);
+}
+.notice--warn .notice__head .icon {
+  flex: none;
+  margin-top: 0.125rem;
+  color: var(--sev-medium);
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .btn,
+  .icon-btn,
+  .menu-item,
+  .user-menu summary,
+  .app-nav a,
+  .theme-choice label {
+    transition:
+      background-color 140ms ease-out,
+      border-color 140ms ease-out,
+      color 140ms ease-out;
+  }
+}
+
+/* Narrow: two rows, wordmark and icons on top, the nav scrolls sideways underneath. */
+@media (max-width: 40rem) {
+  .app-header,
+  main {
+    padding-left: var(--sp-3);
+    padding-right: var(--sp-3);
+  }
+  .app-header {
+    grid-template-columns: minmax(0, 1fr) auto;
+    grid-template-areas:
+      "brand end"
+      "nav nav";
+    gap: var(--sp-1) var(--sp-2);
+    padding-top: var(--sp-1h);
+    padding-bottom: 0;
+  }
+  .app-nav {
+    margin: 0 calc(-1 * var(--sp-3));
+    padding: 0 var(--sp-2) var(--sp-0);
+    overflow-x: auto;
+    scrollbar-width: none;
+  }
+  .user-menu__email {
+    display: none;
+  }
+}

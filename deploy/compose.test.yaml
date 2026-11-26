@@ -1,0 +1,33 @@
+# The throwaway Postgres the server's DB tests run against: `just server-test`, and the `server-db` CI job's twin.
+# A file of its own, so it needs none of the stack's required variables (no deploy/.env), and its credentials are
+# dev-only constants that are never the stack's. Data is in tmpfs; the port is loopback only.
+name: rogue-test
+
+services:
+  db-test:
+    image: postgres:17.11-bookworm
+    command:
+      - postgres
+      - -c
+      - log_statement=none
+      - -c
+      - log_parameter_max_length=0
+      - -c
+      - log_parameter_max_length_on_error=0
+      - -c
+      - log_min_duration_statement=-1
+    environment:
+      POSTGRES_USER: rogue_test
+      POSTGRES_DB: rogue_test
+      POSTGRES_PASSWORD: dev-only-test-password
+    ports:
+      - "127.0.0.1:55432:5432"
+    tmpfs: [/var/lib/postgresql/data]
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U \"$$POSTGRES_USER\" -d \"$$POSTGRES_DB\""]
+      interval: 2s
+      timeout: 3s
+      retries: 30
+    cap_drop: [ALL]
+    cap_add: [CHOWN, SETUID, SETGID, DAC_OVERRIDE, FOWNER]
+    security_opt: [no-new-privileges:true]

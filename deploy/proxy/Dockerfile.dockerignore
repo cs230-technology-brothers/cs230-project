@@ -1,0 +1,17 @@
+# Build context of deploy/proxy/Dockerfile (the repository root): only web/ and the Caddyfile.
+*
+!web
+!deploy/Caddyfile
+web/node_modules
+web/dist
+web/.npm
+web/e2e
+web/playwright-report
+web/test-results
+.env
+.env.*
+!.env.example
+**/.env
+**/.env.*
+!**/.env.example
+secrets/
