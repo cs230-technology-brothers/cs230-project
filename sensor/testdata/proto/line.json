@@ -1,0 +1,1 @@
+{"type":"line","ts":8000000000,"start_ns":1500000000,"cgroup_id":4242,"pid":700,"tgid":700,"has_tty":true,"truncated":false,"text":"echo cont \\"}

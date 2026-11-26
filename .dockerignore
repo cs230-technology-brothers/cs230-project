@@ -1,0 +1,27 @@
+# Build context of deploy/Dockerfile: only pyproject.toml, uv.lock, README.md and src/ are needed.
+.git
+.github
+.venv
+.env
+.env.*
+!.env.example
+**/.env
+**/.env.*
+!**/.env.example
+.pytest_cache
+.ruff_cache
+**/__pycache__
+**/*.py[cod]
+data
+runs
+notebooks
+docs
+tests
+deploy
+# the sensor's Go caches and built packages (sensor/.cache can hold gigabytes)
+sensor
+dist
+web/node_modules
+**/*.log
+**/*.parquet
+**/*.tar.gz

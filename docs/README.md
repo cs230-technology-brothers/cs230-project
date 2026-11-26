@@ -25,6 +25,7 @@ You don't need the datasets or a GPU for this. Without a GPU, scoring runs on th
 | [usage.md](usage.md) | `just authorship-predict`, what the output columns mean, how pasted text is split into commands, notebook 02, and the Python API |
 | [training.md](training.md) | How to train a run from a TOML config (`just authorship-train`), stages, the run dir layout, seeds, rebuilding views, and the Liu & Buford replication |
 | [releases.md](releases.md) | How models are shared through GitHub releases: pulling, publishing, integrity checks and troubleshooting |
+| [design/architecture.md](design/architecture.md) | The ROGUE lab prototype: sensor, server and web app, with its ADRs under [design/adr/](design/adr/README.md). Sensor wire format: [design/capture-proto.md](design/capture-proto.md) |
 
 ## Where things live
 
