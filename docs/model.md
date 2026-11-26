@@ -207,7 +207,6 @@ Train counts are `split == "train"` in `commands.parquet` and `windows.parquet`,
 |---|---|
 | Release tag | `authorship-20261114-153013` (the default, `DEFAULT_RELEASE` in `src/rogue_authorship/release.py`) |
 | Run dir | `runs/authorship/20261114-153013/` |
-| Reproduced by | `just authorship-train configs/authorship/distilbert.toml` on commit `cf5bd9c`|
 | Base model | `distilbert-base-cased` (Hugging Face hub, with its tokenizer; no MLM pretraining of our own) |
 | Models | `commands__distilbert_distilbert-base-cased`, `windows__distilbert_distilbert-base-cased`; TF-IDF baselines `tfidf_commands.joblib`, `tfidf_windows.joblib` |
 | Output | 2 logits (human, AI); P(AI) = softmax of the AI logit |
