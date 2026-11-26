@@ -5,32 +5,28 @@ default:
 lab:
     uv run --group authorship --group notebooks jupyter lab
 
+# Python only, no Docker needed; web/ and sensor/ have `just web-format` and `just sensor-format`
 format:
     uv run ruff format
-    just web-format
-    just sensor-format
 
 # A notebook with outputs or execution counts fails (`just nb-strip` fixes it): outputs can hold data/local text
-# ruff format check, ruff check, ty, the notebook strip check, web/ (tsc, ESLint, Prettier) and sensor/ (gofmt, go
-# vet); web/ and sensor/ run in containers, so this needs Docker and fails without it
+# ruff format check, ruff check, ty and the notebook strip check; no Docker needed. web/ (tsc, ESLint, Prettier) and
+# sensor/ (gofmt, go vet) run in containers: `just web-lint` and `just sensor-lint`
 lint:
     uv run ruff format --check
     uv run ruff check
     uv run --group authorship --group notebooks --group server ty check
     uv run nbstripout --keep-id --extra-keys metadata.language_info --verify notebooks/*.ipynb
-    just web-lint
-    just sensor-lint
 
 # Strip outputs, execution counts and all notebook metadata but kernelspec from notebooks/*.ipynb, in place
 nb-strip:
     uv run nbstripout --keep-id --extra-keys metadata.language_info notebooks/*.ipynb
 
-# Run all tests: pytest with the authorship and server groups (tests/sensor and tests/lab included; the database tests
-# skip without a database, `just server-test` runs them), then web/'s Vitest and sensor/'s Go tests (both need Docker)
+# Run the Python tests with the authorship and server groups (tests/sensor and tests/lab included; the database tests
+# skip without a database, `just server-test` runs them). web/'s Vitest and sensor/'s Go tests need Docker:
+# `just web-test` and `just sensor-test`
 test:
     uv run --group authorship --group server pytest
-    just web-test
-    just sensor-test
 
 # Download the pinned raw files for the given sources (default: all) into data/raw/
 data-fetch *ids:
@@ -103,7 +99,7 @@ models-publish tag:
 
 # --- Web app: the lab server (src/rogue_server/, compose in deploy/) and the analyst UI (web/) -----------------------
 # The host has no Node: every npm/node command runs in a container through web/scripts/node.sh (see web/README.md), so
-# `just lint` and `just test` need a Docker daemon and fail without one.
+# the web-* recipes need a Docker daemon and fail without one.
 
 # Write deploy/.env with random secrets (production mode); re-running keeps existing values, --force rotates all
 stack-env *args:
