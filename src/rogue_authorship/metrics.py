@@ -23,7 +23,7 @@ REPORT = {
     "dev": ["auroc", "ap", "macro_f1", "tpr@fpr"],
     "test": ["auroc", "ap", "macro_f1", "tpr@fpr"],
     "test_matched": ["auroc", "ap", "macro_f1", "tpr@fpr"],
-    "eval_only": ["auroc", "tpr@fpr", "fpr@fpr"],  # it holds both labels: a pooled flagged share hides the humans
+    "eval_only": ["auroc", "tpr@fpr"],  # AI only now: its humans are test's, so an FPR would repeat test's
 }
 
 
