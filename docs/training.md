@@ -20,7 +20,7 @@ just models-pack <run>             # a run name or dir; then see releases.md
 
 - `data/index/<source>.json` pins each raw table's sha256. If `git diff data/index` shows a change, an upstream download moved and your run will not match ours; check the source's notes in `data/SOURCES.md`.
 - **Which tables a run reads.** `distilbert.toml` and `smoke.toml` have `data.sources = "none"`: a run reads every table in `data/processed/` and `data/local/` except `baseline`'s, and records what it found in `config.json`'s `sources`; a missing source is then skipped, except an `eval_only` one, which is an error (as is one whose table has no usable rows): its sessions pull the components they link to into test, so without it the split changes. So on a clone without a `lastraj_v3` table a `distilbert.toml` run stops until `just data` builds it (its fetch currently fails, issue #60). A smoke run (`data.smoke = true`) prints the missing `eval_only` source as left out and goes on, since smoke numbers mean nothing. `release-20261114-153013.toml` names the release's 22 sources in `data.sources`, so it rebuilds the release's views even when more tables exist (views_sha256 `7929ae125b7b1f05`); a listed source without a table, or whose table has no usable rows, is an error. A config that names its sources may leave an `eval_only` source out on purpose, as that one leaves out `lastraj_v3`; that is printed. Use it to rebuild or resume the release, not for new runs: without `lastraj_v3` the split keeps LinuxArena sessions linked to it in train and dev ([model.md](model.md#data)).
-- **Hardware.** Views, probes, TF-IDF and the audit run on the CPU. `hf_classifier` and `setfit` need a CUDA GPU with bf16 (Ampere or newer). Measured as macOS's peak memory footprint (`/usr/bin/time -l`) on a 24 GB Apple M4 Pro laptop, with the probes and TF-IDF on 22 sources' full tables (not the release's views: 4.34M rows loaded with `max_ai_trajectories` = 20k per AI source, 2.45M commands, 1.62M of them train): building the views peaks at 9.8 GB (1.2 min), `baselines`, which fits TF-IDF on all train commands, not on a sample, at 11.4 GB (1.6 min for commands and 0.5 min for windows), `evaluate` at 3.7 GB (under 1 min; 4.3 GB in one of five runs) and the audit at 9.1 GB (7 min). That is with macOS's default allocator, which keeps freed large blocks in the footprint; with `MallocLargeCache=0`, which returns them at once, the views peak at 6.0 GB, `baselines` at 6.7 GB, `evaluate` at 2.5 GB and the audit at 6.3 GB (7 min). The GPU stages were not re-measured. Plan for 24 GB of RAM, and don't run several builds or runs in parallel.
+- **Hardware.** Views, probes, TF-IDF and the audit run on the CPU. `hf_classifier` and `setfit` need a CUDA GPU with bf16 (Ampere or newer). `char_cnn` trains on CUDA, Apple's MPS or the CPU, and scores on the CPU. Measured as macOS's peak memory footprint (`/usr/bin/time -l`) on a 24 GB Apple M4 Pro laptop, with the probes and TF-IDF on 22 sources' full tables (not the release's views: 4.34M rows loaded with `max_ai_trajectories` = 20k per AI source, 2.45M commands, 1.62M of them train): building the views peaks at 9.8 GB (1.2 min), `baselines`, which fits TF-IDF on all train commands, not on a sample, at 11.4 GB (1.6 min for commands and 0.5 min for windows), `evaluate` at 3.7 GB (under 1 min; 4.3 GB in one of five runs) and the audit at 9.1 GB (7 min). That is with macOS's default allocator, which keeps freed large blocks in the footprint; with `MallocLargeCache=0`, which returns them at once, the views peak at 6.0 GB, `baselines` at 6.7 GB, `evaluate` at 2.5 GB and the audit at 6.3 GB (7 min). The GPU stages were not re-measured. Plan for 24 GB of RAM, and don't run several builds or runs in parallel.
 
 ## Walkthrough: what a run does
 
@@ -72,6 +72,7 @@ All are `uv run --group authorship python -m rogue_authorship <command>` wrapped
 | `distilbert.toml` | The template for new runs: the release's settings, reading every table found |
 | `release-20261114-153013.toml` | `extends = "distilbert.toml"` with the 22 sources run `20261114-153013` read: rebuilds the default release |
 | `smoke.toml` | `extends = "distilbert.toml"` with the smoke settings |
+| `char_cnn.toml` | `extends = "release-20261114-153013.toml"`: the byte-level CNN ([below](#small-byte-level-networks-char_cnn)) with the probes and TF-IDF, on the release's views |
 | `liu_buford.toml`, `liu_buford_smoke.toml` | The Liu & Buford replication |
 
 The tables of `distilbert.toml`; each key is commented there:
@@ -89,7 +90,9 @@ The tables of `distilbert.toml`; each key is commented there:
 | `[setfit]` | `n` (windows per class), `batch_size`, `body_lr`, `iterations` |
 | `[audit]` | `n_boot`, `k` (session prefix lengths) |
 
-> **The served model name.** `rogue_authorship.MODEL` is `"distilbert_distilbert-base-cased"`, the name of `hf_classifier` on that hub model. Releases record their served models (`SERVE_NAMES`, `SERVE_FILES` in `config.json`) and `Predictor` loads those. A run with another encoder or `serve` kind can be packed and used with `just authorship-predict`; the server's calibration recipe (`src/rogue_server/calibration`) looks up `MODEL`, so serve such a run only once it reads `SERVE_NAMES`. `serve` must name a kind with one model per unit that has files to ship (`hf_classifier` or `tfidf`, not `probes` or `setfit`), and `Predictor(serving=True)`, the mode meant for the server, loads only pickle-free kinds (`Model.pickle_free`: `hf_classifier`), never joblib or SetFit pickles.
+A kind with a table of its own (`[char_cnn]` in `char_cnn.toml`) checks that table in `Model.check_config`, since `distilbert.toml` has no reference for it.
+
+> **The served model name.** `rogue_authorship.MODEL` is `"distilbert_distilbert-base-cased"`, the name of `hf_classifier` on that hub model. Releases record their served models (`SERVE_NAMES`, `SERVE_FILES` in `config.json`) and `Predictor` loads those. A run with another encoder or `serve` kind can be packed and used with `just authorship-predict`; the server's calibration recipe (`src/rogue_server/calibration`) looks up `MODEL`, so serve such a run only once it reads `SERVE_NAMES`. `serve` must name a kind with one model per unit that has files to ship (`hf_classifier`, `char_cnn` or `tfidf`, not `probes` or `setfit`), and `Predictor(serving=True)`, the mode meant for the server, loads only pickle-free kinds (`Model.pickle_free`: `hf_classifier`, `char_cnn`), never joblib or SetFit pickles.
 
 ## Stages
 
@@ -99,7 +102,7 @@ The tables of `distilbert.toml`; each key is commented there:
 |---|---|---|
 | `views` | `views.py` | Load every built source with `author` human or ai (no `baseline` sources, unrun keystrokes, canaries, program input or key presses); scrub, mask, normalize (`text.clean`, see [model.md § Cleaning](model.md#cleaning)); split linked trajectories (shared group, task, one-command text, SWE instance) by a hash of `salt` into train/dev/test, `eval_only` sources into their own split; build `commands` and `windows` and deduplicate them. Writes `commands.parquet`, `windows.parquet`, `sequences.parquet` (held-out commands in order, for the audit) and `pretrain_corpus.parquet`. |
 | `baselines` | `models/probes.py`, `models/tfidf.py` | One-feature probes with no fitting (`length`, `sandbox`, `heredoc`, `comment`, `lines`) and hashed character n-gram TF-IDF + class-balanced logistic regression (`tfidf_<unit>.joblib`) |
-| `models` | `models/hf_classifier.py`, `models/setfit.py` | Per unit, `AutoModelForSequenceClassification` on `encoder.base_model` (or a scratch tokenizer and MLM), class-weighted loss, best dev-AUROC epoch (`<unit>__distilbert_<tag>/`); SetFit on windows (`windows__setfit<n>_<tag>/`) |
+| `models` | `models/hf_classifier.py`, `models/setfit.py`, `models/char_cnn.py` | Per unit, `AutoModelForSequenceClassification` on `encoder.base_model` (or a scratch tokenizer and MLM), class-weighted loss, best dev-AUROC epoch (`<unit>__distilbert_<tag>/`); SetFit on windows (`windows__setfit<n>_<tag>/`); the byte-level CNN with the same sample, loss and epoch choice (`<unit>__<char_cnn.name>/`) |
 | `evaluate` | `metrics.py` | Dev thresholds (alert = at most `max_fpr` of dev's humans, balanced = best dev macro F1; [model.md § Thresholds](model.md#thresholds)), then every model on dev, test, matched test, eval-only and each held-out source → `predictions/`, `results.csv`, `results_long.csv` |
 | `audit` | `audit.py` | The shortcut audit (CPU), below |
 
@@ -116,7 +119,29 @@ The audit's sections (`--sections`), each written to `audit/`:
 
 ### Adding a model
 
-One module, one registry entry, one config: subclass `models.base.Model` (`names`, `fit(train, dev, run_dir)`, `load(run_dir)`, `score(texts)` → log-odds of AI, `files()`), add `"<kind>": "rogue_authorship.models.<module>:<Class>"` to `models.KINDS`, put the kind in a config's `[models] kinds` with its own `[<kind>]` table, and run it. Its rows appear in `results.csv` (`metrics.report(run_dir)` tabulates them).
+One module, one registry entry, one config: subclass `models.base.Model` (`names`, `fit(train, dev, run_dir)`, `load(run_dir)`, `score(texts)` → log-odds of AI, `files()`, and `check_config` for its own table), add `"<kind>": "rogue_authorship.models.<module>:<Class>"` to `models.KINDS`, put the kind in a config's `[models] kinds` with its own `[<kind>]` table, and run it. Its rows appear in `results.csv` (`metrics.report(run_dir)` tabulates them). `finetune_sample` and `class_weights` (`models/training.py`) give a new kind the transformers' training sample and loss weights without importing transformers. A new byte-level architecture needs no new kind: it is a `[char_cnn]` table (below), and a new layer type is one `nets.Layer` subclass in `models/nets.py` and its `LAYERS` entry.
+
+### Small byte-level networks (`char_cnn`)
+
+`models/char_cnn.py` trains, per unit, a network that `models/nets.py` builds from the `[char_cnn]` table, from scratch: no pretrained encoder and no tokenizer (text is its UTF-8 bytes, id = byte + 1, 0 is padding). The table holds the architecture and the training settings, each commented in `char_cnn.toml`:
+
+| Keys | What |
+|---|---|
+| `embed_dim`, `max_bytes` | Size of each byte's embedding; bytes read per text (text is already cut to `data.max_cmd_chars` or `max_window_chars` characters) |
+| `layers` | A list of layer tables applied in order, each `{ type = ..., <options> }`: `conv` (`widths`: odd kernel widths run in parallel and concatenated, `channels` each, `dilation`, `residual`, `norm`: layer norm, `activation`: `relu` or `gelu`, `dropout`), `downsample` (`size`: max over windows, shortening the sequence), `gru` (`hidden`, `bidirectional`, `dropout`), `attention` (`heads`, `ff`, `dropout`; one pre-norm transformer layer, no positions of its own) |
+| `pool`, `hidden`, `dropout` | How the sequence becomes one vector (any of `max`, `mean`, `attention`, concatenated); the head's hidden sizes before the 2 logits; the head's dropout |
+| `name` | The model's name in `results.csv` and its dir `<unit>__<name>/`: give each variant its own |
+| `epochs`, `batch_size`, `lr`, `warmup`, `patience`, `device` | AdamW (weight decay `train.weight_decay`) with a linear warmup over `warmup` of the steps, then linear decay; the epoch with the best dev AUROC is kept and training stops after `patience` epochs without a better one (0: never); `train.max_steps` caps the steps. `device`: `auto` trains on CUDA, else Apple's MPS, else the CPU; scoring runs on CUDA or the CPU |
+
+The sample and loss are the transformers': `finetune_sample` (`train.ai_per_human`) and `class_weights`. Every layer zeroes padded positions, so a text scores the same alone as in a batch (tested for every layer type). A typo in the table (an unknown key or layer option, an even width, `heads` that don't divide the channels) is refused when the config loads. Variants are configs, not code:
+
+```bash
+# a wider first layer, a third conv layer, a GRU on top
+just authorship-train configs/authorship/char_cnn.toml --set char_cnn.name=cnn_wide \
+  --set 'char_cnn.layers=[{type = "conv", widths = [3, 5, 7, 9], channels = 192}, {type = "conv", widths = [3], channels = 384, dilation = 2, residual = true, norm = true}, {type = "gru", hidden = 128}]'
+```
+
+or a config with `extends = "char_cnn.toml"` that replaces the keys it changes. A run of `char_cnn.toml` reads the release's 22 tables, so its views are the release's (`views_sha256` `7929ae125b7b1f05`) and its rows compare with the release's DistilBERT; `just authorship-compare` compares two such runs.
 
 ## Run dir layout
 
@@ -137,6 +162,7 @@ One module, one registry entry, one config: subclass `models.base.Model` (`names
 | `<unit>__distilbert_<tag>_checkpoints/`, `_log.csv` | Trainer checkpoints and log history | no |
 | `tokenizer/`, `mlm/`, `mlm_checkpoints/`, `mlm_log.csv` | Scratch tokenizer and MLM (`base_model = "none"` only) | no |
 | `windows__setfit<n>_<tag>/` | SetFit models | no |
+| `<unit>__<char_cnn.name>/`, `_log.csv` | The byte-level CNN (`model.safetensors`, `config.json`: its architecture) and its per-epoch log | the model dir when served |
 | `tfidf_commands.joblib`, `tfidf_windows.joblib` | Fitted TF-IDF pipelines | yes |
 | `audit/`, `plots/` | Shortcut audit tables and plots | no |
 

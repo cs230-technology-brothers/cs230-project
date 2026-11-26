@@ -13,6 +13,7 @@ KINDS = {
     "tfidf": "rogue_authorship.models.tfidf:Tfidf",
     "hf_classifier": "rogue_authorship.models.hf_classifier:HFClassifier",
     "setfit": "rogue_authorship.models.setfit:SetFit",
+    "char_cnn": "rogue_authorship.models.char_cnn:CharCNN",
 }
 SERVING_KIND = "hf_classifier"  # what runs without a recorded serving kind (all releases so far) serve
 

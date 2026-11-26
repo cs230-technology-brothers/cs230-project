@@ -176,7 +176,7 @@ def test_flat_reads_an_absent_serve_as_none():
 
 
 def test_registry():
-    assert set(models.KINDS) == {"probes", "tfidf", "hf_classifier", "setfit"}
+    assert set(models.KINDS) == {"probes", "tfidf", "hf_classifier", "setfit", "char_cnn"}
     for kind in models.KINDS:
         assert models.get(kind).kind == kind
     with pytest.raises(ValueError, match="unknown model kind"):
@@ -317,7 +317,7 @@ def test_served_kind_must_ship_a_model_per_unit(kind):
 
 
 def test_pickle_free_kinds():
-    assert {k for k in models.KINDS if models.get(k).pickle_free} == {"hf_classifier"}
+    assert {k for k in models.KINDS if models.get(k).pickle_free} == {"hf_classifier", "char_cnn"}
 
 
 def test_config_json_keeps_the_first_sessions_provenance(tmp_path):

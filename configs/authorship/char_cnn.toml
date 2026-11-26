@@ -1,0 +1,36 @@
+# `just authorship-train configs/authorship/char_cnn.toml`: a small byte-level CNN (models/char_cnn.py, models/nets.py)
+# per unit, on the release's 22 tables and settings, so its views are the release's (views_sha256 7929ae125b7b1f05)
+# and its results compare row for row with release authorship-20261114-153013. For a variant, write a config with
+# `extends = "char_cnn.toml"` that replaces [char_cnn] keys (a new name keeps runs apart), or use --set:
+#   just authorship-train configs/authorship/char_cnn.toml --set char_cnn.name=cnn_wide --set char_cnn.embed_dim=96
+extends = "release-20261114-153013.toml"
+name = "char_cnn"
+description = """A byte-level CNN per unit (embedding, parallel convolutions of widths 3, 5 and 7, max and mean \
+pooling, an MLP head), trained from scratch on the release's views with its fine-tuning sample, with the probes and \
+TF-IDF for comparison."""
+
+[models]
+kinds = ["probes", "tfidf", "char_cnn"]
+serve = "char_cnn"
+
+[char_cnn]
+name = "char_cnn" # the model's name in results.csv and its dir, <unit>__<name>/: name variants apart
+# the architecture (models/nets.py), saved with the weights
+embed_dim = 64 # per byte; text is UTF-8 bytes, no tokenizer
+max_bytes = 1024 # bytes read per text: commands are at most data.max_cmd_chars characters, windows max_window_chars
+# applied in order; types: conv (widths, channels, dilation, residual, norm, activation, dropout), downsample (size),
+# gru (hidden, bidirectional, dropout), attention (heads, ff, dropout)
+layers = [
+  { type = "conv", widths = [3, 5, 7], channels = 128, activation = "relu", dropout = 0.1 },
+  { type = "conv", widths = [3], channels = 384, dilation = 2, residual = true, norm = true, dropout = 0.1 },
+]
+pool = ["max", "mean"] # any of max, mean, attention; concatenated
+hidden = [128] # the head's hidden layers, before the 2 logits
+dropout = 0.2 # the head's
+# training: finetune_sample (train.ai_per_human), class-weighted cross-entropy, the epoch with the best dev AUROC is kept
+epochs = 10
+batch_size = 256
+lr = 2e-3 # AdamW, weight decay train.weight_decay
+warmup = 0.05 # share of steps of linear warmup, then linear decay to 0
+patience = 3 # stop after this many epochs without a better dev AUROC; 0: never
+device = "auto" # training: auto (CUDA, else Apple MPS, else CPU), cpu, mps or cuda; scoring runs on CUDA or the CPU
