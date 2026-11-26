@@ -99,7 +99,8 @@ def raw_files(config: dict, data_dir: Path) -> list[Path]:
         raise FileNotFoundError(f"no raw tables in {data_dir}/{{{','.join(DATA_DIRS)}}}/; {HELP}")
     if unknown := sorted(set(stems) - configs.source_ids()):
         raise ValueError(
-            f"These tables showed up in {data_dir}, but they have no configuration in rogue_data/sources/: {list(unknown)}. "
+            f"These tables showed up in {data_dir}, "
+            f"but they have no configuration in rogue_data/sources/: {list(unknown)}. "
             f"Were they downloaded from a now-obsolete source?"
         )
     return files
