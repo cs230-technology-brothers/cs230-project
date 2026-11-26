@@ -68,7 +68,7 @@ flowchart TB
     T["Shell text<br/>(command or 20-command window)"] --> CL["Cleaning<br/>masks, digits → 0, truncation"]
     CL --> BB["DistilBERT backbone<br/>(our MLM or distilbert-base-cased)"]
     BB --> H1["Head: keyword label<br/>normal / abnormal<br/>(replication, liu_buford.toml)"]
-    BB --> H2["Head: author label<br/>human / AI<br/>(distilbert.toml at cf5bd9c)"]
+    BB --> H2["Head: author label<br/>human / AI<br/>(distilbert.toml)"]
 ```
 
 | | Liu & Buford replication (notebook 01) | Authorship (released run) |
