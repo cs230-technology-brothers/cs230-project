@@ -295,7 +295,30 @@ The window model was not evaluated on a matched subset (`results.csv` has no win
 
 ## Small byte-level CNN (experimental)
 
-`char_cnn` (`configs/authorship/char_cnn.toml`, [training.md § Small byte-level networks](training.md#small-byte-level-networks-char_cnn)) asks whether a network about 100× smaller than DistilBERT, trained from scratch with no pretrained encoder and no tokenizer, can do the same job on a CPU. Per unit it reads the cleaned text as UTF-8 bytes (up to 1,024), embeds each byte (64 dimensions), applies parallel convolutions of widths 3, 5 and 7 (128 channels each), then a dilated width-3 convolution with a residual connection and layer norm (384 channels), takes the max and mean over positions, and classifies with a 128-unit MLP: 682k parameters, 2.7 MB in fp32, against 66M and 263 MB. It trains on DistilBERT's sample and loss (every human train row and at most 10 AI rows per human row, class-weighted cross-entropy), keeps the epoch with the best dev AUROC, and reads the release's 22 tables, so it is evaluated on the release's rows. The architecture is a list of layer tables in the config, so variants (widths, depth, dilation, downsampling, a GRU or attention layer on top) are config changes. Results: not trained yet.
+`char_cnn` (`configs/authorship/char_cnn.toml`, [training.md § Small byte-level networks](training.md#small-byte-level-networks-char_cnn)) asks whether a network about 100× smaller than DistilBERT, trained from scratch with no pretrained encoder and no tokenizer, can do the same job on a CPU. Per unit it reads the cleaned text as UTF-8 bytes (up to 1,024), embeds each byte (64 dimensions), applies parallel convolutions of widths 3, 5 and 7 (128 channels each), then a dilated width-3 convolution with a residual connection and layer norm (384 channels), takes the max and mean over positions, and classifies with a 128-unit MLP: 682k parameters, 2.7 MB in fp32, against 66M and 263 MB. It trains on DistilBERT's sample and loss (every human train row and at most 10 AI rows per human row, class-weighted cross-entropy), keeps the epoch with the best dev AUROC, and reads the release's 22 tables, so it is evaluated on the release's rows. The architecture is a list of layer tables in the config, so variants (widths, depth, dilation, downsampling, a GRU or attention layer on top) are config changes.
+
+**Results.** Runs `char_cnn-20261125` (seed 0), `char_cnn-20261125-seed1` and `-seed2`, trained on an Apple M4 Pro (MPS; about 23 min for commands and 5 min for windows per seed), all three on the release's views (`views_sha256` `7929ae125b7b1f05`), so every row is the release's. Mean over the 3 seeds (± their standard deviation), against the release's DistilBERT and TF-IDF (one run each):
+
+| | char_cnn (3 seeds) | DistilBERT | TF-IDF |
+|---|---|---|---|
+| Commands test AUROC | 0.998 ± 0.000 | 0.998 | 0.996 |
+| Commands test TPR / FPR at the alert threshold | 0.972 / 0.012 | 0.961 / 0.009 | 0.925 / 0.006 |
+| Commands matched AUROC | 0.991 ± 0.000 | 0.991 | 0.982 |
+| Commands matched TPR at the alert threshold | 0.878 ± 0.018 | 0.845 | 0.744 |
+| Commands eval_only AUROC | 0.692 ± 0.009 | 0.678 | 0.638 |
+| Windows test AUROC | 1.000 ± 0.000 | 1.000 | 1.000 |
+| Windows eval_only AUROC | 0.688 ± 0.006 | 0.585 | 0.594 |
+| `terminalbench_oracles` humans flagged at the alert threshold (commands / windows) | 69.9% / 88.3% | 63.7% / 89.0% | 52.7% / 78.7% |
+| Parameters; size of the commands model | 682k; 2.7 MB | 66M; 263 MB | |
+
+Paired 95% intervals of char_cnn's eval_only AUROC minus DistilBERT's, per seed (300 resamples of linked components, on the same rows): windows +0.104 [+0.079, +0.128], +0.096 [+0.074, +0.118] and +0.107 [+0.083, +0.139]; commands +0.024 [+0.011, +0.038], +0.010 [−0.005, +0.023] and +0.008 [−0.009, +0.023].
+
+How to read it:
+
+- **In distribution it matches DistilBERT** at 1% of its parameters, trained from scratch: the same test and matched AUROC, with more AI caught at the alert threshold (matched TPR 0.878 against 0.845) and slightly more test humans flagged (1.2% against 0.9%; the threshold allows 1% of dev's humans).
+- **On the unseen human source, the windows model ranks better in every seed** (0.688 against 0.585; DistilBERT's windows model is below the length probe's 0.644 there, char_cnn's is above it). For commands the gain is small and holds in one seed of three (0.692 against 0.678).
+- **The alert threshold still fails on that source.** char_cnn flags 70% of the oracle scripts' commands (DistilBERT 64%, TF-IDF 53%) and 88% of their windows. A better ranking does not give fewer false alarms on humans unlike the training ones; the source confound of [Limitations](#limitations) is unchanged.
+- **The windows model overfits.** Its training loss falls to 0.0002 while dev AUROC stays at 0.9998 from epoch 3; regularisation is a follow-up. CPU speed is not benchmarked yet.
 
 ## Limitations
 
