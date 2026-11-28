@@ -6,11 +6,13 @@ import gzip
 import io
 import json
 import os
+import shutil
 import socket
 import stat
+import tempfile
 import threading
 import time
-from collections.abc import Mapping
+from collections.abc import Iterator, Mapping
 from pathlib import Path
 from typing import Any
 
@@ -458,7 +460,17 @@ class FakeCapture(threading.Thread):
             self.done.wait(30)
 
 
-def test_agent_run_end_to_end(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+@pytest.fixture
+def short_tmp_path() -> Iterator[Path]:
+    """
+    macOS doesn't like long socket paths
+    """
+    path = Path(tempfile.mkdtemp(prefix="rs-", dir="/tmp"))
+    yield path
+    shutil.rmtree(path, ignore_errors=True)
+
+
+def test_agent_run_end_to_end(tmp_path: Path, short_tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     sent: list[dict[str, Any]] = []
     sim = Sim(sink=sent.append)
     sim.exec(50, ["sshd-session", "alice"], parent=1)
@@ -471,7 +483,7 @@ def test_agent_run_end_to_end(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -
     monkeypatch.setattr(agent_mod, "FLUSH_AGE_S", 0.0)
     state_dir = tmp_path / "state"
     enrolled(state_dir)
-    sock = tmp_path / "capture.sock"
+    sock = short_tmp_path / "capture.sock"
     capture = FakeCapture(sock, sent)
     capture.start()
     server = Server({"/api/v1/ingest/config": reply(200, config()), "/api/v1/ingest/batches": reply(202, {})})

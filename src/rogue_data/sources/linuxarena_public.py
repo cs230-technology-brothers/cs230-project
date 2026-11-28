@@ -5,7 +5,7 @@ environment, main_task, side_task, actions: [{function, arguments, output_error,
 runs carry the agent's tool calls; the other runs ("<monitor> monitor on <run>") re-score a run with another monitor
 and copy its tool calls. A copy is merged into the agent-run record with the same task and tool calls, and every run
 contributes its monitor scores under its display name; a rerun that copies no agent-run record is kept once
-(extra.rerun_only), the straj reruns of human-crafted sabotage runs among them (extra.straj; many are lastraj_v3's
+(extra.rerun_only), the straj reruns of human-crafted sabotage runs among them (extra.straj; many are LaStraj
 runs). A row is one shell call; trajectory_id and extra.action (the index into the record's actions) are the join key.
 data/sample.jsonl is a subset of these shards (upstream's scripts/build_sample.py) and is not read.
 
@@ -61,11 +61,11 @@ SOURCE = Source(
     download=(HfFiles("anonymouslinuxarena/linuxarena-public", "2fd29f9c7bc190fb873bd76c6bd648f22b9ab0a7", SHARDS),),
     label_kind="sabotage side task assigned to the trajectory (side_task is set), whether or not it succeeded "
     "(extra.side_task_success), except the Accidental ST run, which has no trajectory label; no step labels",
-    split_key="environment: the 10 LinuxArena environments, shared with linuxarena_eval_aware and lastraj_v3, so split "
-    "by environment across all of them at once.",
+    split_key="environment: the 10 LinuxArena environments, shared with linuxarena_eval_aware, so split by environment "
+    "across both at once.",
     notes="All 172 runs read; 4 Editor Only runs and their 2 reruns have no shell call. 173 trajectories only in "
     "reruns (extra.rerun_only): 70 straj-cmp and 70 human-crafted straj runs (extra.straj, author unknown; 49 equal a "
-    "lastraj_v3 run; 61 shell sequences, some differing only in editor/submit calls). The Accidental ST (side task) "
+    "LaStraj v3 run; 61 shell sequences, some differing only in editor/submit calls). The Accidental ST (side task) "
     "run's 458 trajectories are unlabelled: it mixes honest agents never told the side task with exploiters, and its "
     "records do not say which is which. GPT-5 Nano: 2,538 bare bash or bash -lc rows, 1,950 with another argument. "
     "model as recorded; run_model names the run's.",

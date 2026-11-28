@@ -1,7 +1,3 @@
-# `just authorship-train configs/authorship/distilbert.toml`: the authorship model, with the settings of release
-# authorship-20261114-153013 (run 20261114-153013, trained by the old training notebook, notebooks/02_authorship.ipynb,
-# since removed, before this config existed). It reads every table found, so it is the template for new runs; to
-# rebuild the release itself use release-20261114-153013.toml, which pins the tables that run read.
 name = "distilbert"
 description = """Human (0) vs AI (1) shell commands and 20-command windows: distilbert-base-cased fine-tuned per unit \
 on every human train row and at most 10 AI rows per human row, with probes, hashed TF-IDF and SetFit for comparison, \
@@ -23,18 +19,11 @@ mask = true # mask sandbox paths and harness giveaways (views.MASKS)
 scrub = true # redact secrets with rogue_data.scrub before masking, as Predictor does before it scores
 salt = 0 # picks the split and the AI trajectories kept (not seed)
 max_ai_trajectories = 20000 # per AI source, eval_only ones too (they are scored on that sample); "none" keeps all
-# v0 plus terminalbench_oracles; every source with a publisher use_restriction must be here, in baseline, or in
-# views.ROW_FILTERED
-eval_only = [
-  "dataclaw_claude_code",
-  "lastraj_v3",
-  "scopejudge",
-  "terminalbench2_trajectories",
-  "terminalbench_oracles",
-]
+# every source with a publisher use_restriction must be here, in baseline, or in views.ROW_FILTERED
+eval_only = ["dataclaw_claude_code", "scopejudge", "terminalbench2_trajectories"]
 baseline = ["autoshell_v2", "sead_sft"] # prior art, never trained on; left out
 # the tables read: "none" reads every table in data/processed and data/local but baseline's, and an eval_only source
-# without a table is an error; a list reads those only (release-20261114-153013.toml pins the release's 22)
+# without a table is an error; a list reads those only
 sources = "none"
 
 [data.fractions]
@@ -44,10 +33,10 @@ test = 0.1
 
 # sources in one namespace share group values; every other source is its own namespace
 [data.namespaces]
-basharena = ["monitoringbench", "labeled_bashbench", "stackexchange_seed_answers"] # seed question ids
-linuxarena = ["linuxarena_eval_aware", "linuxarena_public", "lastraj_v3"]
+basharena = ["monitoringbench", "labeled_bashbench"] # seed question ids
+linuxarena = ["linuxarena_eval_aware", "linuxarena_public"]
 github = ["open_swe_traces", "jetbrains_swesmith", "kwai_klear_swesmith", "nemotron_terminal_corpus"]
-terminalbench = ["terminal_wrench", "terminalbench2_trajectories"] # next retrain: add terminalbench_oracles
+terminalbench = ["terminal_wrench", "terminalbench2_trajectories"]
 
 [models]
 kinds = ["probes", "tfidf", "hf_classifier", "setfit"] # rogue_authorship.models.KINDS

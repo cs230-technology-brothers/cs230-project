@@ -68,7 +68,7 @@ flowchart TB
     T["Shell text<br/>(command or 20-command window)"] --> CL["Cleaning<br/>masks, digits → 0, truncation"]
     CL --> BB["DistilBERT backbone<br/>(our MLM or distilbert-base-cased)"]
     BB --> H1["Head: keyword label<br/>normal / abnormal<br/>(replication, liu_buford.toml)"]
-    BB --> H2["Head: author label<br/>human / AI<br/>(release-20261114-153013.toml)"]
+    BB --> H2["Head: author label<br/>human / AI<br/>(distilbert.toml)"]
 ```
 
 | | Liu & Buford replication (notebook 01) | Authorship (released run) |
@@ -176,7 +176,7 @@ Sources of the run (`sources` and `EVAL_ONLY` in `config.json`). After cleaning,
 | AI, eval_only (never trained or tuned on) | `terminalbench2_trajectories`, `dataclaw_claude_code`, `scopejudge` |
 | **Human**, eval_only | `terminalbench_oracles` (oracle solution scripts) |
 
-`lastraj_v3` (human LinuxArena red-team runs) is in the run's `EVAL_ONLY` list but is not among the run's `sources`, so it was not built and is absent. The window-level matched subset (`lastraj_v3` vs `linuxarena_*`) is empty for the same reason. It also changed the split: an eval-only session pulls every component it links to into test, and without `lastraj_v3` 7,186 LinuxArena AI sessions that share environments with its human runs stayed in train (5,276) and dev (1,910). No reported number changes, but the release cannot be scored against `lastraj_v3` or on a LinuxArena test that holds them out. The pipeline now refuses a run whose `eval_only` source has no table, unless the config names its sources (`data.sources`, as `configs/authorship/release-20261114-153013.toml` does to rebuild this release). `distilbert.toml`, the template for new runs, reads every table, so it needs a `lastraj_v3` table.
+`lastraj_v3` (human LinuxArena red-team runs) is in the run's `EVAL_ONLY` list but is not among the run's `sources`, so it was not built and is absent. The window-level matched subset (`lastraj_v3` vs `linuxarena_*`) is empty for the same reason. It also changed the split: an eval-only session pulls every component it links to into test, and without `lastraj_v3` 7,186 LinuxArena AI sessions that share environments with its human runs stayed in train (5,276) and dev (1,910). No reported number changes, but the release cannot be scored against `lastraj_v3` or on a LinuxArena test that holds them out. The pipeline now refuses a run whose `eval_only` source has no table, unless the config names its sources (`data.sources`).
 
 **The split is this pipeline's own.** Sessions are linked by the rules of the Lab's split (lab-examples PR #29: a shared group, task, one-command text or SWE instance), plus Nemotron task titles, and each linked component goes to train, dev or test by a hash of `f"{SALT}{component}"`. The Lab hashes `f"{salt}:{name}"` and names groups over all rows, while this split names components after a member of the capped rows (`MAX_AI_TRAJECTORIES` is applied before linking). So the sides are not the Lab's: 67% of sessions are on the same side as in the Lab's v1 split, which is what two independent 80/10/10 draws give, and about 80% of the Lab's test sessions are in this run's train. Within this run no component spans two sides. Test numbers here are therefore not comparable with results on the Lab's split. The next retrain is planned to read its sides from a shared split file, so both use one test set.
 
@@ -207,8 +207,6 @@ Train counts are `split == "train"` in `commands.parquet` and `windows.parquet`,
 |---|---|
 | Release tag | `authorship-20261114-153013` (the default, `DEFAULT_RELEASE` in `src/rogue_authorship/release.py`) |
 | Run dir | `runs/authorship/20261114-153013/` |
-| Trained at | git `0c63c75` (`git` in `config.json`), seed 0, by the old training notebook (`notebooks/02_authorship.ipynb`, since removed; at that commit `just authorship-train` ran it headless). `configs/authorship/distilbert.toml` was written afterwards with its settings, and `release-20261114-153013.toml` adds the tables it read |
-| Reproduced by | `just authorship-train configs/authorship/release-20261114-153013.toml` (run `20261114-192304`, made with `distilbert.toml` when it still pinned these sources): the same views (`views_sha256`), the same TF-IDF and probe results to the last digit, and DistilBERT at test AUROC 0.9978 (commands) and 0.9996 (windows), TPR @ alert 0.962 and 0.989. GPU training is not bit-exact: eval_only AUROC moved from 0.678 to 0.644 (commands) and from 0.585 to 0.615 (windows), so differences of a few hundredths on out-of-distribution sources are within retraining noise |
 | Base model | `distilbert-base-cased` (Hugging Face hub, with its tokenizer; no MLM pretraining of our own) |
 | Models | `commands__distilbert_distilbert-base-cased`, `windows__distilbert_distilbert-base-cased`; TF-IDF baselines `tfidf_commands.joblib`, `tfidf_windows.joblib` |
 | Output | 2 logits (human, AI); P(AI) = softmax of the AI logit |

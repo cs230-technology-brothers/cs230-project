@@ -7,7 +7,6 @@ from rogue_authorship import config as cfg
 from rogue_authorship import models
 
 DISTILBERT = cfg.CONFIGS / "distilbert.toml"
-RELEASE = cfg.CONFIGS / "release-20261114-153013.toml"
 
 
 def write(path, text):
@@ -52,14 +51,12 @@ def test_distilbert_matches_the_release_run_config():
     assert flat["FRACTIONS"] == {"train": 0.8, "dev": 0.1, "test": 0.1} and flat["NGRAMS"] == [1, 5]
     assert flat["K"] == [*range(1, 21), 30, 50, 100, 200] and flat["SETFIT_N"] == [64]
     assert flat["MODELS_KINDS"] == ["probes", "tfidf", "hf_classifier", "setfit"]
-    packed = json.loads((cfg.ROOT / "tests/authorship/data/authorship-20261114-153013.config.json").read_text())
-    assert {k: flat[k] for k in legacy} == {k: packed[k] for k in legacy}  # every setting the release recorded
     assert "sources" not in flat and "DATA_SOURCES" not in flat  # config.json's `sources` is computed (COMPUTED)
-    # the template reads every table; the release's config pins the tables the release read
+    # the template reads every table
     assert cfg.sources(cfg.load(DISTILBERT)) is None and cfg.sources(cfg.load(cfg.SMOKE)) is None
-    release = cfg.load(RELEASE)
-    assert cfg.sources(release) == RELEASE_SOURCES  # the release's views on a clone with more tables
-    assert cfg.differences(cfg.load(DISTILBERT), release) == ["data.sources"]
+    # since the removed sources left eval_only and namespaces, only those settings differ from the release's
+    packed = json.loads((cfg.ROOT / "tests/authorship/data/authorship-20261114-153013.config.json").read_text())
+    assert [k for k in legacy if flat[k] != packed[k]] == ["EVAL_ONLY", "NAMESPACES"]
 
 
 def test_sources_must_be_a_list_of_strings():
@@ -67,21 +64,6 @@ def test_sources_must_be_a_list_of_strings():
         cfg.load(DISTILBERT, ["data.sources=[1]"])
     with pytest.raises(cfg.ConfigError, match=r"data\.sources must be a list of strings"):
         cfg.load(DISTILBERT, ['data.sources="nl2bash"'])
-
-
-RELEASE_SOURCES = [  # run 20261114-153013's config.json `sources`
-    *[
-        "dataclaw_claude_code",
-        "dcagent_nl2bash_traces",
-        "edurange_fie2024",
-        "jetbrains_swesmith",
-        "kwai_klear_swesmith",
-    ],
-    *["kypo_process_mining", "labeled_bashbench", "linuxarena_eval_aware", "linuxarena_public"],
-    *["litecoder_terminal_sft", "monitoringbench", "muni_kypo_commands", "nemotron_terminal_corpus", "nl2bash"],
-    *["nl2sh_alfa", "open_swe_traces", "scopejudge", "stackexchange_seed_answers", "termgrade", "terminal_wrench"],
-    *["terminalbench2_trajectories", "terminalbench_oracles"],
-]
 
 
 def test_smoke_flag_equals_smoke_config():
