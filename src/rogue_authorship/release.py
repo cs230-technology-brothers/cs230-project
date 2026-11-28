@@ -54,6 +54,11 @@ RELEASES: dict[str, Release] = {
         "sha256": "e2ad8f40a0e955b475d14a2b8c590b6de18d81ee0b5398267caac8bec3124dd7",
         "scrubber_version": "scrub-1d306be4c3ac",
     },
+    # configs/authorship/distilbert.toml after #68 dropped datasets (trained at 4e80ccf)
+    "authorship-20261127-135749": {
+        "sha256": "654ad6a4538024e4b3b911d9c879a48ba01d0b08e7b2e6cd51a22bbc0dceced3",
+        "scrubber_version": "scrub-1d306be4c3ac",
+    },
 }
 DEFAULT_RELEASE = "authorship-20261114-153013"
 ROOT = Path(__file__).resolve().parents[2]
