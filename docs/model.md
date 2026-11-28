@@ -150,7 +150,6 @@ Released run, DistilBERT, flag as AI when P(AI) ≥:
 | commands | 0.997450 | 0.003299 |
 | windows | 0.974157 | 0.001921 |
 
-(`authorship-20261127-135749`, the default since #68 dropped datasets, from `t_fpr` and `t_f1` in its `results.csv`. The previous default `authorship-20261114-153013` had 0.999183 / 0.001573 for commands and 0.998218 / 0.001782 for windows; `authorship-20261024-131347` had 0.996406 / 0.045353 and 0.068537 / 0.000744. The bullets below and the model card describe `authorship-20261114-153013` until the card is redone for the new default; its release notes, `runs/releases/authorship-20261127-135749.notes.md`, have the new metrics.)
 
 What these values mean in practice:
 
