@@ -26,8 +26,8 @@ from .test_worker_real_db import Stub, scorer_for
 CAL = load_calibration(DEFAULT_RELEASE) or {}
 PRESETS = json.loads((FILES / f"{DEFAULT_RELEASE}.presets.json").read_text())["presets"]
 # A steady score that only Sensitive's rolling threshold admits: between the T_R of Sensitive and of Balanced. Taken
-# from the release's own presets, so a new calibration moves it; the gap is tiny for authorship-20261114-153013
-# (-2.0 against -1.994), which is why the two presets are told apart by n_min and h as well.
+# from the release's own presets, so a new calibration moves it (-2.0 against -0.088 for authorship-20261127-135749;
+# the previous default's gap was tiny, -2.0 against -1.994, which is why the presets also differ in n_min and h).
 MILD = (PRESETS["sensitive"]["values"]["T_R"] + PRESETS["balanced"]["values"]["T_R"]) / 2
 assert PRESETS["sensitive"]["values"]["T_R"] < MILD < PRESETS["balanced"]["values"]["T_R"]
 BASE = "/api/v1/detection"
