@@ -1,6 +1,6 @@
 # Using the models
 
-Score shell commands with the released models from the command line, the notebooks or Python. All commands run from the repository root and need the project environment (`uv sync --group authorship`) and access to the release (`gh auth login`; see [releases.md](releases.md)). The first use downloads the default release, `authorship-20261114-153013`.
+Score shell commands with the released models from the command line, the notebooks or Python. All commands run from the repository root and need the project environment (`uv sync --group authorship`) and access to the release (`gh auth login`; see [releases.md](releases.md)). The first use downloads the default release, `authorship-20261127-135749`.
 
 ## Command line
 
@@ -16,7 +16,7 @@ just authorship-predict --tfidf                       # add the TF-IDF baseline'
 
 | Option | Default | Meaning |
 |---|---|---|
-| `--run` | `authorship-20261114-153013` | Release tag (pulled if needed) or run dir |
+| `--run` | `authorship-20261127-135749` | Release tag (pulled if needed) or run dir |
 | `--mode` | `auto` | `auto` splits the input into commands (see below). `one` scores it, stripped, as a single command. |
 | `--file` | stdin | Read the input from this file |
 | `--tfidf` | off | Add the TF-IDF baseline's column. Its `tfidf_*.joblib` files are pickles, and the run dir is not checked against its release first, so use it only on runs you trust (see [releases.md](releases.md)). |
@@ -33,7 +33,7 @@ printf 'ls\ncd Downloads/\nls -l\ntar xzvf node-v20.11.1-linux-x64.tar.gz\nsl\nm
 Output (the device is `cuda` or `cpu`, depending on your machine):
 
 ```text
-run <project>/runs/authorship/20261114-153013 | distilbert_distilbert-base-cased | cuda | bf16 autocast
+run <project>/runs/authorship/20261127-135749 | distilbert_distilbert-base-cased | cuda | bf16 autocast
 commands thresholds: alert P(AI) >= 0.9992, balanced >= 0.0016
 windows thresholds: alert P(AI) >= 0.9982, balanced >= 0.0018
    unit                                  pasted                                     seen  P(AI) alert balanced  tfidf

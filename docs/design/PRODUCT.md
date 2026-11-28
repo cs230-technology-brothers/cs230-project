@@ -52,7 +52,7 @@ The detector scores the command text itself, as typed or as handed to `sh -c`, w
 
 ## Evidence on Hand
 
-- The default model release `authorship-20261114-153013` and its release notes ([releases.md](../releases.md), [model.md](../model.md)). The previous release `authorship-20261024-131347` is still pinned.
+- The default model release `authorship-20261127-135749` and its release notes ([releases.md](../releases.md), [model.md](../model.md)). The previous releases `authorship-20261114-153013` and `authorship-20261024-131347` are still pinned.
 - No real captured lab sessions yet: the sensor has captured only scripted check commands in lab-host containers. Content in the design samples is invented sample data. Do not present it as measured results.
 
 ## Product Principles

@@ -35,7 +35,7 @@ DEV_VALUES = {
     "ROGUE_HOSTNAME": "localhost",
     "ROGUE_BIND_ADDR": "127.0.0.1",
     "ROGUE_SCORER": "real",
-    "ROGUE_MODEL_RELEASE": "authorship-20261114-153013",
+    "ROGUE_MODEL_RELEASE": "authorship-20261127-135749",
     "ROGUE_MODELS_SOURCE": "../runs",  # reuses the cached tarball; `models` writes runs/serving/
     "ROGUE_MODELS_USER": f"{os.getuid()}:{os.getgid()}",  # so `models` may write to the bind mount
     "COMPOSE_PROFILES": "mail",  # the dev mail catcher
