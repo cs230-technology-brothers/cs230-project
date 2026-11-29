@@ -335,6 +335,17 @@ An earlier set of runs on the previous release's 22 tables (`char_cnn-20261125*`
 
 The length-matched rows are `audit.length_matched` on test (every human command and at most 5 AI commands of the same length each, the same rows for every model). Paired against DistilBERT on the matched rows (95% intervals over 500 resamples of linked components; the bounds are averaged over seeds where there are 3): base CNN +0.0009 [−0.0008, +0.0027], slim CNN +0.0005 [−0.0012, +0.0023], slim + GRU −0.0003 [−0.0021, +0.0015], slim + LSTM −0.0007 [−0.0025, +0.0011], base + GRU −0.0016 [−0.0036, +0.0003], base + LSTM −0.0015 [−0.0037, +0.0006]. Training on the M4 Pro (MPS), commands model per seed: slim 11 min, base 19 min, slim + GRU or LSTM 25 min, base + GRU or LSTM 33 min.
 
+Every run in this section and the one above is published as release `authorship-<run>` ([releases.md](releases.md#experiment-releases-char_cnn)), so the table can be rebuilt without training (the views need the raw tables of `just data`):
+
+```bash
+for run in char_cnn-20261128-s{0,1,2} cnn_rnn-{slim,slim_gru}-s{0,1,2} cnn_rnn-{slim_lstm,base_gru,base_lstm}-s0; do
+    just models-pull "authorship-$run"
+done
+just models-pull && just authorship-views authorship-20261127-135749   # the release's views, into its run dir
+just authorship-bench 20261127-135749 char_cnn-20261128-s{0,1,2} cnn_rnn-{slim,slim_gru}-s{0,1,2} \
+    cnn_rnn-{slim_lstm,base_gru,base_lstm}-s0 --final --ref 20261127-135749:distilbert_distilbert-base-cased
+```
+
 How to read it:
 
 - **A recurrent layer adds nothing here.** Every CNN + RNN variant is at or slightly below the CNN it extends on matched and length-matched AUROC (by 0.001 to 0.003; on dev the seed-0 gaps to the base CNN had intervals below 0), at 1.6 to 1.7 times the parameters and 2 to 3 times the training time. GRU and LSTM do not differ. The convolutions' local patterns (up to 11 bytes) and the max and mean over positions carry the signal; reading their order over the command adds no measurable skill.

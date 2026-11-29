@@ -37,6 +37,26 @@ just models-pull                               # the default release (DEFAULT_RE
 just models-pull authorship-20261127-135749    # or a pinned tag (the previous defaults, authorship-20261114-153013 and authorship-20261024-131347, are still pinned)
 ```
 
+### Experiment releases (`char_cnn`)
+
+The byte-level CNN runs behind `docs/model.md` ([Small byte-level CNN](model.md#small-byte-level-cnn-experimental)) are pinned too, one release per run, so their numbers can be rerun without training. All were trained on the default release's views, so `just authorship-bench` compares them with `authorship-20261127-135749` row for row (`bench` needs one run with views: `just authorship-views authorship-20261127-135749` rebuilds them from the raw tables of `just data` into that run dir, as files its `MANIFEST.sha256` does not list, so `verify_run()` then refuses that dir). None is served by default. [model.md](model.md#slimmer-and-recurrent-variants) has the commands that rebuild its tables.
+
+| Tags (`authorship-<run>`) | Model (`char_cnn.name`) | Config | Seeds |
+|---|---|---|---|
+| `authorship-char_cnn-20261128-s0`, `-s1`, `-s2` | `char_cnn` (682k parameters) | `configs/authorship/char_cnn.toml` | 0, 1, 2 (s0 also holds TF-IDF) |
+| `authorship-cnn_rnn-slim-s0`, `-s1`, `-s2` | `cnn_slim` (370k) | `configs/authorship/cnn_rnn/slim.toml` | 0, 1, 2 |
+| `authorship-cnn_rnn-slim_gru-s0`, `-s1`, `-s2` | `slim_gru` (601k) | `configs/authorship/cnn_rnn/slim_gru.toml` | 0, 1, 2 |
+| `authorship-cnn_rnn-slim_lstm-s0` | `slim_lstm` (667k) | `configs/authorship/cnn_rnn/slim_lstm.toml` | 0 |
+| `authorship-cnn_rnn-base_gru-s0` | `cnn_gru` (1.04M) | `configs/authorship/cnn_rnn/base_gru.toml` | 0 |
+| `authorship-cnn_rnn-base_lstm-s0` | `cnn_lstm` (1.18M) | `configs/authorship/cnn_rnn/base_lstm.toml` | 0 |
+
+Each holds the run's `config.json`, `results.csv`, every model's predictions (the CNN and the probes) and the CNN's two `model.safetensors` with their architecture `config.json` (about 30 MB; 55 MB for `char_cnn-20261128-s0`). They were trained before their code was committed, so their `config.json` records `75b8ded-dirty` (the base CNN) or `3c4ad1e-dirty` (the variants); the code is that of commits `efb985d` and `c36b0c0`.
+
+```bash
+just models-pull authorship-cnn_rnn-slim-s0
+just authorship-predict --run authorship-cnn_rnn-slim-s0   # scores with the slim CNN
+```
+
 `ensure_run(tag)` runs this flow:
 
 ```mermaid
