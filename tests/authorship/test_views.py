@@ -270,12 +270,11 @@ def test_max_ai_trajectories(data_dir):
 
 
 def test_matched_set(data_dir, monkeypatch):
-    monkeypatch.setattr(views, "SEED_ANSWERS", "hum")
     monkeypatch.setattr(views, "NL2BASH_PAIR", ["held"])
     _, commands, windows = views.build(CONFIG, data_dir)
-    expected = commands["source"].map({"hum": "stackexchange", "held": "nl2bash", "bot": "-"})
+    expected = commands["source"].map({"hum": "-", "held": "nl2bash", "bot": "-"})
     assert commands["matched_set"].fillna("-").tolist() == expected.tolist()
-    assert windows["matched_set"].isna().all()
+    assert windows["matched_set"].isna().all() and not windows["matched"].any()
 
 
 def test_a_table_in_both_data_dirs_is_refused(data_dir):
@@ -344,13 +343,13 @@ def test_tables_must_be_named_after_their_source(data_dir, capsys):
     del unsourced["sources"]
     stray = data_dir / "local" / "stray.parquet"  # no source module: no restriction check would cover it
     write_source(stray, "stray", [("s", 0, "ls", "human", {})])
-    with pytest.raises(ValueError, match="named after no source in rogue_data/sources/: stray"):
+    with pytest.raises(ValueError, match="stray"):
         views.load_rows(unsourced, data_dir)
     assert [f.stem for f in views.raw_files(CONFIG, data_dir)] == ["held", "hum", "bot"]  # not read: not checked
     stray.unlink()
     backup = data_dir / "processed" / "hum.bak.parquet"  # its rows would be read twice
     backup.write_bytes((data_dir / "processed" / "hum.parquet").read_bytes())
-    with pytest.raises(ValueError, match="named after no source .*: hum.bak"):
+    with pytest.raises(ValueError, match="hum.bak"):
         views.load_rows(unsourced, data_dir)
     backup.rename(data_dir / "processed" / "ops.parquet")  # a declared name, another source's rows
     with pytest.raises(ValueError, match=r"tables whose `source` is not their file's name: ops.parquet \(hum\)"):

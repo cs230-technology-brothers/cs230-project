@@ -62,7 +62,7 @@ def stack(parts: list[sp.csr_array]) -> sp.csr_array:
     at once."""
     rows, nnz = sum(part.shape[0] for part in parts), sum(part.nnz for part in parts)
     kind, columns, dtype = type(parts[0]), parts[0].shape[1], parts[0].dtype
-    index = sp.get_index_dtype([part.indptr for part in parts], maxval=max(nnz, columns))
+    index = sp.get_index_dtype(tuple(part.indptr for part in parts), maxval=max(nnz, columns))
     data, indices, indptr = np.empty(nnz, dtype), np.empty(nnz, index), np.zeros(rows + 1, index)
     row = start = 0
     while parts:

@@ -7,7 +7,7 @@ its score is at least a threshold. Both thresholds come from dev and are applied
 - `fpr`: the lowest threshold that flags at most `MAX_FPR` of dev's human rows;
 - `f1`: the threshold that maximises dev macro F1.
 
-evaluate() scores dev, test, the matched test subsets, eval-only and each held-out source. A subset that lacks a label
+evaluate() scores dev, test, the matched test subset, eval-only and each held-out source. A subset that lacks a label
 is scored together with the test rows of the label it lacks. Predictions go to `predictions/<unit>__<model>.parquet`
 and metrics to `results.csv`, where re-evaluating a model replaces its rows.
 """
@@ -23,8 +23,7 @@ REPORT = {
     "dev": ["auroc", "ap", "macro_f1", "tpr@fpr"],
     "test": ["auroc", "ap", "macro_f1", "tpr@fpr"],
     "test_matched": ["auroc", "ap", "macro_f1", "tpr@fpr"],
-    "test_matched_stackexchange": ["auroc", "ap", "macro_f1", "tpr@fpr"],
-    "eval_only": ["auroc", "tpr@fpr", "fpr@fpr"],  # it holds both labels: a pooled flagged share hides the humans
+    "eval_only": ["auroc", "tpr@fpr"],  # AI only now: its humans are test's, so an FPR would repeat test's
 }
 
 
@@ -85,7 +84,6 @@ def evaluate(run_dir: Path, unit: str, model: str, scored: pd.DataFrame, config:
         "dev": dev,
         "test": test,
         "test_matched": held[held["matched"]],
-        "test_matched_stackexchange": held[held["matched_set"].eq("stackexchange")],
         "eval_only": held[held["split"] == "eval_only"],
     }
     subsets |= {f"source:{source}": rows for source, rows in held.groupby("source")}

@@ -530,7 +530,7 @@ def test_evaluate_scores_a_subset_as_the_whole_rows_would(tmp_path):
             "split": rng.choice(["dev", "test", "eval_only"], n),
             "source": rng.choice(["a", "b", "c"], n),
             "matched": rng.random(n) < 0.3,
-            "matched_set": rng.choice(["stackexchange", None], n),
+            "matched_set": rng.choice(["nl2bash", None], n),
             "score": rng.normal(size=n),
         }
     )
