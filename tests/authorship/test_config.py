@@ -261,7 +261,7 @@ def test_source_names_must_be_declared(assignment, error):
 
 
 def test_every_config_loads():
-    for path in sorted(cfg.CONFIGS.glob("*.toml")):
+    for path in sorted(cfg.CONFIGS.rglob("*.toml")):
         assert cfg.load(path)["name"]
 
 
