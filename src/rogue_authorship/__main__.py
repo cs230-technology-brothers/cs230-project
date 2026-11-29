@@ -64,6 +64,16 @@ def main() -> None:
     )
     p.add_argument("run_a")
     p.add_argument("run_b")
+    p = commands.add_parser(
+        "bench", parents=[common], help="compare runs' models on the same rows: dev selection metrics, size, speed"
+    )
+    p.add_argument("runs", nargs="+", help="run dirs or names under runs/authorship/ (a pulled release too)")
+    p.add_argument("--final", action="store_true", help="add test, matched test and eval-only (finalists only)")
+    p.add_argument("--speed", action="store_true", help="time each model scoring the same dev texts")
+    p.add_argument("--device", default="cpu", help="device for --speed (cpu, mps, cuda)")
+    p.add_argument("--ref", metavar="RUN:MODEL", help="add AUROC differences from this model, with 95%% intervals")
+    p.add_argument("--models", help="comma-separated model names to keep")
+    p.add_argument("--csv", type=Path, help="also write the table here")
     p = commands.add_parser("predict", parents=[common], help="score shell commands from a file or stdin")
     p.add_argument("--run", help=f"release tag or run dir (default {release.DEFAULT_RELEASE})")
     p.add_argument("--mode", choices=["auto", "one"], default="auto", help="split into commands, or one command")
@@ -127,6 +137,26 @@ def run(args: argparse.Namespace) -> None:
             pipeline.compare(args.run_a, args.run_b)
     elif args.command == "predict":
         predict(args.run, args.mode, args.file, args.tfidf)
+    elif args.command == "bench":
+        from rogue_authorship import bench, pipeline
+
+        ref = None
+        if args.ref:
+            run, sep, model = args.ref.rpartition(":")
+            if not sep:
+                raise ValueError("--ref wants RUN:MODEL")
+            ref = (pipeline.resolve_run(run), model)
+        table = bench.bench(
+            [pipeline.resolve_run(r) for r in args.runs],
+            args.final,
+            args.speed,
+            args.device,
+            ref,
+            only=_list(args.models),
+        )
+        bench.print_table(table)
+        if args.csv:
+            table.to_csv(args.csv, index=False)
     elif args.command == "pull":
         print(release.ensure_run(args.tag))
     elif args.command == "manifest":

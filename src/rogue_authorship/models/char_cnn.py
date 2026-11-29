@@ -192,13 +192,13 @@ class CharCNN(Model):
         print(f"{self.unit}: best dev AUROC {best_auroc:.4f}; {step:,} steps in {minutes:.1f} min")
 
     def load(self, run_dir: Path) -> "CharCNN":
-        """The architecture from the model's config.json, the weights from safetensors; on CUDA if there is one, else
-        the CPU (`device` overrides)."""
+        """The architecture from the model's config.json, the weights from safetensors; on CUDA, else Apple's MPS, else
+        the CPU (`device` overrides; the server and the tests pass cpu)."""
         from safetensors.torch import load_file
 
         path = self.path(run_dir)
         saved = json.loads((path / "config.json").read_text())
-        self.torch_device = torch.device(self.device or ("cuda" if torch.cuda.is_available() else "cpu"))
+        self.torch_device = torch.device(self.device) if self.device else train_device("auto")
         self.bf16 = False
         self.net = nets.ByteClassifier({key: saved[key] for key in nets.SPEC_KEYS})
         self.net.load_state_dict(load_file(path / "model.safetensors"))

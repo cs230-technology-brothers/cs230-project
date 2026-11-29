@@ -1,0 +1,16 @@
+# slim.toml's convolutions, then a max over every 4 positions and a bidirectional GRU (128 per direction)
+extends = "../char_cnn.toml"
+name = "slim_gru"
+description = "The slim CNN with a 4x downsample and a bidirectional GRU after its convolutions."
+
+[models]
+kinds = ["probes", "char_cnn"]
+
+[char_cnn]
+name = "slim_gru"
+layers = [
+  { type = "conv", widths = [3, 5, 7], channels = 128, activation = "relu", dropout = 0.1 },
+  { type = "conv", widths = [3], channels = 128, dilation = 2, residual = true, norm = true, dropout = 0.1 },
+  { type = "downsample", size = 4 },
+  { type = "gru", hidden = 128, dropout = 0.1 },
+]
