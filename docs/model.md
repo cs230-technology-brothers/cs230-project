@@ -317,6 +317,32 @@ How to read it:
 
 An earlier set of runs on the previous release's 22 tables (`char_cnn-20261125*`) reported gains on `terminalbench_oracles`; that source was dropped as flawed (#68), so those numbers are withdrawn.
 
+### Slimmer and recurrent variants
+
+`configs/authorship/cnn_rnn/` ([training.md](training.md#cnn-and-cnn--rnn-variants-configsauthorshipcnn_rnn)) asks whether the base CNN can be smaller, and whether a recurrent layer after the convolutions (a max over every 4 positions, then a bidirectional GRU or LSTM with 128 units per direction) adds anything: the slim CNN (128 channels in the second convolution), and the base and slim CNNs each with a GRU or an LSTM. All five were trained at seed 0 (runs `cnn_rnn-<file>-s0`) and compared on dev only; the slim CNN and the slim CNN with a GRU (the recurrent variant with the best dev results, by a small margin) then got seeds 1 and 2, and only then were the held-out rows read. `just authorship-bench --final` on the same rows as the release, commands (mean ± standard deviation over seeds where there are 3; TPR and FPR at the alert threshold):
+
+| Model | Params | Seeds | Test AUROC | Test TPR / FPR | Matched AUROC | Matched TPR / FPR | Length-matched AUROC | eval_only AUROC / TPR |
+|---|---|---|---|---|---|---|---|---|
+| Base CNN (`char_cnn`) | 682k | 3 | 0.9983 ± 0.0000 | 0.981 / 1.3% | 0.9910 ± 0.0001 | 0.897 / 1.0% | 0.9866 ± 0.0005 | 0.9928 / 0.922 |
+| Slim CNN | 370k | 3 | 0.9983 ± 0.0001 | 0.979 / 1.1% | 0.9905 ± 0.0001 | 0.889 / 0.8% | 0.9861 ± 0.0011 | 0.9935 / 0.919 |
+| Slim CNN + GRU | 601k | 3 | 0.9980 ± 0.0001 | 0.979 / 1.5% | 0.9897 ± 0.0004 | 0.886 / 0.9% | 0.9851 ± 0.0005 | 0.9919 / 0.919 |
+| Slim CNN + LSTM | 667k | 1 | 0.9981 | 0.978 / 1.1% | 0.9893 | 0.882 / 0.7% | 0.9847 | 0.9928 / 0.916 |
+| Base CNN + GRU | 1.04M | 1 | 0.9979 | 0.982 / 1.7% | 0.9884 | 0.901 / 1.3% | 0.9841 | 0.9919 / 0.930 |
+| Base CNN + LSTM | 1.18M | 1 | 0.9980 | 0.980 / 1.4% | 0.9885 | 0.887 / 1.0% | 0.9853 | 0.9929 / 0.928 |
+| DistilBERT (release) | 66M | 1 | 0.9980 | 0.980 / 1.8% | 0.9900 | 0.893 / 1.6% | 0.9858 | 0.9931 / 0.931 |
+| TF-IDF (release) | 2.1M hashed | 1 | 0.9964 | 0.959 / 0.9% | 0.9764 | 0.785 / 0.5% | 0.9749 | 0.9903 / 0.862 |
+| Length only | 1 | | 0.8629 | 0.401 / 1.4% | 0.6534 | 0.129 / 1.8% | 0.5402 | 0.8333 / 0.366 |
+
+The length-matched rows are `audit.length_matched` on test (every human command and at most 5 AI commands of the same length each, the same rows for every model). Paired against DistilBERT on the matched rows (95% intervals over 500 resamples of linked components; the bounds are averaged over seeds where there are 3): base CNN +0.0009 [−0.0008, +0.0027], slim CNN +0.0005 [−0.0012, +0.0023], slim + GRU −0.0003 [−0.0021, +0.0015], slim + LSTM −0.0007 [−0.0025, +0.0011], base + GRU −0.0016 [−0.0036, +0.0003], base + LSTM −0.0015 [−0.0037, +0.0006]. Training on the M4 Pro (MPS), commands model per seed: slim 11 min, base 19 min, slim + GRU or LSTM 25 min, base + GRU or LSTM 33 min.
+
+How to read it:
+
+- **A recurrent layer adds nothing here.** Every CNN + RNN variant is at or slightly below the CNN it extends on matched and length-matched AUROC (by 0.001 to 0.003; on dev the seed-0 gaps to the base CNN had intervals below 0), at 1.6 to 1.7 times the parameters and 2 to 3 times the training time. GRU and LSTM do not differ. The convolutions' local patterns (up to 11 bytes) and the max and mean over positions carry the signal; reading their order over the command adds no measurable skill.
+- **The slim CNN keeps the base's results at 54% of its size** on commands (matched 0.9905 against 0.9910, length-matched 0.9861 against 0.9866, fewer humans flagged at the alert threshold). Its window model is less stable: its test FPR is 4.4% ± 3.2% over the seeds (3, 15 and 23 of 311 human windows), against 1.3% for the base (1, 6 and 5).
+- **None of the neural models is distinguishable from DistilBERT** on the matched rows (every paired interval contains 0); all are well above TF-IDF and far above length.
+- **It is not length.** On length-matched test rows the length probe is at chance (0.540), and every neural model stays at 0.984 to 0.987.
+- Windows add no ranking: every neural model and TF-IDF reach test AUROC 0.999 or 1.000 on windows.
+
 ## Limitations
 
 - **Source and topic confound.** Each source has one label. The human data is cyber-security training sessions, NL2Bash one-liners and Stack Exchange answers, while the AI data is mostly coding and terminal-task agents. A model can score well by recognising the source or topic instead of the author. Only the matched subsets (commands) hold the topic roughly constant, and each still pairs one human corpus with one containerised agent source. The window scores are especially exposed.
