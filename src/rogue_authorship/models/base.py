@@ -32,6 +32,11 @@ class Model:
         """The (unit, name) pairs this kind trains in a run with `config`."""
         raise NotImplementedError
 
+    @classmethod
+    def check_config(cls, config: dict) -> None:
+        """ConfigError for a resolved (nested) config this kind cannot train with. config.validate() type-checks only
+        the tables of the reference config, so a kind with its own table checks that table here."""
+
     def path(self, run_dir: Path) -> Path | None:
         """Where the trained model is saved; None if nothing is (no fitting)."""
         return None

@@ -290,6 +290,33 @@ The window model was not evaluated on a matched subset (`results.csv` has no win
 
 **Previous release.** `authorship-20261024-131347` is still pinned in `RELEASES` and can be pulled (`just models-pull authorship-20261024-131347`, or `just authorship-predict --run authorship-20261024-131347`). It was trained on older data, with masks that have no left boundary, and its headline test AUROC is 0.998 on commands. Its eval_only held AI rows only, so its numbers are not comparable with eval_only here. Its tables were scrubbed when they were built, but its `config.json` predates the `SCRUBBER_VERSION` key, so `Predictor` takes the version from its `RELEASES` entry and scrubs input as for the default release; that record holds by equivalence (the rules changed after its tag, with no difference on the training texts).
 
+## Small byte-level CNN (experimental)
+
+`char_cnn` (`configs/authorship/char_cnn.toml`, [training.md § Small byte-level networks](training.md#small-byte-level-networks-char_cnn)) asks whether a network about 100× smaller than DistilBERT, trained from scratch with no pretrained encoder and no tokenizer, can do the same job. Per unit it reads the cleaned text as UTF-8 bytes (up to 1,024), embeds each byte (64 dimensions), applies parallel convolutions of widths 3, 5 and 7 (128 channels each), then a dilated width-3 convolution with a residual connection and layer norm (384 channels), takes the max and mean over positions, and classifies with a 128-unit MLP: 681,922 parameters, 2.7 MB in fp32, against 66M and 263 MB. It trains on DistilBERT's sample and loss (every human train row and at most 10 AI rows per human row, class-weighted cross-entropy) and keeps the epoch with the best dev AUROC. `char_cnn.toml` reads the 20 tables that the default release `authorship-20261127-135749` read, with its split settings, so the CNN is scored on exactly the release's held-out rows (715,982 commands and 90,004 windows; checked by id for every seed).
+
+**Results.** Runs `char_cnn-20261128-s0`, `-s1` and `-s2` (seeds 0 to 2), trained on an Apple M4 Pro (MPS; about 19 min for commands and 2.5 min for windows per seed). Mean over the 3 seeds (± their standard deviation), against the release's DistilBERT, TF-IDF and length probe (one run each, from the release's `results.csv`). TPR and FPR are the shares of AI and human rows flagged at the alert threshold (at most 1% of dev's humans).
+
+| | char_cnn (3 seeds) | DistilBERT | TF-IDF | Length only |
+|---|---|---|---|---|
+| Commands test AUROC | 0.9983 ± 0.0000 | 0.9980 | 0.9964 | 0.8629 |
+| Commands test TPR / FPR | 0.981 ± 0.001 / 1.3% ± 0.2% | 0.980 / 1.8% | 0.959 / 0.9% | 0.401 / 1.4% |
+| Commands matched AUROC | 0.9910 ± 0.0001 | 0.9900 | 0.9764 | 0.6534 |
+| Commands matched TPR / FPR | 0.897 ± 0.005 / 1.0% ± 0.2% | 0.893 / 1.6% | 0.785 / 0.5% | 0.129 / 1.8% |
+| Commands eval_only AUROC / TPR | 0.9928 ± 0.0007 / 0.922 ± 0.002 | 0.9931 / 0.931 | 0.9903 / 0.862 | 0.8333 / 0.366 |
+| Windows test AUROC | 1.0000 ± 0.0000 | 0.9997 | 1.0000 | 0.9153 |
+| Windows test TPR / FPR | 0.9997 ± 0.0001 / 1.3% ± 0.9% | 0.998 / 0.6% | 1.000 / 4.2% | 0.193 / 1.6% |
+| Parameters; size of the commands model | 682k; 2.7 MB | 66M; 263 MB | 2.1M hashed features; 16.8 MB | 1 |
+
+How to read it:
+
+- **In distribution it matches DistilBERT** at 1% of its parameters, trained from scratch: test and matched AUROC are equal to the third decimal, and on commands it catches as much AI at the alert threshold while flagging fewer test humans (1.3% against 1.8%; matched 1.0% against 1.6%). The seeds agree to 0.0001 AUROC.
+- **eval_only no longer measures unseen humans.** Since #68 dropped `terminalbench_oracles`, eval_only holds AI from the three eval_only sources (`dataclaw_claude_code`, `scopejudge`, `terminalbench2_trajectories`) scored against test's humans, so its FPR repeats test's. It shows that held-out *agents* are caught (TPR 0.92 at the alert threshold, DistilBERT 0.93); it says nothing about humans unlike the training ones. No evaluation on unseen humans remains for any model.
+- **Windows are saturated and their FPR rests on few humans.** Every model reaches test AUROC 1.000 or 0.9997 on windows, TF-IDF included. Test has 311 human windows, so each one is 0.32% of FPR: the seeds flag 1, 6 and 5 of them (DistilBERT 2, TF-IDF 13). The difference from DistilBERT is a few windows, within the seed spread.
+- **Length explains much of the task but not the ranking.** Length alone reaches AUROC 0.863 on test commands and catches 40% of AI at the alert threshold (the dropped human sources were the long texts). On the topic-matched subset it falls to 0.653 while the CNN stays at 0.991. The shortcut audit of run `char_cnn-20261128-s0` (it refits TF-IDF on these views; the audit has not been run on the CNN or DistilBERT) gives TF-IDF 0.975 on a length-matched subset, where the length probe is 0.540, and 0.870 on the shortest fifth of commands (up to 15 characters).
+- **Human sources left out of training are flagged more.** In the same audit's leave-one-out (TF-IDF), a human source missing from training has this share of its test commands flagged at the alert threshold (in training → left out): `nl2sh_alfa` 2.2% → 42.2%, `muni_kypo_commands` 0.3% → 7.2%, `nl2bash` 0.4% → 5.5%, `edurange_fie2024` 2.5% → 5.0%, `kypo_process_mining` 1.6% → 3.2%. Expect a higher false-alarm rate on humans unlike the training sources.
+
+An earlier set of runs on the previous release's 22 tables (`char_cnn-20261125*`) reported gains on `terminalbench_oracles`; that source was dropped as flawed (#68), so those numbers are withdrawn.
+
 ## Limitations
 
 - **Source and topic confound.** Each source has one label. The human data is cyber-security training sessions, NL2Bash one-liners and Stack Exchange answers, while the AI data is mostly coding and terminal-task agents. A model can score well by recognising the source or topic instead of the author. Only the matched subsets (commands) hold the topic roughly constant, and each still pairs one human corpus with one containerised agent source. The window scores are especially exposed.

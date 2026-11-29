@@ -10,8 +10,9 @@ depends on its config only. Finished steps are loaded from the run dir; interrup
 checkpoint.
 
 The model is saved as `<unit>__<name>/` (safetensors, tokenizer), which Predictor loads; score() is the one scoring
-loop of training-time evaluation and serving. The fine-tuning recipe's parts (finetune_sample, class_weights,
-weighted_loss, training_args, dev_auroc) are public so that a notebook can train with the same code as fit().
+loop of training-time evaluation and serving. The fine-tuning recipe's parts (finetune_sample and class_weights, from
+models/training.py, weighted_loss, training_args, dev_auroc) are public so that a notebook can train with the same code
+as fit().
 
 The serving path (HFClassifier.load and score, tokenizer_for) imports only torch and the transformers model and
 tokenizer classes. The training-only packages (`datasets`, and `accelerate` through Trainer) are imported inside the
@@ -30,6 +31,7 @@ from transformers import AutoModelForSequenceClassification, AutoTokenizer, PreT
 
 from rogue_authorship import UNITS
 from rogue_authorship.models.base import HF_FILES, Model
+from rogue_authorship.models.training import class_weights, finetune_sample
 
 if TYPE_CHECKING:
     from datasets import Dataset
@@ -156,18 +158,6 @@ def encoder(config: dict, run_dir: Path) -> tuple[PreTrainedTokenizerFast, str]:
         tokenizer.save_pretrained(mlm_dir)
         pd.DataFrame(trainer.state.log_history).to_csv(run_dir / "mlm_log.csv", index=False)
     return tokenizer, config["BASE_MODEL"] or str(mlm_dir)
-
-
-def finetune_sample(train: pd.DataFrame, config: dict) -> pd.DataFrame:
-    """Every human train row and at most AI_PER_HUMAN AI rows per human row (sampled with SEED)."""
-    human, ai = train[train["label"] == 0], train[train["label"] == 1]
-    n = min(len(ai), config["AI_PER_HUMAN"] * len(human))
-    return pd.concat([human, ai.sample(n=n, random_state=config["SEED"])])
-
-
-def class_weights(labels) -> torch.Tensor:
-    """Cross-entropy weights inversely proportional to class frequency, n / (2 n_class): each class weighs half."""
-    return torch.tensor(len(labels) / (2 * np.bincount(labels)), dtype=torch.float32)
 
 
 def weighted_loss(weight: torch.Tensor):

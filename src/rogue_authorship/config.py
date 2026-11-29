@@ -290,6 +290,10 @@ def validate(config: dict) -> dict:
     bad = [k for k in kinds if k not in KINDS]
     if bad:
         raise ConfigError(f"unknown model kinds {', '.join(bad)}; known: {', '.join(KINDS)}")
+    from rogue_authorship import models
+
+    for kind in kinds:
+        models.get(kind).check_config(config)
     check_ranges(config)
     sources = _null(_get(config, "data.sources", None))
     if sources is not None:
@@ -419,6 +423,8 @@ def _toml_value(value: Any) -> str:
         return value.isoformat()
     if isinstance(value, list | tuple):
         return "[" + ", ".join(_toml_value(v) for v in value) + "]"
+    if isinstance(value, dict):  # an inline table, as in a list of layer tables
+        return "{" + ", ".join(f"{_toml_key(k)} = {_toml_value(v)}" for k, v in value.items()) + "}"
     raise TypeError(f"cannot write {type(value).__name__} to TOML")
 
 
