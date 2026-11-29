@@ -58,7 +58,7 @@ def test_encode_reads_utf8_bytes_and_pads():
         [CONV | {"widths": [3, 5, 7], "dilation": 2, "residual": True, "norm": True, "activation": "gelu"}],
         [CONV, {"type": "downsample", "size": 3}, CONV | {"residual": True}],
         [CONV, {"type": "gru", "hidden": 4}],
-        [CONV, {"type": "attention", "heads": 2}],
+        [CONV, {"type": "downsample", "size": 2}, {"type": "lstm", "hidden": 4, "bidirectional": False}],
         [],
     ],
 )
@@ -77,11 +77,11 @@ def test_padding_does_not_change_a_score(layers, pool):
     ("change", "error"),
     [
         ({"layers": [{"widths": [3], "channels": 8}]}, r"layers\[0\] needs a type"),
-        ({"layers": [{"type": "lstm"}]}, r"layers\[0\] needs a type, one of \['conv'"),
+        ({"layers": [{"type": "attention"}]}, r"layers\[0\] needs a type, one of \['conv'"),
         ({"layers": [CONV | {"widths": [4]}]}, r"layers\[0\] \(conv\): widths must be odd"),
         ({"layers": [CONV | {"kernel": 3}]}, r"layers\[0\] \(conv\): unknown options \['kernel'\]"),
         ({"layers": [{"type": "conv", "widths": [3]}]}, r"layers\[0\] \(conv\): .*channels"),
-        ({"layers": [CONV, {"type": "attention", "heads": 3}]}, r"layers\[1\] \(attention\): heads \(3\) must divide"),
+        ({"layers": [CONV, {"type": "lstm", "hidden": 0}]}, r"layers\[1\] \(lstm\): hidden must be above 0"),
         ({"layers": [CONV, {"type": "downsample", "size": 1}]}, r"size must be at least 2"),
         ({"pool": ["median"]}, r"pool must list some of"),
         ({"dropout": 1.0}, r"dropout must be in"),
@@ -95,11 +95,15 @@ def test_bad_specs_are_named(change, error):
         nets.check_spec(spec([CONV]) | {"extra": 1})
 
 
-def test_char_cnn_config_loads_with_the_release_data():
+def test_char_cnn_config_reads_the_default_release_data():
     config = cfg.load(CHAR_CNN)
-    release_config = cfg.load(cfg.CONFIGS / "release-20261114-153013.toml")
-    assert config["data"] == release_config["data"]  # the same views as the release
+    released = json.loads(RELEASE_CONFIG.read_text())
+    assert config["data"]["sources"] == released["sources"]  # the tables the release read, so the same views
     flat = cfg.flat(config)
+    split = ["SALT", "MAX_AI_TRAJECTORIES", "EVAL_ONLY", "BASELINE", "NAMESPACES", "FRACTIONS", "WINDOW", "MASK"]
+    assert {k: flat[k] for k in [*split, "MAX_CMD_CHARS", "MAX_WINDOW_CHARS"]} == {
+        k: released[k] for k in [*split, "MAX_CMD_CHARS", "MAX_WINDOW_CHARS"]
+    }
     assert spec_of(flat)["layers"][0]["type"] == "conv" and flat["MODELS_SERVE"] == "char_cnn"
     assert nets.check_spec(spec_of(flat)) < 1_000_000
 

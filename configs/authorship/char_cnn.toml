@@ -1,13 +1,38 @@
 # `just authorship-train configs/authorship/char_cnn.toml`: a small byte-level CNN (models/char_cnn.py, models/nets.py)
-# per unit, on the release's 22 tables and settings, so its views are the release's (views_sha256 7929ae125b7b1f05)
-# and its results compare row for row with release authorship-20261114-153013. For a variant, write a config with
+# per unit, with distilbert.toml's settings on the 20 tables that release authorship-20261127-135749 read, so its views
+# are the release's and its results compare row for row with it. For a variant, write a config with
 # `extends = "char_cnn.toml"` that replaces [char_cnn] keys (a new name keeps runs apart), or use --set:
 #   just authorship-train configs/authorship/char_cnn.toml --set char_cnn.name=cnn_wide --set char_cnn.embed_dim=96
-extends = "release-20261114-153013.toml"
+extends = "distilbert.toml"
 name = "char_cnn"
 description = """A byte-level CNN per unit (embedding, parallel convolutions of widths 3, 5 and 7, max and mean \
-pooling, an MLP head), trained from scratch on the release's views with its fine-tuning sample, with the probes and \
-TF-IDF for comparison."""
+pooling, an MLP head), trained from scratch on the default release's views with its fine-tuning sample, with the \
+probes and TF-IDF for comparison."""
+
+[data]
+# the sources of release authorship-20261127-135749 (its config.json), pinned so that new tables don't change the views
+sources = [
+  "dataclaw_claude_code",
+  "dcagent_nl2bash_traces",
+  "edurange_fie2024",
+  "jetbrains_swesmith",
+  "kwai_klear_swesmith",
+  "kypo_process_mining",
+  "labeled_bashbench",
+  "linuxarena_eval_aware",
+  "linuxarena_public",
+  "litecoder_terminal_sft",
+  "monitoringbench",
+  "muni_kypo_commands",
+  "nemotron_terminal_corpus",
+  "nl2bash",
+  "nl2sh_alfa",
+  "open_swe_traces",
+  "scopejudge",
+  "termgrade",
+  "terminal_wrench",
+  "terminalbench2_trajectories",
+]
 
 [models]
 kinds = ["probes", "tfidf", "char_cnn"]
@@ -19,7 +44,7 @@ name = "char_cnn" # the model's name in results.csv and its dir, <unit>__<name>/
 embed_dim = 64 # per byte; text is UTF-8 bytes, no tokenizer
 max_bytes = 1024 # bytes read per text: commands are at most data.max_cmd_chars characters, windows max_window_chars
 # applied in order; types: conv (widths, channels, dilation, residual, norm, activation, dropout), downsample (size),
-# gru (hidden, bidirectional, dropout), attention (heads, ff, dropout)
+# gru and lstm (hidden, bidirectional, dropout)
 layers = [
   { type = "conv", widths = [3, 5, 7], channels = 128, activation = "relu", dropout = 0.1 },
   { type = "conv", widths = [3], channels = 384, dilation = 2, residual = true, norm = true, dropout = 0.1 },

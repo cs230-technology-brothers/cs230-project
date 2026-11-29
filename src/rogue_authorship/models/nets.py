@@ -7,8 +7,9 @@ A spec is a dict (the config's `[char_cnn]` table, saved beside the weights as `
 - `pool`: how the sequence becomes one vector, any of POOLS (concatenated)
 - `hidden`: the sizes of the head's hidden layers before the 2 logits (human, AI); `dropout`: the head's dropout
 
-So CNN variants (widths, depth, dilation, residuals, downsampling) and hybrids (a GRU or attention layer on top) are
-config changes, not code. Text is read as bytes (id = byte + 1, 0 is padding): there is no tokenizer to train or ship.
+So CNN variants (widths, depth, dilation, residuals, downsampling) and convolutional-recurrent hybrids (a GRU or LSTM
+layer after the convolutions) are config changes, not code. Text is read as bytes (id = byte + 1, 0 is padding): there
+is no tokenizer to train or ship.
 Each layer zeroes the padded positions it returns, so a text scores the same alone as in a padded batch.
 """
 
@@ -111,14 +112,16 @@ class Downsample(Layer):
         return y.masked_fill(kept == 0, 0.0), kept
 
 
-class GRU(Layer):
-    """A (by default bidirectional) GRU over the unpadded positions."""
+class Recurrent(Layer):
+    """A (by default bidirectional) recurrent layer over the unpadded positions; GRU and LSTM set the cell."""
+
+    cell: type[nn.GRU] | type[nn.LSTM]
 
     def __init__(self, in_channels: int, hidden: int, bidirectional: bool = True, dropout: float = 0.0) -> None:
         super().__init__()
         _check(hidden > 0, f"hidden must be above 0, not {hidden}")
         _check(0 <= dropout < 1, f"dropout must be in [0, 1), not {dropout}")
-        self.rnn = nn.GRU(in_channels, hidden, batch_first=True, bidirectional=bidirectional)
+        self.rnn = self.cell(in_channels, hidden, batch_first=True, bidirectional=bidirectional)
         self.out_channels = hidden * (2 if bidirectional else 1)
         self.dropout = nn.Dropout(dropout)
 
@@ -129,27 +132,15 @@ class GRU(Layer):
         return self.dropout(y.transpose(1, 2)) * mask, mask
 
 
-class Attention(Layer):
-    """One pre-norm transformer encoder layer over the unpadded positions. It adds no positions of its own: put
-    convolutions before it to give it local order."""
-
-    def __init__(self, in_channels: int, heads: int = 4, ff: int = 0, dropout: float = 0.0) -> None:
-        super().__init__()
-        _check(heads > 0 and in_channels % heads == 0, f"heads ({heads}) must divide the {in_channels} input channels")
-        _check(ff >= 0 and 0 <= dropout < 1, "ff must be at least 0 (0: twice the channels), dropout in [0, 1)")
-        self.layer = nn.TransformerEncoderLayer(
-            in_channels, heads, ff or 2 * in_channels, dropout, batch_first=True, norm_first=True
-        )
-        self.out_channels = in_channels
-
-    def forward(self, x: torch.Tensor, mask: torch.Tensor) -> tuple[torch.Tensor, torch.Tensor]:
-        padded = mask[:, 0] == 0
-        padded[:, 0] = False  # an empty text keeps one (zero) key, so its softmax is defined
-        y = self.layer(x.transpose(1, 2), src_key_padding_mask=padded)
-        return y.transpose(1, 2) * mask, mask
+class GRU(Recurrent):
+    cell = nn.GRU
 
 
-LAYERS: dict[str, type[Layer]] = {"conv": Conv, "downsample": Downsample, "gru": GRU, "attention": Attention}
+class LSTM(Recurrent):
+    cell = nn.LSTM
+
+
+LAYERS: dict[str, type[Layer]] = {"conv": Conv, "downsample": Downsample, "gru": GRU, "lstm": LSTM}
 
 
 class Pool(nn.Module):

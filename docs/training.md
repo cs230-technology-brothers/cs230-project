@@ -70,7 +70,7 @@ All are `uv run --group authorship python -m rogue_authorship <command>` wrapped
 |---|---|
 | `distilbert.toml` | The template for new runs: the release's settings, reading every table found |
 | `smoke.toml` | `extends = "distilbert.toml"` with the smoke settings |
-| `char_cnn.toml` | `extends = "release-20261114-153013.toml"`: the byte-level CNN ([below](#small-byte-level-networks-char_cnn)) with the probes and TF-IDF, on the release's views |
+| `char_cnn.toml` | `extends = "distilbert.toml"` with the 20 sources of the default release: the byte-level CNN ([below](#small-byte-level-networks-char_cnn)) with the probes and TF-IDF, on the release's views |
 | `liu_buford.toml`, `liu_buford_smoke.toml` | The Liu & Buford replication |
 
 The tables of `distilbert.toml`; each key is commented there:
@@ -126,20 +126,20 @@ One module, one registry entry, one config: subclass `models.base.Model` (`names
 | Keys | What |
 |---|---|
 | `embed_dim`, `max_bytes` | Size of each byte's embedding; bytes read per text (text is already cut to `data.max_cmd_chars` or `max_window_chars` characters) |
-| `layers` | A list of layer tables applied in order, each `{ type = ..., <options> }`: `conv` (`widths`: odd kernel widths run in parallel and concatenated, `channels` each, `dilation`, `residual`, `norm`: layer norm, `activation`: `relu` or `gelu`, `dropout`), `downsample` (`size`: max over windows, shortening the sequence), `gru` (`hidden`, `bidirectional`, `dropout`), `attention` (`heads`, `ff`, `dropout`; one pre-norm transformer layer, no positions of its own) |
+| `layers` | A list of layer tables applied in order, each `{ type = ..., <options> }`: `conv` (`widths`: odd kernel widths run in parallel and concatenated, `channels` each, `dilation`, `residual`, `norm`: layer norm, `activation`: `relu` or `gelu`, `dropout`), `downsample` (`size`: max over windows, shortening the sequence), `gru` and `lstm` (`hidden`, `bidirectional`, `dropout`; a recurrent layer over the unpadded positions, best after a `downsample` so it runs over fewer steps) |
 | `pool`, `hidden`, `dropout` | How the sequence becomes one vector (any of `max`, `mean`, `attention`, concatenated); the head's hidden sizes before the 2 logits; the head's dropout |
 | `name` | The model's name in `results.csv` and its dir `<unit>__<name>/`: give each variant its own |
 | `epochs`, `batch_size`, `lr`, `warmup`, `patience`, `device` | AdamW (weight decay `train.weight_decay`) with a linear warmup over `warmup` of the steps, then linear decay; the epoch with the best dev AUROC is kept and training stops after `patience` epochs without a better one (0: never); `train.max_steps` caps the steps. `device`: `auto` trains on CUDA, else Apple's MPS, else the CPU; scoring runs on CUDA or the CPU |
 
-The sample and loss are the transformers': `finetune_sample` (`train.ai_per_human`) and `class_weights`. Every layer zeroes padded positions, so a text scores the same alone as in a batch (tested for every layer type). A typo in the table (an unknown key or layer option, an even width, `heads` that don't divide the channels) is refused when the config loads. Variants are configs, not code:
+The sample and loss are the transformers': `finetune_sample` (`train.ai_per_human`) and `class_weights`. Every layer zeroes padded positions, so a text scores the same alone as in a batch (tested for every layer type). A typo in the table (an unknown key or layer option, an even width, a hidden size of 0) is refused when the config loads. Variants are configs, not code:
 
 ```bash
-# a wider first layer, a third conv layer, a GRU on top
-just authorship-train configs/authorship/char_cnn.toml --set char_cnn.name=cnn_wide \
-  --set 'char_cnn.layers=[{type = "conv", widths = [3, 5, 7, 9], channels = 192}, {type = "conv", widths = [3], channels = 384, dilation = 2, residual = true, norm = true}, {type = "gru", hidden = 128}]'
+# a wider first layer, a third conv layer, then half the positions and a bidirectional LSTM
+just authorship-train configs/authorship/char_cnn.toml --set char_cnn.name=cnn_lstm \
+  --set 'char_cnn.layers=[{type = "conv", widths = [3, 5, 7, 9], channels = 192}, {type = "conv", widths = [3], channels = 384, dilation = 2, residual = true, norm = true}, {type = "downsample", size = 2}, {type = "lstm", hidden = 128}]'
 ```
 
-or a config with `extends = "char_cnn.toml"` that replaces the keys it changes. A run of `char_cnn.toml` reads the release's 22 tables, so its views are the release's (`views_sha256` `7929ae125b7b1f05`) and its rows compare with the release's DistilBERT; `just authorship-compare` compares two such runs.
+or a config with `extends = "char_cnn.toml"` that replaces the keys it changes. `char_cnn.toml` extends `distilbert.toml` and names the 20 sources that the default release `authorship-20261127-135749` read in `data.sources`, so its views are the release's and its rows compare with the release's DistilBERT and TF-IDF; `just authorship-compare` compares two such runs.
 
 ## Run dir layout
 
