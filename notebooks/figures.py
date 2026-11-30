@@ -16,6 +16,8 @@ def _(mo):
     mo.md(r"""
     # Make figures for the report
 
+    Just getting the general look and feel of the figures out there.
+
     It is useful to do this in a Marimo notebook so you can micromanage
     the crap out of how a plot looks and hit ctrl+enter repeatedly to see it update.
     """)
@@ -49,29 +51,9 @@ def _(ensure_run, runs_to_download):
 
 
 @app.cell
-def _(RUNS_DIR):
-    RUNS_DIR
-
-
-@app.cell
-def _(RUNS_DIR):
-    RUNS_DIR / "20261127-135749" / "results.csv"
-
-
-@app.cell
 def _(RUNS_DIR, pd):
     df_distilbert = pd.read_csv(RUNS_DIR / "20261127-135749" / "results.csv")
     return (df_distilbert,)
-
-
-@app.cell
-def _(df_distilbert):
-    df_distilbert
-
-
-@app.cell
-def _(df_distilbert):
-    df_distilbert["model"].drop_duplicates()
 
 
 @app.cell
@@ -81,19 +63,9 @@ def _(RUNS_DIR, pd):
 
 
 @app.cell
-def _(df_cnn):
-    df_cnn
-
-
-@app.cell
 def _(RUNS_DIR, pd):
     df_cnn_slim = pd.read_csv(RUNS_DIR / "cnn_rnn-slim-s0" / "results.csv")
     return (df_cnn_slim,)
-
-
-@app.cell
-def _(df_cnn_slim):
-    df_cnn_slim
 
 
 @app.cell
@@ -114,11 +86,6 @@ def _(df):
 def _(df):
     df_models = df[df["model"].isin(["tfidf", "distilbert_distilbert-base-cased", "char_cnn", "cnn_slim"])]
     return (df_models,)
-
-
-@app.cell
-def _(df_models):
-    df_models.rename({})
 
 
 @app.cell
