@@ -179,6 +179,51 @@ def _(bar_orders, color_map, df_models, px):
 
 
 @app.cell
+def _(bar_orders, color_map, df_models, px):
+    _metric = 'tpr@fpr'
+    px.bar(
+        df_models.sort_values(by=_metric, ascending=True), 
+        x='model', 
+        y=_metric, 
+        color='subset', 
+        barmode='group',
+        range_y=(0.5, 1),
+        category_orders=bar_orders,
+        color_discrete_map=color_map
+    )
+
+
+@app.cell
+def _(bar_orders, color_map, df_models, px):
+    _metric = 'tpr@f1'
+    px.bar(
+        df_models.sort_values(by=_metric, ascending=True), 
+        x='model', 
+        y=_metric, 
+        color='subset', 
+        barmode='group',
+        range_y=(0.5, 1),
+        category_orders=bar_orders,
+        color_discrete_map=color_map
+    )
+
+
+@app.cell
+def _(bar_orders, color_map, df_models, px):
+    _metric = 'f1_ai'
+    px.bar(
+        df_models.sort_values(by=_metric), 
+        x='model', 
+        y=_metric, 
+        color='subset', 
+        barmode='group',
+        range_y=(0.5, 1),
+        category_orders=bar_orders,
+        color_discrete_map=color_map
+    )
+
+
+@app.cell
 def _():
     return
 
