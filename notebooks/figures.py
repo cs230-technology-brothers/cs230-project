@@ -145,7 +145,7 @@ def _(
     _fig.update_xaxes(labelalias=readable_bar_labels)
     _fig.update_layout(title="Model performance (AUROC)")
     _fig.update_layout(width=600)
-    _fig.write_image('auroc.pdf')
+    _fig.write_image("auroc.pdf")
     _fig
 
 
