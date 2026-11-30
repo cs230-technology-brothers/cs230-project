@@ -16,7 +16,8 @@ def _(mo):
     mo.md(r"""
     # Make figures for the report
 
-    It is useful to do this in a Marimo notebook so you can micromanage the crap out of how a plot looks and hit ctrl+enter repeatedly to see it update.
+    It is useful to do this in a Marimo notebook so you can micromanage
+    the crap out of how a plot looks and hit ctrl+enter repeatedly to see it update.
     """)
 
 
@@ -129,29 +130,27 @@ def _():
         "test_matched": "#253494",
     }
 
-
     bar_orders = {
         # Put the 'hardest' dataset bar first
         "subset": ["test_matched", "eval_only", "test", "dev"],
-
-        "model": ['tfidf', 'distilbert_distilbert-base-cased', 'char_cnn', 'cnn_slim']
+        "model": ["tfidf", "distilbert_distilbert-base-cased", "char_cnn", "cnn_slim"],
     }
 
     readable_column_labels = {
-        'subset': 'Dataset', 
-        'auroc': 'AUROC', 
-        'model': 'Model',
-        'f1_ai': 'F1',
-        'f1_human': 'F1',
-        'fpr@fpr': 'False positive rate',
-        'tpr@fpr': 'True positive rate',
-        'tpr@f1': 'True positive rate'
+        "subset": "Dataset",
+        "auroc": "AUROC",
+        "model": "Model",
+        "f1_ai": "F1",
+        "f1_human": "F1",
+        "fpr@fpr": "False positive rate",
+        "tpr@fpr": "True positive rate",
+        "tpr@f1": "True positive rate",
     }
     readable_bar_labels = {
-        'tfidf': 'TF-IDF',
-        'distilbert_distilbert-base-cased': 'DistilBERT',
-        'cnn_slim': 'CNN (slim)',
-        'char_cnn': 'CNN'
+        "tfidf": "TF-IDF",
+        "distilbert_distilbert-base-cased": "DistilBERT",
+        "cnn_slim": "CNN (slim)",
+        "char_cnn": "CNN",
     }
     return bar_orders, color_map, readable_bar_labels, readable_column_labels
 
@@ -165,7 +164,7 @@ def _(
     readable_bar_labels,
     readable_column_labels,
 ):
-    fig=px.bar(
+    fig = px.bar(
         df_models.sort_values(by="auroc"),
         x="model",
         y="auroc",
@@ -174,10 +173,10 @@ def _(
         range_y=(0.5, 1.0),
         category_orders=bar_orders,
         color_discrete_map=color_map,
-        labels=readable_column_labels
+        labels=readable_column_labels,
     )
     fig.update_xaxes(labelalias=readable_bar_labels)
-    fig.update_layout(title='Model performance (AUROC)')
+    fig.update_layout(title="Model performance (AUROC)")
     fig
 
 
@@ -191,7 +190,7 @@ def _(
     readable_column_labels,
 ):
     _metric = "f1_ai"
-    _fig=px.bar(
+    _fig = px.bar(
         df_models.sort_values(by=_metric),
         x="model",
         y=_metric,
@@ -200,10 +199,10 @@ def _(
         range_y=(0.5, 1),
         category_orders=bar_orders,
         color_discrete_map=color_map,
-        labels=readable_column_labels
+        labels=readable_column_labels,
     )
     _fig.update_xaxes(labelalias=readable_bar_labels)
-    _fig.update_layout(title='Model performance (F1)')
+    _fig.update_layout(title="Model performance (F1)")
     _fig
 
 
@@ -217,7 +216,7 @@ def _(
     readable_column_labels,
 ):
     _metric = "f1_human"
-    _fig=px.bar(
+    _fig = px.bar(
         df_models.sort_values(by=_metric),
         x="model",
         y=_metric,
@@ -226,10 +225,10 @@ def _(
         range_y=(0.5, 1),
         category_orders=bar_orders,
         color_discrete_map=color_map,
-        labels=readable_column_labels
+        labels=readable_column_labels,
     )
     _fig.update_xaxes(labelalias=readable_bar_labels)
-    _fig.update_layout(title='Model performance (F1), but human is the positive class.')
+    _fig.update_layout(title="Model performance (F1), but human is the positive class.")
     _fig
 
 
@@ -243,7 +242,7 @@ def _(
     readable_column_labels,
 ):
     _metric = "fpr@fpr"
-    _fig=px.bar(
+    _fig = px.bar(
         df_models.sort_values(by=_metric, ascending=False),
         x="model",
         y=_metric,
@@ -251,10 +250,10 @@ def _(
         barmode="group",
         category_orders=bar_orders,
         color_discrete_map=color_map,
-        labels=readable_column_labels
+        labels=readable_column_labels,
     )
     _fig.update_xaxes(labelalias=readable_bar_labels)
-    _fig.update_layout(title='False positive rate, when the decision threshold is set for <1% FPR')
+    _fig.update_layout(title="False positive rate, when the decision threshold is set for <1% FPR")
     _fig
 
 
@@ -268,7 +267,7 @@ def _(
     readable_column_labels,
 ):
     _metric = "tpr@fpr"
-    _fig=px.bar(
+    _fig = px.bar(
         df_models.sort_values(by=_metric, ascending=True),
         x="model",
         y=_metric,
@@ -277,10 +276,10 @@ def _(
         range_y=(0.5, 1),
         category_orders=bar_orders,
         color_discrete_map=color_map,
-        labels=readable_column_labels
+        labels=readable_column_labels,
     )
     _fig.update_xaxes(labelalias=readable_bar_labels)
-    _fig.update_layout(title='True positive rate, when the decision threshold is set for <1% FPR')
+    _fig.update_layout(title="True positive rate, when the decision threshold is set for <1% FPR")
     _fig
 
 
@@ -294,7 +293,7 @@ def _(
     readable_column_labels,
 ):
     _metric = "tpr@f1"
-    _fig=px.bar(
+    _fig = px.bar(
         df_models.sort_values(by=_metric, ascending=True),
         x="model",
         y=_metric,
@@ -303,10 +302,10 @@ def _(
         range_y=(0.5, 1),
         category_orders=bar_orders,
         color_discrete_map=color_map,
-        labels=readable_column_labels
+        labels=readable_column_labels,
     )
     _fig.update_xaxes(labelalias=readable_bar_labels)
-    _fig.update_layout(title='True positive rate, when then decision threshold maximizes F1')
+    _fig.update_layout(title="True positive rate, when then decision threshold maximizes F1")
     _fig
 
 
