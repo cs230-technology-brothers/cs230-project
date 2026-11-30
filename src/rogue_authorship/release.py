@@ -59,6 +59,33 @@ RELEASES: dict[str, Release] = {
         "sha256": "654ad6a4538024e4b3b911d9c879a48ba01d0b08e7b2e6cd51a22bbc0dceced3",
         "scrubber_version": "scrub-1d306be4c3ac",
     },
+    # char_cnn experiments on the default release's views; research releases, not served by default. The base CNN of
+    # configs/authorship/char_cnn.toml, seeds 0 to 2:
+    "authorship-char_cnn-20261128-s0": {
+        "sha256": "36fe273484dc57783641c3bf086b88ae01ab2384ea7578a774fae2e92d0334ed",
+        "scrubber_version": "scrub-1d306be4c3ac",
+    },
+    "authorship-char_cnn-20261128-s1": {
+        "sha256": "81f0578ce7513fa130f7d2fcc5524ac8e9294ef35f7db2022ddf061446f9b132",
+        "scrubber_version": "scrub-1d306be4c3ac",
+    },
+    "authorship-char_cnn-20261128-s2": {
+        "sha256": "a407e0fc607af3f4a3e4ed328651bcb36e26af81d23b2c336f2aa1c5b89c8504",
+        "scrubber_version": "scrub-1d306be4c3ac",
+    },
+    # its slim variant, with a 128-channel second convolution (run cnn_rnn-slim-s<seed>)
+    "authorship-cnn_rnn-slim-s0": {
+        "sha256": "6f5e98c918c25f87b0b6cc08f406a5e2918298772e16d9cce8dfc5261356f81a",
+        "scrubber_version": "scrub-1d306be4c3ac",
+    },
+    "authorship-cnn_rnn-slim-s1": {
+        "sha256": "ec300304818c58ef7f79e4b0f227378f89eca45bfdc1acc6a44f4ed91f5c9724",
+        "scrubber_version": "scrub-1d306be4c3ac",
+    },
+    "authorship-cnn_rnn-slim-s2": {
+        "sha256": "a884a3376ac4a883cffcc65f3039deb6c4d7d2c86429347ad7c3a494374da57e",
+        "scrubber_version": "scrub-1d306be4c3ac",
+    },
 }
 DEFAULT_RELEASE = "authorship-20261127-135749"
 ROOT = Path(__file__).resolve().parents[2]
