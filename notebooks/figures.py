@@ -172,6 +172,8 @@ def _(
     )
     _fig.update_xaxes(labelalias=readable_bar_labels)
     _fig.update_layout(title="Model performance (F1)")
+    _fig.update_layout(width=600)
+    _fig.write_image("f1_ai.pdf")
     _fig
 
 
@@ -198,6 +200,8 @@ def _(
     )
     _fig.update_xaxes(labelalias=readable_bar_labels)
     _fig.update_layout(title="Model performance (F1), but human is the positive class.")
+    _fig.update_layout(width=600)
+    _fig.write_image("f1_human.pdf")
     _fig
 
 
@@ -223,6 +227,8 @@ def _(
     )
     _fig.update_xaxes(labelalias=readable_bar_labels)
     _fig.update_layout(title="False positive rate, when the decision threshold is set for <1% FPR")
+    _fig.update_layout(width=600)
+    _fig.write_image("fpr_at_fpr.pdf")
     _fig
 
 
@@ -249,6 +255,8 @@ def _(
     )
     _fig.update_xaxes(labelalias=readable_bar_labels)
     _fig.update_layout(title="True positive rate, when the decision threshold is set for <1% FPR")
+    _fig.update_layout(width=600)
+    _fig.write_image("tpr_at_fpr.pdf")
     _fig
 
 
@@ -275,6 +283,8 @@ def _(
     )
     _fig.update_xaxes(labelalias=readable_bar_labels)
     _fig.update_layout(title="True positive rate, when then decision threshold maximizes F1")
+    _fig.update_layout(width=600)
+    _fig.write_image("tpr_at_f1.pdf")
     _fig
 
 
