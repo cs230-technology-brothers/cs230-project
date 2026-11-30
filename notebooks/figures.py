@@ -4,19 +4,6 @@ __generated_with = "0.26.0"
 app = marimo.App(width="medium")
 
 
-@app.cell(hide_code=True)
-def _(mo):
-    mo.md("""
-    You need these releases for this notebook to work:
-
-    ```bash
-    just models-pull authorship-20261127-135749
-    just models-pull authorship-char_cnn-20261128-s0
-    just models-pull authorship-cnn_rnn-slim-s0
-    ```
-    """)
-
-
 @app.cell
 def _():
     import plotly.express as px
@@ -39,14 +26,28 @@ def _():
 def _():
     import marimo as mo
 
-    return (mo,)
+
+@app.cell
+def _():
+    from rogue_authorship.release import RUNS_DIR, ensure_run
+
+    return RUNS_DIR, ensure_run
 
 
 @app.cell
 def _():
-    from rogue_authorship.release import RUNS_DIR
+    runs_to_download = [
+        'authorship-20261127-135749',
+        'authorship-char_cnn-20261128-s0',
+        'authorship-cnn_rnn-slim-s0'
+    ]
+    return (runs_to_download,)
 
-    return (RUNS_DIR,)
+
+@app.cell
+def _(ensure_run, runs_to_download):
+    for run in runs_to_download:
+        print(ensure_run(run))
 
 
 @app.cell
