@@ -68,6 +68,15 @@ select = [
     "ISC",
     "PIE"
 ]
+[tool.ruff.lint.per-file-ignores]
+# Loosen rules for Marimo notebooks
+"notebooks/*.py" = [
+    # Useless expressions are fine for output
+    "B018",
+
+    # Marimo abuses function arguments to represent inputs to cells, which could be SCREAMING_CASE
+    "N803",
+]
 
 [dependency-groups]
 # rogue_authorship: training, prediction and its tests (`uv run --group authorship ...`; the justfile adds it)
