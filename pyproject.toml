@@ -101,6 +101,7 @@ notebooks = [
     "ipython>=9.17.1",
     "ipywidgets>=8.1.9",
     "jupyterlab>=4.6.5",
+    "plotly>=7.2.0",
 ]
 # rogue_server: the lab prototype's API, scoring worker and notifier (`uv run --group authorship --group server ...`;
 # the justfile adds both). The default dependencies stay the data pipeline's.
