@@ -131,7 +131,7 @@ def _(
     readable_bar_labels,
     readable_column_labels,
 ):
-    fig = px.bar(
+    _fig = px.bar(
         df_models.sort_values(by="auroc"),
         x="model",
         y="auroc",
@@ -142,11 +142,11 @@ def _(
         color_discrete_map=color_map,
         labels=readable_column_labels,
     )
-    fig.update_xaxes(labelalias=readable_bar_labels)
-    fig.update_layout(title="Model performance (AUROC)")
-    fig.update_layout(width=600)
-    fig.write_image("auroc.pdf")
-    fig
+    _fig.update_xaxes(labelalias=readable_bar_labels)
+    _fig.update_layout(title="Model performance (AUROC)")
+    _fig.update_layout(width=600)
+    _fig.write_image('auroc.pdf')
+    _fig
 
 
 @app.cell
@@ -172,8 +172,6 @@ def _(
     )
     _fig.update_xaxes(labelalias=readable_bar_labels)
     _fig.update_layout(title="Model performance (F1)")
-    _fig.update_layout(width=600)
-    _fig.write_image("f1_ai.pdf")
     _fig
 
 
@@ -200,8 +198,6 @@ def _(
     )
     _fig.update_xaxes(labelalias=readable_bar_labels)
     _fig.update_layout(title="Model performance (F1), but human is the positive class.")
-    _fig.update_layout(width=600)
-    _fig.write_image("f1_human.pdf")
     _fig
 
 
@@ -227,8 +223,6 @@ def _(
     )
     _fig.update_xaxes(labelalias=readable_bar_labels)
     _fig.update_layout(title="False positive rate, when the decision threshold is set for <1% FPR")
-    _fig.update_layout(width=600)
-    _fig.write_image("fpr_at_fpr.pdf")
     _fig
 
 
@@ -255,8 +249,6 @@ def _(
     )
     _fig.update_xaxes(labelalias=readable_bar_labels)
     _fig.update_layout(title="True positive rate, when the decision threshold is set for <1% FPR")
-    _fig.update_layout(width=600)
-    _fig.write_image("tpr_at_fpr.pdf")
     _fig
 
 
@@ -283,8 +275,6 @@ def _(
     )
     _fig.update_xaxes(labelalias=readable_bar_labels)
     _fig.update_layout(title="True positive rate, when then decision threshold maximizes F1")
-    _fig.update_layout(width=600)
-    _fig.write_image("tpr_at_f1.pdf")
     _fig
 
 
