@@ -19,7 +19,7 @@ def _(mo):
     Just getting the general look and feel of the figures out there.
 
     It is useful to do this in a Marimo notebook so you can micromanage
-    the crap out of how a plot looks and hit ctrl+enter repeatedly to see it update.
+    the crap out of how a plot looks and hit ctrl+enter (cmd+enter on mac) repeatedly to see it update.
     """)
 
 
@@ -144,6 +144,8 @@ def _(
     )
     fig.update_xaxes(labelalias=readable_bar_labels)
     fig.update_layout(title="Model performance (AUROC)")
+    fig.update_layout(width=600)
+    fig.write_image('auroc.pdf')
     fig
 
 
