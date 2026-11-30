@@ -5,6 +5,10 @@ default:
 lab:
     uv run --group authorship --group notebooks jupyter lab
 
+# Pull up the Marimo notebook that generates figures
+marimo:
+    uv run --group authorship --group notebooks marimo edit notebooks/figures.py
+
 # Python only, no Docker needed; web/ and sensor/ have `just web-format` and `just sensor-format`
 format:
     uv run ruff format

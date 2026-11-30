@@ -52,6 +52,13 @@ just authorship-predict    # paste shell commands, then Ctrl-D
 
 See [docs/](docs/README.md) for the model, training, releases and usage.
 
+## Viewing results
+
+When you want to see where the figures in our report/poster come from.
+```
+just marimo
+```
+
 ## Lab server and web app
 
 The lab prototype's server (`src/rogue_server/`, FastAPI) scores sessions with the pinned release and raises alerts;
