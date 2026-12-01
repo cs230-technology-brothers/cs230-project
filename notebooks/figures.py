@@ -289,5 +289,70 @@ def _(
     _fig
 
 
+@app.cell(hide_code=True)
+def _(mo):
+    mo.md(r"""
+    ## Dataset
+
+    How long are the commands? The release's `length` probe scores each held-out command by its length in characters,
+    so this needs no dataset tables.
+    """)
+
+
+@app.cell
+def _(RUNS_DIR, pd):
+    df_length = pd.read_parquet(RUNS_DIR / "20261127-135749" / "predictions" / "commands__length.parquet")
+    df_length = df_length[df_length["split"] == "test"]
+    return (df_length,)
+
+
+@app.cell
+def _(df_distilbert, df_length, pd):
+    from rogue_authorship.views import NL2BASH_PAIR
+
+    _auroc = df_distilbert.query("unit == 'commands' and model == 'length'").set_index("subset")["auroc"]
+    _subsets = {
+        "test": ("All test commands", df_length),
+        "test_matched": ("Matched subset", df_length[df_length["source"].isin(NL2BASH_PAIR)]),
+    }
+    _bars = []
+    for _subset, (_title, _rows) in _subsets.items():
+        for _label, _author in [(0, "Human"), (1, "AI")]:
+            _scores = _rows.loc[_rows["label"] == _label, "score"]
+            _share = pd.cut(_scores, range(0, 301, 20)).value_counts(normalize=True, sort=False)
+            _bars.append(
+                pd.DataFrame(
+                    {
+                        "panel": f"{_title}<br>AUROC of length alone: {_auroc[_subset]:.3f}",
+                        "author": _author,
+                        "length": [_bin.mid for _bin in _share.index],
+                        "share": _share.to_numpy(),
+                    }
+                )
+            )
+    df_length_bars = pd.concat(_bars)
+    return (df_length_bars,)
+
+
+@app.cell
+def _(df_length_bars, px):
+    _fig = px.bar(
+        df_length_bars,
+        x="length",
+        y="share",
+        color="author",
+        facet_col="panel",
+        facet_col_spacing=0.06,
+        barmode="group",
+        color_discrete_map={"Human": "#0072B2", "AI": "#D55E00"},
+        labels={"length": "Length (characters)", "share": "Share of commands", "author": "Author"},
+    )
+    _fig.for_each_annotation(lambda a: a.update(text=a.text.removeprefix("panel=")))
+    _fig.update_yaxes(tickformat=".0%")
+    _fig.update_layout(width=600, height=260, margin={"t": 45, "b": 60, "l": 55, "r": 10})
+    _fig.write_image("lengths.pdf")
+    _fig
+
+
 if __name__ == "__main__":
     app.run()
