@@ -110,6 +110,11 @@ def _(df):
 
 
 @app.cell
+def _(df_models):
+    df_models
+
+
+@app.cell
 def _():
     color_map = {
         "dev": "#a1dab4",
@@ -137,8 +142,8 @@ def _():
     readable_bar_labels = {
         "tfidf": "TF-IDF",
         "distilbert_distilbert-base-cased": "DistilBERT",
-        "cnn_slim": "CNN (slim)",
-        "char_cnn": "CNN",
+        "cnn_slim": "char-cnn-slim",
+        "char_cnn": "char-cnn",
     }
     return bar_orders, color_map, readable_bar_labels, readable_column_labels
 
@@ -151,6 +156,35 @@ def _(go):
         )
 
     return (update_layout,)
+
+
+@app.cell
+def _(
+    bar_orders,
+    color_map,
+    df,
+    px,
+    readable_bar_labels,
+    readable_column_labels,
+    update_layout,
+):
+    _fig = px.bar(
+        df.sort_values(by="auroc"),
+        x="model",
+        y="auroc",
+        color="subset",
+        barmode="group",
+        range_y=(0.5, 1.0),
+        category_orders=bar_orders,
+        color_discrete_map=color_map,
+        labels=readable_column_labels,
+    )
+    _fig.update_xaxes(labelalias=readable_bar_labels)
+    # _fig.update_layout(title="Model performance (AUROC)")
+    update_layout(_fig)
+    # _fig.write_image(figure_output_dir / "auroc.pdf")
+    print(_fig.__class__)
+    _fig
 
 
 @app.cell
@@ -297,6 +331,7 @@ def _(
     _fig.update_xaxes(labelalias=readable_bar_labels)
     # _fig.update_layout(title="True positive rate, decision threshold is set for <1% FPR")
     update_layout(_fig)
+    _fig.update_yaxes(tickformat=".0%")
     _fig.write_image(figure_output_dir / "tpr_at_fpr.pdf")
     _fig
 
