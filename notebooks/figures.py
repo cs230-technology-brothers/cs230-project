@@ -33,9 +33,28 @@ def _():
 
 @app.cell
 def _():
-    from rogue_authorship.release import RUNS_DIR, ensure_run
+    import plotly.graph_objects as go
 
-    return RUNS_DIR, ensure_run
+    return (go,)
+
+
+@app.cell
+def _():
+    from rogue_authorship.release import RUNS_DIR, ensure_run, ROOT
+
+    return ROOT, RUNS_DIR, ensure_run
+
+
+@app.cell
+def _(ROOT):
+    final_report_dir = ROOT.parent / 'cs230-final-report'
+    if final_report_dir.is_dir():
+        figure_output_dir = final_report_dir / 'figures'
+        figure_output_dir.mkdir(exist_ok = True)
+    else:
+        figure_output_dir = ROOT / 'notebooks'
+    assert figure_output_dir.is_dir(), f"This notebook is supposed to save figures to {figure_output_dir}, which doesn't exist"
+    return (figure_output_dir,)
 
 
 @app.cell
@@ -71,7 +90,7 @@ def _(RUNS_DIR, pd):
 @app.cell
 def _(df_cnn, df_cnn_slim, df_distilbert, pd):
     df = pd.concat([df_distilbert, df_cnn, df_cnn_slim], axis=0)
-    df = df[df["subset"].isin(["dev", "test", "test_matched", "eval_only"])]
+    df = df[df["subset"].isin(["dev", "test", "test_matched"])]
     df = df[df["unit"] == "commands"]
     df = df.drop_duplicates()  # tfidf, length, string models are deterministic and duplicated
     return (df,)
@@ -104,9 +123,9 @@ def _():
     }
 
     readable_column_labels = {
-        "subset": "Dataset",
+        "subset": "",
         "auroc": "AUROC",
-        "model": "Model",
+        "model": "",
         "f1_ai": "F1",
         "f1_human": "F1",
         "fpr@fpr": "False positive rate",
@@ -123,13 +142,32 @@ def _():
 
 
 @app.cell
+def _(go):
+    def update_layout(fig: go.Figure):
+        fig.update_layout(
+            width=600,
+            legend=dict(
+                orientation="h",
+                yanchor="bottom",
+                y=1.02
+            ),
+            margin=dict(r=10),
+            font=dict(size=17)
+        )
+
+    return (update_layout,)
+
+
+@app.cell
 def _(
     bar_orders,
     color_map,
     df_models,
+    figure_output_dir,
     px,
     readable_bar_labels,
     readable_column_labels,
+    update_layout,
 ):
     _fig = px.bar(
         df_models.sort_values(by="auroc"),
@@ -143,9 +181,10 @@ def _(
         labels=readable_column_labels,
     )
     _fig.update_xaxes(labelalias=readable_bar_labels)
-    _fig.update_layout(title="Model performance (AUROC)")
-    _fig.update_layout(width=600)
-    _fig.write_image("auroc.pdf")
+    # _fig.update_layout(title="Model performance (AUROC)")
+    update_layout(_fig)
+    _fig.write_image(figure_output_dir / "auroc.pdf")
+    print(_fig.__class__)
     _fig
 
 
@@ -154,6 +193,7 @@ def _(
     bar_orders,
     color_map,
     df_models,
+    figure_output_dir,
     px,
     readable_bar_labels,
     readable_column_labels,
@@ -173,15 +213,16 @@ def _(
     _fig.update_xaxes(labelalias=readable_bar_labels)
     _fig.update_layout(title="Model performance (F1)")
     _fig.update_layout(width=600)
-    _fig.write_image("f1_ai.pdf")
+    _fig.write_image(figure_output_dir / "f1_ai.pdf")
     _fig
 
 
-@app.cell
+@app.cell(hide_code=True)
 def _(
     bar_orders,
     color_map,
     df_models,
+    figure_output_dir,
     px,
     readable_bar_labels,
     readable_column_labels,
@@ -201,7 +242,7 @@ def _(
     _fig.update_xaxes(labelalias=readable_bar_labels)
     _fig.update_layout(title="Model performance (F1), but human is the positive class")
     _fig.update_layout(width=600)
-    _fig.write_image("f1_human.pdf")
+    _fig.write_image(figure_output_dir / "f1_human.pdf")
     _fig
 
 
@@ -210,9 +251,11 @@ def _(
     bar_orders,
     color_map,
     df_models,
+    figure_output_dir,
     px,
     readable_bar_labels,
     readable_column_labels,
+    update_layout,
 ):
     _metric = "fpr@fpr"
     _fig = px.bar(
@@ -226,10 +269,10 @@ def _(
         labels=readable_column_labels,
     )
     _fig.update_xaxes(labelalias=readable_bar_labels)
-    _fig.update_layout(title="False positive rate, decision threshold is set for <1% FPR")
-    _fig.update_layout(width=600)
-    _fig.write_image("fpr_at_fpr.pdf")
+    # _fig.update_layout(title="False positive rate, decision threshold is set for <1% FPR")
+    update_layout(_fig)
     _fig.update_yaxes(tickformat=".1%")
+    _fig.write_image(figure_output_dir / "fpr_at_fpr.pdf")
     _fig
 
 
@@ -238,9 +281,11 @@ def _(
     bar_orders,
     color_map,
     df_models,
+    figure_output_dir,
     px,
     readable_bar_labels,
     readable_column_labels,
+    update_layout,
 ):
     _metric = "tpr@fpr"
     _fig = px.bar(
@@ -255,17 +300,18 @@ def _(
         labels=readable_column_labels,
     )
     _fig.update_xaxes(labelalias=readable_bar_labels)
-    _fig.update_layout(title="True positive rate, decision threshold is set for <1% FPR")
-    _fig.update_layout(width=600)
-    _fig.write_image("tpr_at_fpr.pdf")
+    # _fig.update_layout(title="True positive rate, decision threshold is set for <1% FPR")
+    update_layout(_fig)
+    _fig.write_image(figure_output_dir / "tpr_at_fpr.pdf")
     _fig
 
 
-@app.cell
+@app.cell(hide_code=True)
 def _(
     bar_orders,
     color_map,
     df_models,
+    figure_output_dir,
     px,
     readable_bar_labels,
     readable_column_labels,
@@ -285,7 +331,7 @@ def _(
     _fig.update_xaxes(labelalias=readable_bar_labels)
     _fig.update_layout(title="True positive rate, decision threshold maximizes F1")
     _fig.update_layout(width=600)
-    _fig.write_image("tpr_at_f1.pdf")
+    _fig.write_image(figure_output_dir / "tpr_at_f1.pdf")
     _fig
 
 
