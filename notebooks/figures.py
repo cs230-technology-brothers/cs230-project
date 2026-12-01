@@ -40,20 +40,22 @@ def _():
 
 @app.cell
 def _():
-    from rogue_authorship.release import RUNS_DIR, ensure_run, ROOT
+    from rogue_authorship.release import ROOT, RUNS_DIR, ensure_run
 
     return ROOT, RUNS_DIR, ensure_run
 
 
 @app.cell
 def _(ROOT):
-    final_report_dir = ROOT.parent / 'cs230-final-report'
+    final_report_dir = ROOT.parent / "cs230-final-report"
     if final_report_dir.is_dir():
-        figure_output_dir = final_report_dir / 'figures'
-        figure_output_dir.mkdir(exist_ok = True)
+        figure_output_dir = final_report_dir / "figures"
+        figure_output_dir.mkdir(exist_ok=True)
     else:
-        figure_output_dir = ROOT / 'notebooks'
-    assert figure_output_dir.is_dir(), f"This notebook is supposed to save figures to {figure_output_dir}, which doesn't exist"
+        figure_output_dir = ROOT / "notebooks"
+    assert figure_output_dir.is_dir(), (
+        f"This notebook is supposed to save figures to {figure_output_dir}, which doesn't exist"
+    )
     return (figure_output_dir,)
 
 
@@ -145,14 +147,7 @@ def _():
 def _(go):
     def update_layout(fig: go.Figure):
         fig.update_layout(
-            width=600,
-            legend=dict(
-                orientation="h",
-                yanchor="bottom",
-                y=1.02
-            ),
-            margin=dict(r=10),
-            font=dict(size=17)
+            width=600, legend=dict(orientation="h", yanchor="bottom", y=1.02), margin=dict(r=10), font=dict(size=17)
         )
 
     return (update_layout,)
