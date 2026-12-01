@@ -4,9 +4,27 @@ __generated_with = "0.26.0"
 app = marimo.App()
 
 
-@app.cell
+@app.cell(hide_code=True)
 def _():
     import marimo as mo
+
+    return (mo,)
+
+
+@app.cell(hide_code=True)
+def _(mo):
+    mo.md(r"""
+    # `evaluate` makes sketchy decisions about missing rows
+
+    `eval_only` isn't actually "evaluation-only" datasets because `evaluate` silently borrows from other datasets when it feels like it.
+
+    Here's a magic trick:
+    * Create a dataset where the `eval_only` subset has 2 rows (y=0, y=1) scored perfectly ($\hat{y}=0, \hat{y}=1$)
+    * Add in a test set with all wrong answers
+    * Notice that AUROC is 1.0 for `eval_only`, 0 for `test`
+    * Now drop the y=0 row from `eval_only`
+    * AUROC for `eval_only` magically goes to 0.5
+    """)
 
 
 @app.cell
@@ -45,16 +63,6 @@ def _():
 @app.cell
 def _():
     from sklearn.metrics import roc_auc_score
-
-    return (roc_auc_score,)
-
-
-@app.cell
-def _(roc_auc_score):
-    roc_auc_score(
-        [0,1],
-        [0,1]
-    )
 
 
 @app.cell
@@ -155,6 +163,12 @@ def _(eval_on_full_eval):
 
 
 @app.cell
+def _(eval_on_full_eval, mo):
+    _auroc = eval_on_full_eval.loc[eval_on_full_eval["subset"] == "eval_only", "auroc"]
+    mo.md(f"AUROC score when the eval_only set has both human an AI rows: {list(_auroc)[0]}")
+
+
+@app.cell
 def _(eval_set):
     half_eval = eval_set.loc[eval_set["label"].eq(1)]
     return (half_eval,)
@@ -186,8 +200,11 @@ def _(eval_on_half_eval):
 
 
 @app.cell
-def _():
-    return
+def _(eval_on_half_eval, mo):
+    _auroc = eval_on_half_eval.loc[eval_on_half_eval["subset"] == "eval_only", "auroc"]
+    mo.md(f"""
+    AUROC score when the eval_only set has only AI rows: {list(_auroc)[0]}
+    """)
 
 
 if __name__ == "__main__":
