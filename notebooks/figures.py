@@ -229,7 +229,7 @@ def _(
     _fig.update_layout(title="False positive rate, decision threshold is set for <1% FPR")
     _fig.update_layout(width=600)
     _fig.write_image("fpr_at_fpr.pdf")
-    _fig.update_yaxes(tickformat='.1%')
+    _fig.update_yaxes(tickformat=".1%")
     _fig
 
 
