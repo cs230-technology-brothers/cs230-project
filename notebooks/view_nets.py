@@ -8,6 +8,8 @@ app = marimo.App(width="medium")
 def _():
     import marimo as mo
 
+    return (mo,)
+
 
 @app.cell
 def _():
@@ -16,6 +18,13 @@ def _():
     import rogue_authorship.config as config
 
     return config, rogue_authorship
+
+
+@app.cell
+def _():
+    from rogue_authorship.release import RUNS_DIR
+
+    return (RUNS_DIR,)
 
 
 @app.cell
@@ -60,7 +69,21 @@ def _():
 
 @app.cell
 def _():
+    import transformers
+
+    return (transformers,)
+
+
+@app.cell
+def _():
     import tomllib
+
+
+@app.cell(hide_code=True)
+def _(mo):
+    mo.md(r"""
+    # Plot ByteClassifier
+    """)
 
 
 @app.cell
@@ -94,12 +117,12 @@ def _(CONFIGS, load_classifier, load_spec):
     char_cnn_slim_spec = load_spec(CONFIGS / 'cnn_rnn' / 'slim.toml')
     char_cnn_slim = load_classifier(char_cnn_slim_spec)
     char_cnn_slim
-    return (char_cnn_slim_spec,)
+    return char_cnn_slim, char_cnn_slim_spec
 
 
 @app.cell
 def _(char_cnn, char_cnn_slim_spec, nets):
-    ids, mask = nets.encode(['cd asdf', 'ls'], max_bytes=char_cnn_slim_spec["embed_dim"])
+    ids, mask = nets.encode(['cd asdf', 'ls', 'pwd'], max_bytes=char_cnn_slim_spec["embed_dim"])
     char_cnn(ids, mask)
     return ids, mask
 
@@ -122,14 +145,74 @@ def _(ids, mask):
 
 @app.cell
 def _(char_cnn, copy, draw_graph, ids, mask):
-    model_graph = draw_graph(
+    _model_graph = draw_graph(
         copy.deepcopy(char_cnn), 
         input_data=(ids, mask), 
         device="cpu",
         expand_nested=True,
         save_graph=True
     )
-    model_graph.visual_graph
+    _model_graph.visual_graph
+
+
+@app.cell
+def _(char_cnn_slim, copy, draw_graph, ids, mask):
+    _model_graph = draw_graph(
+        copy.deepcopy(char_cnn_slim), 
+        input_data=(ids, mask), 
+        device="cpu",
+        expand_nested=True,
+        save_graph=True
+    )
+    _model_graph.visual_graph
+
+
+@app.cell
+def _(CONFIGS, config):
+    distilbert_spec_flat = config.flat(config.load(CONFIGS / 'distilbert.toml'))
+    distilbert_spec_flat
+    return (distilbert_spec_flat,)
+
+
+@app.cell
+def _(RUNS_DIR, transformers):
+    run_dir = RUNS_DIR / '20261127-135749' / 'commands__distilbert_distilbert-base-cased'
+    tokenizer = transformers.AutoTokenizer.from_pretrained(run_dir)
+    distilbert = transformers.AutoModelForSequenceClassification.from_pretrained(
+        run_dir,
+        use_safetensors=True
+    )
+    return distilbert, tokenizer
+
+
+@app.cell
+def _():
+    return
+
+
+@app.cell
+def _(distilbert_spec_flat, tokenizer):
+    enc = tokenizer(
+        ['cd', 'ls', 'pwd'],
+        padding=True,
+        max_length = distilbert_spec_flat["MAX_LEN"],
+        truncation=True,
+        return_tensors="pt"
+    )
+    enc
+    return (enc,)
+
+
+@app.cell
+def _(copy, distilbert, draw_graph, enc):
+    _model_graph = draw_graph(
+        copy.deepcopy(distilbert), 
+        input_data=(enc['input_ids'], enc['attention_mask']), 
+        device="cpu",
+        expand_nested=True,
+        save_graph=True
+    )
+    _model_graph.visual_graph
 
 
 @app.cell

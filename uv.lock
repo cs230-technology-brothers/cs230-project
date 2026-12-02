@@ -764,6 +764,7 @@ notebooks = [
     { name = "ipywidgets" },
     { name = "jupyterlab" },
     { name = "kaleido" },
+    { name = "marimo", extra = ["lsp"] },
     { name = "plotly" },
     { name = "torchview" },
 ]
@@ -819,6 +820,7 @@ notebooks = [
     { name = "ipywidgets", specifier = ">=8.1.9" },
     { name = "jupyterlab", specifier = ">=4.6.5" },
     { name = "kaleido", specifier = ">=1.5.2" },
+    { name = "marimo", extras = ["lsp"], specifier = ">=0.26.0" },
     { name = "plotly", specifier = ">=7.2.0" },
     { name = "torchview", specifier = ">=0.2.7" },
 ]
