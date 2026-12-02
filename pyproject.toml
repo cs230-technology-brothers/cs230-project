@@ -14,6 +14,7 @@ dependencies = [
     "pyarrow>=26.0.0",
     "pyyaml>=6.0.3",
     # 0.26.0 segfaults while walking tree-sitter-bash 0.25.1 trees
+    "torchview>=0.2.7",
     "tree-sitter>=0.25.2,<0.26",
     "tree-sitter-bash>=0.25.1",
 ]
@@ -97,12 +98,14 @@ authorship = [
 ]
 # JupyterLab for notebooks/ (`just lab`), on top of the authorship group
 notebooks = [
+    "graphviz>=0.21",
     "ipykernel>=7.4.0",
     "ipython>=9.17.1",
     "ipywidgets>=8.1.9",
     "jupyterlab>=4.6.5",
     "kaleido>=1.5.2",
     "plotly>=7.2.0",
+    "torchview>=0.2.7",
 ]
 # rogue_server: the lab prototype's API, scoring worker and notifier (`uv run --group authorship --group server ...`;
 # the justfile adds both). The default dependencies stay the data pipeline's.
