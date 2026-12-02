@@ -22,6 +22,8 @@ def _():
 def _():
     import torch
 
+    return (torch,)
+
 
 @app.cell
 def _():
@@ -34,7 +36,12 @@ def _():
 def _():
     from pathlib import Path
 
-    return (Path,)
+
+@app.cell
+def _():
+    import copy
+
+    return (copy,)
 
 
 @app.cell
@@ -57,43 +64,70 @@ def _():
 
 
 @app.cell
-def _(Path, config, nets, rogue_authorship):
-    def load_classifier(spec_path: Path) -> nets.ByteClassifier:
+def _(config, rogue_authorship):
+    def load_spec(spec_path):
         flat = config.flat(config.load(spec_path))
         spec = rogue_authorship.models.char_cnn.spec_of(flat)
+        return spec
+
+    return (load_spec,)
+
+
+@app.cell
+def _(nets):
+    def load_classifier(spec: dict) -> nets.ByteClassifier:
         return nets.ByteClassifier(spec)
 
     return (load_classifier,)
 
 
 @app.cell
-def _(CONFIGS, load_classifier):
-    char_cnn = load_classifier(CONFIGS / 'char_cnn.toml').to_empty(device='cpu')
+def _(CONFIGS, load_classifier, load_spec):
+    char_cnn_spec = load_spec(CONFIGS / 'char_cnn.toml')
+    char_cnn = load_classifier(char_cnn_spec)
     char_cnn
     return (char_cnn,)
 
 
 @app.cell
-def _(CONFIGS, load_classifier):
-    char_cnn_slim = load_classifier(CONFIGS / 'cnn_rnn' / 'slim.toml')
+def _(CONFIGS, load_classifier, load_spec):
+    char_cnn_slim_spec = load_spec(CONFIGS / 'cnn_rnn' / 'slim.toml')
+    char_cnn_slim = load_classifier(char_cnn_slim_spec)
     char_cnn_slim
+    return (char_cnn_slim_spec,)
 
 
 @app.cell
-def _(char_cnn, nets):
-    ids, mask = nets.encode(['cd', 'ls'], max_bytes=1024)
+def _(char_cnn, char_cnn_slim_spec, nets):
+    ids, mask = nets.encode(['cd asdf', 'ls'], max_bytes=char_cnn_slim_spec["embed_dim"])
     char_cnn(ids, mask)
     return ids, mask
 
 
 @app.cell
-def _(char_cnn, draw_graph, ids, mask):
+def _(torch):
+    emb = torch.nn.Embedding(257, 4, padding_idx=0)
+    return (emb,)
+
+
+@app.cell
+def _(emb, torch):
+    emb(torch.tensor([0,1,2,3,4,5,6]))
+
+
+@app.cell
+def _(ids, mask):
+    ids, mask
+
+
+@app.cell
+def _(char_cnn, copy, draw_graph, ids, mask):
     model_graph = draw_graph(
-        char_cnn, 
+        copy.deepcopy(char_cnn), 
         input_data=(ids, mask), 
-        device="meta",
-        hide_inner_tensors=True,
-        hide_module_functions=True
+        device="cpu",
+        expand_nested=True,
+        save_graph=True
     )
     model_graph.visual_graph
 
