@@ -160,7 +160,6 @@ def _(go):
 
 @app.cell
 def _(
-    bar_orders,
     color_map,
     df,
     px,
@@ -175,7 +174,7 @@ def _(
         color="subset",
         barmode="group",
         range_y=(0.5, 1.0),
-        category_orders=bar_orders,
+        # category_orders=bar_orders,
         color_discrete_map=color_map,
         labels=readable_column_labels,
     )

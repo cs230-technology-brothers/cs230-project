@@ -74,11 +74,6 @@ def _():
     return (transformers,)
 
 
-@app.cell
-def _():
-    import tomllib
-
-
 @app.cell(hide_code=True)
 def _(mo):
     mo.md(r"""
@@ -122,7 +117,7 @@ def _(CONFIGS, load_classifier, load_spec):
 
 @app.cell
 def _(char_cnn, char_cnn_slim_spec, nets):
-    ids, mask = nets.encode(['cd asdf', 'ls', 'pwd'], max_bytes=char_cnn_slim_spec["embed_dim"])
+    ids, mask = nets.encode(['cd', 'ls -l', 'pwd'], max_bytes=char_cnn_slim_spec["embed_dim"])
     char_cnn(ids, mask)
     return ids, mask
 
@@ -143,6 +138,13 @@ def _(ids, mask):
     ids, mask
 
 
+@app.cell(hide_code=True)
+def _(mo):
+    mo.md(r"""
+    ## char-cnn
+    """)
+
+
 @app.cell
 def _(char_cnn, copy, draw_graph, ids, mask):
     _model_graph = draw_graph(
@@ -155,6 +157,13 @@ def _(char_cnn, copy, draw_graph, ids, mask):
     _model_graph.visual_graph
 
 
+@app.cell(hide_code=True)
+def _(mo):
+    mo.md(r"""
+    ## char-cnn-slim
+    """)
+
+
 @app.cell
 def _(char_cnn_slim, copy, draw_graph, ids, mask):
     _model_graph = draw_graph(
@@ -165,6 +174,13 @@ def _(char_cnn_slim, copy, draw_graph, ids, mask):
         save_graph=True
     )
     _model_graph.visual_graph
+
+
+@app.cell(hide_code=True)
+def _(mo):
+    mo.md(r"""
+    # Plot DistilBERT
+    """)
 
 
 @app.cell
@@ -186,8 +202,25 @@ def _(RUNS_DIR, transformers):
 
 
 @app.cell
-def _():
-    return
+def _(distilbert):
+    distilbert
+
+
+@app.cell
+def _(distilbert):
+    distilbert.num_parameters()
+
+
+@app.cell
+def _(distilbert):
+    params=[p.numel() for p in distilbert.parameters()]
+    return (params,)
+
+
+@app.cell
+def _(params):
+    print(params[-4:])
+    print(sum(params[-4:]))
 
 
 @app.cell
