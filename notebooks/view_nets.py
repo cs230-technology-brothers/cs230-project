@@ -4,11 +4,20 @@ __generated_with = "0.26.0"
 app = marimo.App(width="medium")
 
 
-@app.cell
+@app.cell(hide_code=True)
 def _():
     import marimo as mo
 
     return (mo,)
+
+
+@app.cell(hide_code=True)
+def _(mo):
+    mo.md(r"""
+    # What's in our networks?
+
+    This notebook pretty-prints our neural networks so you can ensure that our report is correct.
+    """)
 
 
 @app.cell
@@ -173,7 +182,6 @@ def _(mo):
 @app.cell
 def _(CONFIGS, config):
     distilbert_spec_flat = config.flat(config.load(CONFIGS / "distilbert.toml"))
-    distilbert_spec_flat
     return (distilbert_spec_flat,)
 
 
@@ -228,7 +236,6 @@ def _(copy, distilbert, draw_graph, enc):
         input_data=(enc["input_ids"], enc["attention_mask"]),
         device="cpu",
         expand_nested=True,
-        save_graph=True,
     )
     _model_graph.visual_graph
 
