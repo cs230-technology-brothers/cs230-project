@@ -13,9 +13,9 @@ def _():
 
 @app.cell
 def _():
-    import rogue_authorship.models.char_cnn
     import rogue_authorship.config
     import rogue_authorship.config as config
+    import rogue_authorship.models.char_cnn
 
     return config, rogue_authorship
 
@@ -43,7 +43,7 @@ def _():
 
 @app.cell
 def _():
-    from pathlib import Path
+    pass
 
 
 @app.cell
@@ -101,7 +101,7 @@ def _(nets):
 
 @app.cell
 def _(CONFIGS, load_classifier, load_spec):
-    char_cnn_spec = load_spec(CONFIGS / 'char_cnn.toml')
+    char_cnn_spec = load_spec(CONFIGS / "char_cnn.toml")
     char_cnn = load_classifier(char_cnn_spec)
     char_cnn
     return (char_cnn,)
@@ -109,7 +109,7 @@ def _(CONFIGS, load_classifier, load_spec):
 
 @app.cell
 def _(CONFIGS, load_classifier, load_spec):
-    char_cnn_slim_spec = load_spec(CONFIGS / 'cnn_rnn' / 'slim.toml')
+    char_cnn_slim_spec = load_spec(CONFIGS / "cnn_rnn" / "slim.toml")
     char_cnn_slim = load_classifier(char_cnn_slim_spec)
     char_cnn_slim
     return char_cnn_slim, char_cnn_slim_spec
@@ -117,7 +117,7 @@ def _(CONFIGS, load_classifier, load_spec):
 
 @app.cell
 def _(char_cnn, char_cnn_slim_spec, nets):
-    ids, mask = nets.encode(['cd', 'ls -l', 'pwd'], max_bytes=char_cnn_slim_spec["embed_dim"])
+    ids, mask = nets.encode(["cd", "ls -l", "pwd"], max_bytes=char_cnn_slim_spec["embed_dim"])
     char_cnn(ids, mask)
     return ids, mask
 
@@ -130,7 +130,7 @@ def _(torch):
 
 @app.cell
 def _(emb, torch):
-    emb(torch.tensor([0,1,2,3,4,5,6]))
+    emb(torch.tensor([0, 1, 2, 3, 4, 5, 6]))
 
 
 @app.cell
@@ -148,11 +148,7 @@ def _(mo):
 @app.cell
 def _(char_cnn, copy, draw_graph, ids, mask):
     _model_graph = draw_graph(
-        copy.deepcopy(char_cnn), 
-        input_data=(ids, mask), 
-        device="cpu",
-        expand_nested=True,
-        save_graph=True
+        copy.deepcopy(char_cnn), input_data=(ids, mask), device="cpu", expand_nested=True, save_graph=True
     )
     _model_graph.visual_graph
 
@@ -167,11 +163,7 @@ def _(mo):
 @app.cell
 def _(char_cnn_slim, copy, draw_graph, ids, mask):
     _model_graph = draw_graph(
-        copy.deepcopy(char_cnn_slim), 
-        input_data=(ids, mask), 
-        device="cpu",
-        expand_nested=True,
-        save_graph=True
+        copy.deepcopy(char_cnn_slim), input_data=(ids, mask), device="cpu", expand_nested=True, save_graph=True
     )
     _model_graph.visual_graph
 
@@ -185,19 +177,16 @@ def _(mo):
 
 @app.cell
 def _(CONFIGS, config):
-    distilbert_spec_flat = config.flat(config.load(CONFIGS / 'distilbert.toml'))
+    distilbert_spec_flat = config.flat(config.load(CONFIGS / "distilbert.toml"))
     distilbert_spec_flat
     return (distilbert_spec_flat,)
 
 
 @app.cell
 def _(RUNS_DIR, transformers):
-    run_dir = RUNS_DIR / '20261127-135749' / 'commands__distilbert_distilbert-base-cased'
+    run_dir = RUNS_DIR / "20261127-135749" / "commands__distilbert_distilbert-base-cased"
     tokenizer = transformers.AutoTokenizer.from_pretrained(run_dir)
-    distilbert = transformers.AutoModelForSequenceClassification.from_pretrained(
-        run_dir,
-        use_safetensors=True
-    )
+    distilbert = transformers.AutoModelForSequenceClassification.from_pretrained(run_dir, use_safetensors=True)
     return distilbert, tokenizer
 
 
@@ -213,7 +202,7 @@ def _(distilbert):
 
 @app.cell
 def _(distilbert):
-    params=[p.numel() for p in distilbert.parameters()]
+    params = [p.numel() for p in distilbert.parameters()]
     return (params,)
 
 
@@ -226,11 +215,11 @@ def _(params):
 @app.cell
 def _(distilbert_spec_flat, tokenizer):
     enc = tokenizer(
-        ['cd', 'ls', 'pwd'],
+        ["cd", "ls", "pwd"],
         padding=True,
-        max_length = distilbert_spec_flat["MAX_LEN"],
+        max_length=distilbert_spec_flat["MAX_LEN"],
         truncation=True,
-        return_tensors="pt"
+        return_tensors="pt",
     )
     enc
     return (enc,)
@@ -239,11 +228,11 @@ def _(distilbert_spec_flat, tokenizer):
 @app.cell
 def _(copy, distilbert, draw_graph, enc):
     _model_graph = draw_graph(
-        copy.deepcopy(distilbert), 
-        input_data=(enc['input_ids'], enc['attention_mask']), 
+        copy.deepcopy(distilbert),
+        input_data=(enc["input_ids"], enc["attention_mask"]),
         device="cpu",
         expand_nested=True,
-        save_graph=True
+        save_graph=True,
     )
     _model_graph.visual_graph
 
