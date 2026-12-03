@@ -151,9 +151,7 @@ def _(mo):
 
 @app.cell
 def _(char_cnn, copy, draw_graph, ids, mask):
-    _model_graph = draw_graph(
-        copy.deepcopy(char_cnn), input_data=(ids, mask), device="cpu", expand_nested=True, save_graph=True
-    )
+    _model_graph = draw_graph(copy.deepcopy(char_cnn), input_data=(ids, mask), device="cpu", expand_nested=True)
     _model_graph.visual_graph
 
 
@@ -167,7 +165,10 @@ def _(mo):
 @app.cell
 def _(char_cnn_slim, copy, draw_graph, ids, mask):
     _model_graph = draw_graph(
-        copy.deepcopy(char_cnn_slim), input_data=(ids, mask), device="cpu", expand_nested=True, save_graph=True
+        copy.deepcopy(char_cnn_slim),
+        input_data=(ids, mask),
+        device="cpu",
+        expand_nested=True,
     )
     _model_graph.visual_graph
 
