@@ -59,8 +59,8 @@ RELEASES: dict[str, Release] = {
         "sha256": "654ad6a4538024e4b3b911d9c879a48ba01d0b08e7b2e6cd51a22bbc0dceced3",
         "scrubber_version": "scrub-1d306be4c3ac",
     },
-    # char_cnn experiments on the default release's views; research releases, not served by default. The base CNN of
-    # configs/authorship/char_cnn.toml, seeds 0 to 2:
+    # char_cnn experiments on the default release's views (docs/model.md, docs/releases.md); research releases, not
+    # served by default. The base CNN of configs/authorship/char_cnn.toml, seeds 0 to 2:
     "authorship-char_cnn-20261128-s0": {
         "sha256": "36fe273484dc57783641c3bf086b88ae01ab2384ea7578a774fae2e92d0334ed",
         "scrubber_version": "scrub-1d306be4c3ac",
@@ -73,7 +73,7 @@ RELEASES: dict[str, Release] = {
         "sha256": "a407e0fc607af3f4a3e4ed328651bcb36e26af81d23b2c336f2aa1c5b89c8504",
         "scrubber_version": "scrub-1d306be4c3ac",
     },
-    # its slim variant, with a 128-channel second convolution (run cnn_rnn-slim-s<seed>)
+    # its slim and GRU/LSTM variants (configs/authorship/cnn_rnn/<file>.toml, run cnn_rnn-<file>-s<seed>)
     "authorship-cnn_rnn-slim-s0": {
         "sha256": "6f5e98c918c25f87b0b6cc08f406a5e2918298772e16d9cce8dfc5261356f81a",
         "scrubber_version": "scrub-1d306be4c3ac",
@@ -84,6 +84,30 @@ RELEASES: dict[str, Release] = {
     },
     "authorship-cnn_rnn-slim-s2": {
         "sha256": "a884a3376ac4a883cffcc65f3039deb6c4d7d2c86429347ad7c3a494374da57e",
+        "scrubber_version": "scrub-1d306be4c3ac",
+    },
+    "authorship-cnn_rnn-slim_gru-s0": {
+        "sha256": "32c854fdb1948cc599657d3b6fa64176e6386fa2a36beceade4057b5536f98dc",
+        "scrubber_version": "scrub-1d306be4c3ac",
+    },
+    "authorship-cnn_rnn-slim_gru-s1": {
+        "sha256": "814c7dbdf198ab79a4c07cc2e67042fcea2a01868c3bc4828bdd2dc988b1a08d",
+        "scrubber_version": "scrub-1d306be4c3ac",
+    },
+    "authorship-cnn_rnn-slim_gru-s2": {
+        "sha256": "18372c2f820ef909700fbdb00113b1661672b899343185c66f277ac810ef031a",
+        "scrubber_version": "scrub-1d306be4c3ac",
+    },
+    "authorship-cnn_rnn-slim_lstm-s0": {
+        "sha256": "3b3751a95892ecf6d7087abcd014f9d083dbc6f85e4f7a6582b8af5b3c58a42c",
+        "scrubber_version": "scrub-1d306be4c3ac",
+    },
+    "authorship-cnn_rnn-base_gru-s0": {
+        "sha256": "3cbf3ae9dad334955098fec1109828adb8a4c61d34ebd59678804777eb519d87",
+        "scrubber_version": "scrub-1d306be4c3ac",
+    },
+    "authorship-cnn_rnn-base_lstm-s0": {
+        "sha256": "79976b23600f2431d1bec7479cdfb61715babcbeed31733a79f5b961f20260fc",
         "scrubber_version": "scrub-1d306be4c3ac",
     },
 }

@@ -88,6 +88,29 @@ authorship-audit run *args:
 authorship-compare run_a run_b:
     uv run --group authorship python -m rogue_authorship compare {{run_a}} {{run_b}}
 
+# Many runs' models on the same rows: dev selection metrics, size; --final, --speed, --ref RUN:MODEL (docs/training.md)
+[positional-arguments]
+authorship-bench +args:
+    uv run --group authorship python -m rogue_authorship bench "$@"
+
+# Train configs one after another at a seed, each into runs/authorship/<dir>-<file>-s<seed>/ (views, models, evaluate;
+# no audit), keeping macOS awake; a run with results is skipped, a failed one reported. See docs/training.md
+[positional-arguments]
+authorship-sweep seed +configs:
+    #!/usr/bin/env bash
+    set -u
+    seed="$1"; shift
+    awake=""; command -v caffeinate >/dev/null && awake="caffeinate -i"
+    failed=""
+    for config in "$@"; do
+        run="$(basename "$(dirname "$config")")-$(basename "$config" .toml)-s$seed"
+        if [ -f "runs/authorship/$run/results.csv" ]; then echo "===== sweep: $run has results, skipped"; continue; fi
+        echo "===== sweep: $config -> $run ($(date))"
+        $awake uv run --group authorship python -m rogue_authorship train "$config" --run "$run" --set "seed=$seed" \
+            --stages views,models,evaluate || failed="$failed $config"
+    done
+    if [ -n "$failed" ]; then echo "===== sweep failed:$failed" >&2; exit 1; fi
+
 # Writes commands.parquet and windows.parquet
 # Rebuild a run's training views from the raw tables of `just data`: [run or release tag] [--out dir]
 authorship-views *args:

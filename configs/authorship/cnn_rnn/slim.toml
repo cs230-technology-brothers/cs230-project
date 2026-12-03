@@ -1,6 +1,5 @@
 # The CNN with a slim second convolution (128 channels instead of 384): about half the weights of char_cnn.toml.
-# Released as authorship-cnn_rnn-slim-s<seed>, seeds 0 to 2. To retrain seed 1, say:
-#   just authorship-train configs/authorship/cnn_rnn/slim.toml --run cnn_rnn-slim-s1 --set seed=1
+# `just authorship-sweep <seed> configs/authorship/cnn_rnn/*.toml` trains it into runs/authorship/cnn_rnn-slim-s<seed>.
 extends = "../char_cnn.toml"
 name = "cnn_slim"
 description = "char_cnn.toml with a 128-channel second convolution."

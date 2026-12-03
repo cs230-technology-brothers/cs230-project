@@ -65,7 +65,7 @@ def length_matched(frame: pd.DataFrame, seed: int, ratio: int = 5) -> pd.DataFra
         human, ai = rows[rows["label"] == 0], rows[rows["label"] == 1]
         if len(human) and len(ai):
             parts += [human, ai.sample(min(len(ai), ratio * len(human)), random_state=seed)]
-    return pd.concat(parts)
+    return pd.concat(parts) if parts else frame.iloc[:0]
 
 
 def scores(model, chunks) -> np.ndarray:

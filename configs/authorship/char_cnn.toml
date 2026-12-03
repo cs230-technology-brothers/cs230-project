@@ -58,4 +58,4 @@ batch_size = 256
 lr = 2e-3 # AdamW, weight decay train.weight_decay
 warmup = 0.05 # share of steps of linear warmup, then linear decay to 0
 patience = 3 # stop after this many epochs without a better dev AUROC; 0: never
-device = "auto" # training: auto (CUDA, else Apple MPS, else CPU), cpu, mps or cuda; scoring runs on CUDA or the CPU
+device = "auto" # training: auto (CUDA, else Apple MPS, else CPU), cpu, mps or cuda; evaluate scores on the same order

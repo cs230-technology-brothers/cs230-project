@@ -19,7 +19,7 @@ just models-pack <run>             # a run name or dir; then see releases.md
 
 - `data/index/<source>.json` pins each raw table's sha256. If `git diff data/index` shows a change, an upstream download moved and your run will not match ours; check the source's notes in `data/SOURCES.md`.
 - **Which tables a run reads.** `distilbert.toml` and `smoke.toml` have `data.sources = "none"`: a run reads every table in `data/processed/` and `data/local/` except `baseline`'s, and records what it found in `config.json`'s `sources`; a missing source is then skipped, except an `eval_only` one, which is an error (as is one whose table has no usable rows): its sessions pull the components they link to into test, so without it the split changes. A smoke run (`data.smoke = true`) prints the missing `eval_only` source as left out and goes on, since smoke numbers mean nothing. A config may instead name its sources in `data.sources`; a listed source without a table, or whose table has no usable rows, is an error, and an `eval_only` source left out of the list on purpose is printed.
-- **Hardware.** Views, probes, TF-IDF and the audit run on the CPU. `hf_classifier` and `setfit` need a CUDA GPU with bf16 (Ampere or newer). `char_cnn` trains on CUDA, Apple's MPS or the CPU, and scores on the CPU. Measured as macOS's peak memory footprint (`/usr/bin/time -l`) on a 24 GB Apple M4 Pro laptop, with the probes and TF-IDF on 22 sources' full tables (not the release's views: 4.34M rows loaded with `max_ai_trajectories` = 20k per AI source, 2.45M commands, 1.62M of them train): building the views peaks at 9.8 GB (1.2 min), `baselines`, which fits TF-IDF on all train commands, not on a sample, at 11.4 GB (1.6 min for commands and 0.5 min for windows), `evaluate` at 3.7 GB (under 1 min; 4.3 GB in one of five runs) and the audit at 9.1 GB (7 min). That is with macOS's default allocator, which keeps freed large blocks in the footprint; with `MallocLargeCache=0`, which returns them at once, the views peak at 6.0 GB, `baselines` at 6.7 GB, `evaluate` at 2.5 GB and the audit at 6.3 GB (7 min). The GPU stages were not re-measured. Plan for 24 GB of RAM, and don't run several builds or runs in parallel.
+- **Hardware.** Views, probes, TF-IDF and the audit run on the CPU. `hf_classifier` and `setfit` need a CUDA GPU with bf16 (Ampere or newer). `char_cnn` trains on CUDA, Apple's MPS or the CPU, and scores on the first of them there is (a server passes the CPU). Measured as macOS's peak memory footprint (`/usr/bin/time -l`) on a 24 GB Apple M4 Pro laptop, with the probes and TF-IDF on 22 sources' full tables (not the release's views: 4.34M rows loaded with `max_ai_trajectories` = 20k per AI source, 2.45M commands, 1.62M of them train): building the views peaks at 9.8 GB (1.2 min), `baselines`, which fits TF-IDF on all train commands, not on a sample, at 11.4 GB (1.6 min for commands and 0.5 min for windows), `evaluate` at 3.7 GB (under 1 min; 4.3 GB in one of five runs) and the audit at 9.1 GB (7 min). That is with macOS's default allocator, which keeps freed large blocks in the footprint; with `MallocLargeCache=0`, which returns them at once, the views peak at 6.0 GB, `baselines` at 6.7 GB, `evaluate` at 2.5 GB and the audit at 6.3 GB (7 min). The GPU stages were not re-measured. Plan for 24 GB of RAM, and don't run several builds or runs in parallel.
 
 ## Walkthrough: what a run does
 
@@ -53,6 +53,8 @@ All are `uv run --group authorship python -m rogue_authorship <command>` wrapped
 | `just authorship-train <config.toml> [--smoke] [--run <name>] [--stages a,b] [--set section.key=value ...]` | Train a config into `runs/authorship/<timestamp>/` (or `--run <name>`) |
 | `just authorship-audit <run> [--sections masking,length] [--force]` | Run (or redo) the shortcut audit of a run, old notebook runs included |
 | `just authorship-compare <runA> <runB>` | Two runs' metrics side by side; refused unless both read the same data and built the same views |
+| `just authorship-bench <run> [<run> ...] [--final] [--speed] [--ref RUN:MODEL]` | Many runs' models on the same rows: dev selection metrics, size, speed and paired differences ([below](#comparing-models-bench)) |
+| `just authorship-sweep <seed> <config.toml> [...]` | Train configs one after another at a seed into `runs/authorship/<dir>-<file>-s<seed>/` (views, models, evaluate), keeping macOS awake; runs with results are skipped ([below](#cnn-and-cnn--rnn-variants-configsauthorshipcnn_rnn)) |
 | `just authorship-views [<run>] [--out <dir>]` | Rebuild a run's (or a release's) training views from your raw tables ([below](#rebuilding-views-for-an-existing-run)) |
 | `just liu-buford-train <config.toml> [same flags]` | The Liu & Buford replication ([below](#the-liu--buford-replication)) |
 | `just models-pack <run>`, `just models-publish <tag>`, `just authorship-predict` | Releases and scoring ([releases.md](releases.md), [usage.md](usage.md)) |
@@ -71,6 +73,7 @@ All are `uv run --group authorship python -m rogue_authorship <command>` wrapped
 | `distilbert.toml` | The template for new runs: the release's settings, reading every table found |
 | `smoke.toml` | `extends = "distilbert.toml"` with the smoke settings |
 | `char_cnn.toml` | `extends = "distilbert.toml"` with the 20 sources of the default release: the byte-level CNN ([below](#small-byte-level-networks-char_cnn)) with the probes and TF-IDF, on the release's views |
+| `cnn_rnn/*.toml` | `extends = "../char_cnn.toml"`: a slimmer CNN and the CNNs with a GRU or LSTM, for comparison ([below](#cnn-and-cnn--rnn-variants-configsauthorshipcnn_rnn)) |
 | `liu_buford.toml`, `liu_buford_smoke.toml` | The Liu & Buford replication |
 
 The tables of `distilbert.toml`; each key is commented there:
@@ -129,7 +132,7 @@ One module, one registry entry, one config: subclass `models.base.Model` (`names
 | `layers` | A list of layer tables applied in order, each `{ type = ..., <options> }`: `conv` (`widths`: odd kernel widths run in parallel and concatenated, `channels` each, `dilation`, `residual`, `norm`: layer norm, `activation`: `relu` or `gelu`, `dropout`), `downsample` (`size`: max over windows, shortening the sequence), `gru` and `lstm` (`hidden`, `bidirectional`, `dropout`; a recurrent layer over the unpadded positions, best after a `downsample` so it runs over fewer steps) |
 | `pool`, `hidden`, `dropout` | How the sequence becomes one vector (any of `max`, `mean`, `attention`, concatenated); the head's hidden sizes before the 2 logits; the head's dropout |
 | `name` | The model's name in `results.csv` and its dir `<unit>__<name>/`: give each variant its own |
-| `epochs`, `batch_size`, `lr`, `warmup`, `patience`, `device` | AdamW (weight decay `train.weight_decay`) with a linear warmup over `warmup` of the steps, then linear decay; the epoch with the best dev AUROC is kept and training stops after `patience` epochs without a better one (0: never); `train.max_steps` caps the steps. `device`: `auto` trains on CUDA, else Apple's MPS, else the CPU; scoring runs on CUDA or the CPU |
+| `epochs`, `batch_size`, `lr`, `warmup`, `patience`, `device` | AdamW (weight decay `train.weight_decay`) with a linear warmup over `warmup` of the steps, then linear decay; the epoch with the best dev AUROC is kept and training stops after `patience` epochs without a better one (0: never); `train.max_steps` caps the steps. `device`: `auto` trains on CUDA, else Apple's MPS, else the CPU; loading for scoring takes the same order unless a device is passed (`Predictor(device=...)`, `bench --device`) |
 
 The sample and loss are the transformers': `finetune_sample` (`train.ai_per_human`) and `class_weights`. Every layer zeroes padded positions, so a text scores the same alone as in a batch (tested for every layer type). A typo in the table (an unknown key or layer option, an even width, a hidden size of 0) is refused when the config loads. Variants are configs, not code:
 
@@ -140,6 +143,43 @@ just authorship-train configs/authorship/char_cnn.toml --set char_cnn.name=cnn_l
 ```
 
 or a config with `extends = "char_cnn.toml"` that replaces the keys it changes. `char_cnn.toml` extends `distilbert.toml` and names the 20 sources that the default release `authorship-20261127-135749` read in `data.sources`, so its views are the release's and its rows compare with the release's DistilBERT and TF-IDF; `just authorship-compare` compares two such runs.
+
+### Comparing models (`bench`)
+
+`just authorship-bench <run> [<run> ...]` (`rogue_authorship/bench.py`) tables every model with saved predictions in the runs, one row per (run, unit, model), from the predictions alone (no retraining). Every run must have been scored on the same held-out rows: they are checked against the views of the first run that has views, so a pulled release (predictions, no views) can be one of them.
+
+| Columns | What |
+|---|---|
+| `params`, `mb` | Parameters (from the model's safetensors files; 0 for the probes, empty for pickled kinds) and the size of the files it ships |
+| `dev_auroc`; `dev_matched_auroc`, `_tpr`, `_fpr`; `dev_length_matched_*` | The selection columns. Dev AUROC is near 1 for every model, so compare on dev's topic-matched rows (commands only) and on a length-matched sample of dev (`audit.length_matched`: every human row and at most 5 AI rows of the same length each, seeded, so every model gets the same rows): AUROC, and the shares of AI and human rows flagged at the alert threshold (from dev, as in `results.csv`). The length-matched columns show how much a model leans on length |
+| with `--final`: `test_*`, `test_matched_*`, `test_length_matched_*`, `eval_only_auroc`, `_tpr` | The held-out columns. eval_only holds AI rows only and is scored against test's humans (as in `results.csv`), so it has no FPR of its own. Choose models on dev and add these for the chosen ones only, so they stay a test |
+| with `--speed`: `texts_per_s`, `speed_vs_fastest` | Each model loaded and timed scoring the same 5,000 dev texts (the median of 3 passes after a warm-up) on `--device` (default `cpu`), so the speeds compare across models |
+| with `--ref RUN:MODEL`: `<subset>_vs_ref` | AUROC minus the reference model's on the same rows, with a 95% interval over 500 resamples of linked components, both models drawn alike |
+
+`--models a,b` keeps those model names and `--csv path` writes the table. For example, the CNN seeds against the default release's DistilBERT (pulled with `just models-pull`):
+
+```bash
+just authorship-bench char_cnn-20261128-s0 char_cnn-20261128-s1 20261127-135749 \
+  --models char_cnn,distilbert_distilbert-base-cased --ref 20261127-135749:distilbert_distilbert-base-cased
+```
+
+### CNN and CNN + RNN variants (`configs/authorship/cnn_rnn/`)
+
+Each file extends `char_cnn.toml` (the same 20 sources and views) with the probes and one network, named after the file:
+
+| Config | `char_cnn.name` | Layers after the byte embedding | Parameters |
+|---|---|---|---|
+| `char_cnn.toml` (base) | `char_cnn` | conv widths 3, 5, 7 (128 each); conv width 3, dilation 2, 384, residual, layer norm | 682k |
+| `cnn_rnn/slim.toml` | `cnn_slim` | the base with 128 channels in the second conv | 370k |
+| `cnn_rnn/base_gru.toml`, `base_lstm.toml` | `cnn_gru`, `cnn_lstm` | the base, then a max over every 4 positions and a bidirectional GRU or LSTM (128 per direction) | 1.04M, 1.18M |
+| `cnn_rnn/slim_gru.toml`, `slim_lstm.toml` | `slim_gru`, `slim_lstm` | the slim CNN, then the same downsample and GRU or LSTM | 601k, 667k |
+
+The downsample keeps the recurrent layer affordable: on an M4 Pro (MPS, batch 256) a training step of the base with a GRU takes about 3x the base's time with a size-4 downsample, against 6x with a size-2 one. `just authorship-sweep <seed> <config> [...]` trains configs one after another into `runs/authorship/<dir>-<file>-s<seed>/` (views, models and evaluate; no audit), keeping macOS awake; a run that already has `results.csv` is skipped, so a stopped sweep resumes:
+
+```bash
+just authorship-sweep 0 configs/authorship/cnn_rnn/*.toml   # runs cnn_rnn-slim-s0, cnn_rnn-base_gru-s0, ...
+just authorship-bench char_cnn-20261128-s0 cnn_rnn-slim-s0 cnn_rnn-base_gru-s0 --ref char_cnn-20261128-s0:char_cnn
+```
 
 ## Run dir layout
 

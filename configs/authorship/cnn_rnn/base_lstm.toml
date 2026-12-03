@@ -1,0 +1,17 @@
+# char_cnn.toml's convolutions, then a max over every 4 positions and a bidirectional LSTM (128 per direction) before
+# the max and mean pooling; base_gru.toml with an LSTM cell
+extends = "../char_cnn.toml"
+name = "cnn_lstm"
+description = "char_cnn.toml with a 4x downsample and a bidirectional LSTM after its convolutions."
+
+[models]
+kinds = ["probes", "char_cnn"]
+
+[char_cnn]
+name = "cnn_lstm"
+layers = [
+  { type = "conv", widths = [3, 5, 7], channels = 128, activation = "relu", dropout = 0.1 },
+  { type = "conv", widths = [3], channels = 384, dilation = 2, residual = true, norm = true, dropout = 0.1 },
+  { type = "downsample", size = 4 },
+  { type = "lstm", hidden = 128, dropout = 0.1 },
+]
