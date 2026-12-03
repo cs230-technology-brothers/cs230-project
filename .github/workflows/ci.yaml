@@ -46,10 +46,12 @@ jobs:
     - name: Test
       run: uv run --group authorship --group server pytest
 
-    - name: Make sure the figures notebook still works
+    - name: Make sure notebooks still work
       env:
         GH_TOKEN: ${{ github.token }}
-      run: uv run --group authorship --group notebooks python notebooks/figures.py
+      run: |
+        uv run --group authorship --group notebooks python notebooks/figures.py
+        uv run --group authorship --group notebooks python notebooks/view_nets.py
 
   # tests/server/*_db.py against a real Postgres 17. On a runner of its own: the CUDA torch install leaves ~8 GB.
   server-db:
