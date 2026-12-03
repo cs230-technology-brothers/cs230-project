@@ -367,7 +367,7 @@ def _(
 @app.cell(hide_code=True)
 def _(mo):
     mo.md(r"""
-    ## Dataset
+    ## Dataset sizes
 
     How long are the commands? The release's `length` probe scores each held-out command by its length in characters,
     so this needs no dataset tables.
@@ -424,7 +424,7 @@ def _(df_length_bars, px):
     )
     _fig.for_each_annotation(lambda a: a.update(text=a.text.removeprefix("panel=")))
     _fig.update_yaxes(tickformat=".0%")
-    _fig.update_layout(width=600, height=260, margin={"t": 45, "b": 60, "l": 55, "r": 10})
+    _fig.update_layout(width=800, height=350, margin={"t": 45, "b": 60, "l": 55, "r": 10})
     _fig.write_image("lengths.pdf")
     _fig
 
