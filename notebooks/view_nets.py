@@ -22,9 +22,9 @@ def _():
 
 @app.cell
 def _():
-    from rogue_authorship.release import RUNS_DIR
+    from rogue_authorship.release import RUNS_DIR, ensure_run
 
-    return (RUNS_DIR,)
+    return (ensure_run,)
 
 
 @app.cell
@@ -39,11 +39,6 @@ def _():
     from rogue_authorship.models import nets
 
     return (nets,)
-
-
-@app.cell
-def _():
-    pass
 
 
 @app.cell
@@ -183,10 +178,17 @@ def _(CONFIGS, config):
 
 
 @app.cell
-def _(RUNS_DIR, transformers):
-    run_dir = RUNS_DIR / "20261127-135749" / "commands__distilbert_distilbert-base-cased"
-    tokenizer = transformers.AutoTokenizer.from_pretrained(run_dir)
-    distilbert = transformers.AutoModelForSequenceClassification.from_pretrained(run_dir, use_safetensors=True)
+def _(ensure_run):
+    distilbert_run = "20261127-135749"
+    distilbert_run_dir = ensure_run(f"authorship-{distilbert_run}")
+    return (distilbert_run_dir,)
+
+
+@app.cell
+def _(distilbert_run_dir, transformers):
+    _run_dir = distilbert_run_dir / "commands__distilbert_distilbert-base-cased"
+    tokenizer = transformers.AutoTokenizer.from_pretrained(_run_dir)
+    distilbert = transformers.AutoModelForSequenceClassification.from_pretrained(_run_dir, use_safetensors=True)
     return distilbert, tokenizer
 
 
@@ -203,13 +205,7 @@ def _(distilbert):
 @app.cell
 def _(distilbert):
     params = [p.numel() for p in distilbert.parameters()]
-    return (params,)
-
-
-@app.cell
-def _(params):
-    print(params[-4:])
-    print(sum(params[-4:]))
+    print("Trainable parameters:",sum(params[-4:]))
 
 
 @app.cell
