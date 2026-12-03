@@ -22,7 +22,7 @@ def _():
 
 @app.cell
 def _():
-    from rogue_authorship.release import RUNS_DIR, ensure_run
+    from rogue_authorship.release import ensure_run
 
     return (ensure_run,)
 
@@ -205,7 +205,7 @@ def _(distilbert):
 @app.cell
 def _(distilbert):
     params = [p.numel() for p in distilbert.parameters()]
-    print("Trainable parameters:",sum(params[-4:]))
+    print("Trainable parameters:", sum(params[-4:]))
 
 
 @app.cell
