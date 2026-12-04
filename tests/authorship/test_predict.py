@@ -14,19 +14,14 @@ from rogue_authorship.models.hf_classifier import HFClassifier  # noqa: E402
 from rogue_authorship.predict import COLUMNS, MAX_PASTE_CHARS, Predictor  # noqa: E402
 
 RUN = release.RUNS_DIR / release.run_name(release.DEFAULT_RELEASE)
-DATA = Path(__file__).parent / "data"
 # the default release's config.json as packed: update it with DEFAULT_RELEASE
-DEFAULT_CONFIG = DATA / f"{release.DEFAULT_RELEASE}.config.json"
-# tiny_run is HFClassifier serving coverage, so it copies the last DistilBERT release's config, not the default's
-# (char_cnn's tiny run is in test_char_cnn.py)
-HF_RELEASE = "authorship-20261127-135749"
-RELEASE_CONFIG = DATA / f"{HF_RELEASE}.config.json"
+RELEASE_CONFIG = Path(__file__).parent / "data" / f"{release.DEFAULT_RELEASE}.config.json"
 RELEASE_MODEL_DIRS = ["commands__distilbert_distilbert-base-cased", "windows__distilbert_distilbert-base-cased"]
 
 
 @pytest.fixture(scope="module")
 def tiny_run(tmp_path_factory) -> Path:
-    """A run dir laid out like HF_RELEASE, with its config.json, but tiny randomly initialised weights.
+    """A run dir laid out like the default release, with its config.json, but tiny randomly initialised weights.
 
     CI has no release, so this is the Predictor coverage that runs there: loading the release's config keys, the
     serving kind's names and files, the thresholds and the scrubber version.
@@ -35,7 +30,7 @@ def tiny_run(tmp_path_factory) -> Path:
     from tokenizers.processors import BertProcessing
     from transformers import DistilBertConfig, DistilBertForSequenceClassification, PreTrainedTokenizerFast
 
-    run = tmp_path_factory.mktemp("tiny") / release.run_name(HF_RELEASE)
+    run = tmp_path_factory.mktemp("tiny") / release.run_name(release.DEFAULT_RELEASE)
     run.mkdir()
     shutil.copy(RELEASE_CONFIG, run / "config.json")
     config = json.loads(RELEASE_CONFIG.read_text())
@@ -68,7 +63,7 @@ def tiny_run(tmp_path_factory) -> Path:
 
 def test_tiny_run_is_the_default_release():
     """The config fixture must follow DEFAULT_RELEASE (copy the new release's config.json when it changes)."""
-    assert DEFAULT_CONFIG.exists(), f"copy {release.DEFAULT_RELEASE}'s config.json to {DEFAULT_CONFIG}"
+    assert RELEASE_CONFIG.exists(), f"copy {release.DEFAULT_RELEASE}'s config.json to {RELEASE_CONFIG}"
 
 
 def test_tiny_run_serves(tiny_run, monkeypatch):
@@ -186,8 +181,8 @@ def predictor():
 
 
 def test_the_config_fixture_is_the_pulled_releases():
-    """The tests that read DEFAULT_CONFIG (test_char_cnn.py) take it for the default release's config.json."""
-    assert json.loads((release_run() / "config.json").read_text()) == json.loads(DEFAULT_CONFIG.read_text())
+    """tiny_run and the tests that read RELEASE_CONFIG take it for the default release's config.json."""
+    assert json.loads((release_run() / "config.json").read_text()) == json.loads(RELEASE_CONFIG.read_text())
 
 
 def test_serving_never_unpickles(monkeypatch):

@@ -26,7 +26,8 @@ from pathlib import Path
 import numpy as np
 import pandas as pd
 
-from rogue_authorship.release import DEFAULT_RELEASE, RUNS_DIR, run_name, served, sha256
+from rogue_authorship import MODEL
+from rogue_authorship.release import DEFAULT_RELEASE, RUNS_DIR, run_name, sha256
 from rogue_server.aggregate import Params, clipped, maxima, session_stat
 from rogue_server.calibration import FILES, SCHEMA, clopper_pearson_upper, seal, upper_threshold
 
@@ -51,9 +52,7 @@ def load_sessions(run_dir: Path, splits: list[str]) -> pd.DataFrame:
         filters=[("split", "in", splits)],
     )
     view = view[(view["label"] == 1) | view["source"].isin(HUMAN_SESSION_SOURCES)]
-    preds = pd.read_parquet(
-        run_dir / "predictions" / f"commands__{served(run_dir)['commands']}.parquet", columns=["id", "split", "score"]
-    )
+    preds = pd.read_parquet(run_dir / "predictions" / f"commands__{MODEL}.parquet", columns=["id", "split", "score"])
     rows = view.merge(preds, on=["id", "split"], how="left", validate="one_to_one")
     if rows["score"].isna().any():
         raise SystemExit(f"{rows['score'].isna().sum()} commands have no saved prediction")
@@ -217,8 +216,8 @@ def main(argv: list[str] | None = None) -> None:
         "seed": args.seed,
         "data": {
             "run": run_dir.name,
-            "model": served(run_dir)["commands"],
-            "predictions_sha256": sha256(run_dir / "predictions" / f"commands__{served(run_dir)['commands']}.parquet"),
+            "model": MODEL,
+            "predictions_sha256": sha256(run_dir / "predictions" / f"commands__{MODEL}.parquet"),
             "view_sha256": sha256(run_dir / "commands.parquet"),
             "report": args.report,
             "human_session_sources": list(HUMAN_SESSION_SOURCES),
