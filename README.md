@@ -1,18 +1,50 @@
 # CS230 Project
 
-A dataset pipeline that normalizes third-party shell-command datasets into one table,
-and a DistilBERT classifier that scores shell commands as human- or AI-written.
+
+Classify terminal commands as written by human or AI. 
+This is useful to figure out whether a human is using a shell or a rogue AI agent took over. 
+
 
 ## Installation
 
 1. Install [uv](https://docs.astral.sh/uv/)
 2. Install [just](https://just.systems/man/en/introduction.html) and [git-lfs](https://git-lfs.com/) (`git lfs install` once)
-3. Test your installation by linting and formatting this repo
-	```bash
-	just format
-	just lint
-	just test
-	```
+3. Install [gh](https://cli.github.com/). Log in and verify you can see our releases:
+   ```bash
+   cd cs230-project
+   gh auth login
+   gh release list
+   ```
+
+## Quickstart
+
+This will download our pre-trained char-cnn model so you can try it out. 
+Type shell commands, one per line, then press Ctrl+D to see how the classifier scores them. 
+```bash
+just authorship-predict --run authorship-char_cnn-20261128-s0
+```
+
+## Viewing results
+
+When you want to see where the figures in our report/poster come from:
+```bash
+just marimo notebooks/figures.py
+```
+
+To get a quick look at our models:
+``` bash
+just marimo notebooks/view_nets.py
+```
+
+## Tests
+
+Format, lint, and test with
+```bash
+just format
+just lint
+just test
+```
+
 
 ## Data
 
@@ -38,30 +70,15 @@ are kept as the source published them.
 To try it end to end, `just data-fetch nl2bash && just data-build nl2bash && just data-table` downloads NL2Bash
 (about 1.6 MB from GitHub), builds `data/processed/nl2bash.parquet` and regenerates `data/SOURCES.md`.
 
-## Pretrained authorship models
-
-Trained models ship as GitHub release assets. 
-You need the [GitHub CLI](https://cli.github.com/)
-and access to this repository:
-
-```bash
-uv sync --group authorship # once: the classifier's packages, incl. torch (CUDA 13 wheel on Linux)
-gh auth login              # once
-just models-pull           # download, verify and extract the pinned release into runs/authorship/
-just authorship-predict    # paste shell commands, then Ctrl-D
-just marimo notebooks/view_nets.py # See architecture diagrams, num parameters
-```
+## Authorship models
 
 See [docs/](docs/README.md) for the model, training, releases and usage.
 
-## Viewing results
+## Demo server
 
-When you want to see where the figures in our report/poster come from.
-```
-just marimo notebooks/figures.py
-```
+This imitates a deployment, with a sensor and web dashboard so you can see the classification happen on a real shell.
 
-## Lab server and web app
+### Lab server and web app
 
 The lab prototype's server (`src/rogue_server/`, FastAPI) scores sessions with the pinned release and raises alerts;
 the analyst UI is in `web/`. The design is in [docs/design/architecture.md](docs/design/architecture.md).
@@ -80,7 +97,7 @@ In compose every client reaches the api from the Docker `front` gateway IP, so t
 a signed-in browser keeps working through its `__Host-rogue_device` cookie. `just server-test` runs the server's
 database tests against a throwaway Postgres; `just web-test` runs the UI's tests.
 
-## Lab sensor
+### Lab sensor
 
 The endpoint sensor is a privileged Go and eBPF capture binary (`sensor/`, `rogue-capture`) and an unprivileged Python
 agent (`src/rogue_sensor/`, `rogue-sensor`) that groups commands into sessions, redacts them and ships them to the
