@@ -1,6 +1,6 @@
 # Training a run
 
-Training lives in the `rogue_authorship` package and is driven by a TOML config. `just authorship-train <config>` builds the training views, fits the baselines, fine-tunes the transformers, scores everything and runs the shortcut audit. Each run writes one directory, `runs/authorship/<run>/`. [Walkthrough](#walkthrough-what-a-run-does) below follows one run step by step, and `notebooks/02_test_authorship.ipynb` tests a finished run or release and scores your own commands. To only *use* trained models, see [usage.md](usage.md). To share a run, see [releases.md](releases.md).
+Training lives in the `rogue_authorship` package and is driven by a TOML config. `just authorship-train <config>` builds the training views, fits the baselines, fine-tunes the transformers, scores everything and runs the shortcut audit. Each run writes one directory, `runs/authorship/<run>/`. [Walkthrough](#walkthrough-what-a-run-does) below follows one run step by step, and `notebooks/02_test_authorship.ipynb` tests a finished run or release and scores your own commands. To share a run, see [releases.md](releases.md).
 
 ## From a fresh clone
 
@@ -57,7 +57,7 @@ All are `uv run --group authorship python -m rogue_authorship <command>` wrapped
 | `just authorship-sweep <seed> <config.toml> [...]` | Train configs one after another at a seed into `runs/authorship/<dir>-<file>-s<seed>/` (views, models, evaluate), keeping macOS awake; runs with results are skipped ([below](#cnn-and-cnn--rnn-variants-configsauthorshipcnn_rnn)) |
 | `just authorship-views [<run>] [--out <dir>]` | Rebuild a run's (or a release's) training views from your raw tables ([below](#rebuilding-views-for-an-existing-run)) |
 | `just liu-buford-train <config.toml> [same flags]` | The Liu & Buford replication ([below](#the-liu--buford-replication)) |
-| `just models-pack <run>`, `just models-publish <tag>`, `just authorship-predict` | Releases and scoring ([releases.md](releases.md), [usage.md](usage.md)) |
+| `just models-pack <run>`, `just models-publish <tag>`, `just authorship-predict` | Releases and scoring ([releases.md](releases.md)) |
 
 - `--smoke` applies the pipeline's smoke config (`configs/authorship/smoke.toml`: 2% of each source's trajectories, 1 epoch of at most 20 steps, `setfit.n = [16]`, 100 bootstrap resamples) to any config, and appends `-smoke` to its name.
 - The config path comes first: `just authorship-train --smoke` is refused with a usage line.

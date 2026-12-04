@@ -1,6 +1,6 @@
 # The model
 
-What the classifier does, what it is built from, and how far its numbers can be trusted. To use it, see [usage.md](usage.md). To train a new one, see [training.md](training.md).
+What the classifier does, what it is built from, and how far its numbers can be trusted. To train a new one, see [training.md](training.md).
 
 ## Task and labels
 
