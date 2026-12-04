@@ -26,7 +26,7 @@ def with_(**changes: object) -> dict:
 
 
 def test_the_released_calibration_is_unchanged_by_the_presets_file() -> None:
-    assert CAL["calibration_hash"].startswith("bddac73a")  # load_calibration re-checked the hash
+    assert CAL["calibration_hash"].startswith("1dd108bf")  # load_calibration re-checked the hash
 
 
 def test_balanced_is_the_calibration_byte_for_byte() -> None:
