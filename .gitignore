@@ -233,3 +233,15 @@ runs/
 
 # Compose secret files (deploy/secrets/replay_enroll_token)
 deploy/secrets/
+
+# macOS whatever
+.DS_Store
+
+# i don't care about pycharm files
+.idea
+
+# data which doesn't spark joy but you don't have the heart to delete yet
+data/dropped
+
+# Notebook figures
+notebooks/*.pdf

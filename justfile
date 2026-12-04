@@ -5,6 +5,10 @@ default:
 lab:
     uv run --group authorship --group notebooks jupyter lab
 
+# Pull up a Marimo notebook
+marimo notebook_path:
+    uv run --group authorship --group notebooks marimo edit {{notebook_path}}
+
 # Python only, no Docker needed; web/ and sensor/ have `just web-format` and `just sensor-format`
 format:
     uv run ruff format

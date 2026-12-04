@@ -40,7 +40,8 @@ To try it end to end, `just data-fetch nl2bash && just data-build nl2bash && jus
 
 ## Pretrained authorship models
 
-Trained models ship as GitHub release assets, never as git commits. You need the [GitHub CLI](https://cli.github.com/)
+Trained models ship as GitHub release assets. 
+You need the [GitHub CLI](https://cli.github.com/)
 and access to this repository:
 
 ```bash
@@ -48,9 +49,17 @@ uv sync --group authorship # once: the classifier's packages, incl. torch (CUDA 
 gh auth login              # once
 just models-pull           # download, verify and extract the pinned release into runs/authorship/
 just authorship-predict    # paste shell commands, then Ctrl-D
+just marimo notebooks/view_nets.py # See architecture diagrams, num parameters
 ```
 
 See [docs/](docs/README.md) for the model, training, releases and usage.
+
+## Viewing results
+
+When you want to see where the figures in our report/poster come from.
+```
+just marimo notebooks/figures.py
+```
 
 ## Lab server and web app
 
