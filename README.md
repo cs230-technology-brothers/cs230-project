@@ -1,7 +1,9 @@
 # CS230 Project
 
-A dataset pipeline that normalizes third-party shell-command datasets into one table,
-and a DistilBERT classifier that scores shell commands as human- or AI-written.
+
+Classify terminal commands as written by human or AI. 
+This is useful to figure out whether a human is using a shell or a rogue AI agent took over. 
+
 
 ## Installation
 
