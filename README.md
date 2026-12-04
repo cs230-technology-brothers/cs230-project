@@ -24,6 +24,21 @@ Type shell commands, one per line, then press Ctrl+D to see how the classifier s
 just authorship-predict --run authorship-char_cnn-20261128-s0
 ```
 
+Example:
+```
+Paste shell commands, then press Ctrl-D on an empty line:
+ls -lt
+echo 'hello wrld'
+python3 -c "import sys; print(sys.version)"
+^D
+run /tmp/cs230-project/runs/authorship/char_cnn-20261128-s0 | char_cnn | mps | fp32
+                        pasted                           seen  P(AI) verdict
+                        ls -lt                         ls -lt 0.0117   human
+             echo 'hello wrld'              echo 'hello wrld' 0.0113   human
+python3 -c "import sys; print… python0 -c "import sys; print… 1.0000      AI
+```
+
+
 ## Viewing results
 
 When you want to see where the figures in our report/poster come from:
