@@ -16,6 +16,26 @@ This is useful to figure out whether a human is using a shell or a rogue AI agen
 	just test
 	```
 
+## Quickstart
+
+This will download our pre-trained char-cnn model so you can try it out. 
+Type shell commands, one per line, then press Ctrl+D to see how the classifier scores them. 
+```bash
+just authorship-predict
+```
+
+## Viewing results
+
+When you want to see where the figures in our report/poster come from:
+```bash
+just marimo notebooks/figures.py
+```
+
+To get a quick look at our models:
+``` bash
+just marimo notebooks/view_nets.py
+```
+
 ## Data
 
 Third-party datasets are normalized to one row per command typed into the terminal and committed as parquet files under
@@ -55,13 +75,6 @@ just marimo notebooks/view_nets.py # See architecture diagrams, num parameters
 ```
 
 See [docs/](docs/README.md) for the model, training, releases and usage.
-
-## Viewing results
-
-When you want to see where the figures in our report/poster come from.
-```
-just marimo notebooks/figures.py
-```
 
 ## Lab server and web app
 
