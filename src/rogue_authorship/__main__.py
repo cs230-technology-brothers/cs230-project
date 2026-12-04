@@ -27,7 +27,8 @@ def predict(run: str | None, mode: str, file: str | None, tfidf: bool = False) -
     predictor = Predictor(run_dir, tfidf=tfidf)  # joblib is pickle: only when asked (the run dir is not verified)
     table = predictor.predict(text, mode)
     table = table.loc[table["unit"] == "command"]
-    table = table[["pasted", "seen", "P(AI)", "alert"]]
+    columns = ["pasted", "seen", "P(AI)", "alert"] + (["tfidf"] if "tfidf" in table.columns else [])
+    table = table[columns]
     table = table.rename(columns={"alert": "verdict"})
     print(f"\nrun {run_dir} | {predictor.model} | {predictor.device} | {'bf16 autocast' if predictor.bf16 else 'fp32'}")
     if table.empty:
