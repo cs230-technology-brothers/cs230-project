@@ -11,6 +11,7 @@ This is useful to figure out whether a human is using a shell or a rogue AI agen
 2. Install [just](https://just.systems/man/en/introduction.html) and [git-lfs](https://git-lfs.com/) (`git lfs install` once)
 3. Install [gh](https://cli.github.com/). Log in and verify you can see our releases:
    ```bash
+   cd cs230-project
    gh auth login
    gh release list
    ```
