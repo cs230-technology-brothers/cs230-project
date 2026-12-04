@@ -28,13 +28,13 @@ Example:
 ```
 Paste shell commands, then press Ctrl-D on an empty line:
 ls -lt
-echo 'hello wrld'
+echo 'hello world'
 python3 -c "import sys; print(sys.version)"
 ^D
 run /tmp/cs230-project/runs/authorship/char_cnn-20261128-s0 | char_cnn | mps | fp32
                         pasted                           seen  P(AI) verdict
                         ls -lt                         ls -lt 0.0117   human
-             echo 'hello wrld'              echo 'hello wrld' 0.0113   human
+            echo 'hello world'             echo 'hello world' 0.0098   human
 python3 -c "import sys; print… python0 -c "import sys; print… 1.0000      AI
 ```
 
