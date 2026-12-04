@@ -14,12 +14,6 @@ This is useful to figure out whether a human is using a shell or a rogue AI agen
    gh auth login
    gh release list
    ```
-3. Test your installation by linting and formatting this repo
-	```bash
-	just format
-	just lint
-	just test
-	```
 
 ## Quickstart
 
@@ -40,6 +34,16 @@ To get a quick look at our models:
 ``` bash
 just marimo notebooks/view_nets.py
 ```
+
+## Tests
+
+Format, lint, and test with
+```bash
+just format
+just lint
+just test
+```
+
 
 ## Data
 
