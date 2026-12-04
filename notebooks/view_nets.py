@@ -208,13 +208,9 @@ def _(distilbert):
 
 @app.cell
 def _(distilbert):
-    distilbert.num_parameters()
-
-
-@app.cell
-def _(distilbert):
-    params = [p.numel() for p in distilbert.parameters()]
-    print("Trainable parameters:", sum(params[-4:]))
+    params = [p.numel() for p in distilbert.parameters() if p.requires_grad]
+    print("Num parameters:", distilbert.num_parameters())
+    print("Trainable parameters:", sum(params))
 
 
 @app.cell
