@@ -111,7 +111,7 @@ RELEASES: dict[str, Release] = {
         "scrubber_version": "scrub-1d306be4c3ac",
     },
 }
-DEFAULT_RELEASE = "authorship-20261127-135749"
+DEFAULT_RELEASE = "authorship-char_cnn-20261128-s0"
 ROOT = Path(__file__).resolve().parents[2]
 RUNS_DIR = RUNS_ROOT / "authorship"
 CACHE_DIR = RUNS_ROOT / "releases"
