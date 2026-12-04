@@ -65,23 +65,15 @@ are kept as the source published them.
 To try it end to end, `just data-fetch nl2bash && just data-build nl2bash && just data-table` downloads NL2Bash
 (about 1.6 MB from GitHub), builds `data/processed/nl2bash.parquet` and regenerates `data/SOURCES.md`.
 
-## Pretrained authorship models
-
-Trained models ship as GitHub release assets. 
-You need the [GitHub CLI](https://cli.github.com/)
-and access to this repository:
-
-```bash
-uv sync --group authorship # once: the classifier's packages, incl. torch (CUDA 13 wheel on Linux)
-gh auth login              # once
-just models-pull           # download, verify and extract the pinned release into runs/authorship/
-just authorship-predict    # paste shell commands, then Ctrl-D
-just marimo notebooks/view_nets.py # See architecture diagrams, num parameters
-```
+## Authorship models
 
 See [docs/](docs/README.md) for the model, training, releases and usage.
 
-## Lab server and web app
+## Demo server
+
+This imitates a deployment, with a sensor and web dashboard so you can see the classification happen on a real shell.
+
+### Lab server and web app
 
 The lab prototype's server (`src/rogue_server/`, FastAPI) scores sessions with the pinned release and raises alerts;
 the analyst UI is in `web/`. The design is in [docs/design/architecture.md](docs/design/architecture.md).
@@ -100,7 +92,7 @@ In compose every client reaches the api from the Docker `front` gateway IP, so t
 a signed-in browser keeps working through its `__Host-rogue_device` cookie. `just server-test` runs the server's
 database tests against a throwaway Postgres; `just web-test` runs the UI's tests.
 
-## Lab sensor
+### Lab sensor
 
 The endpoint sensor is a privileged Go and eBPF capture binary (`sensor/`, `rogue-capture`) and an unprivileged Python
 agent (`src/rogue_sensor/`, `rogue-sensor`) that groups commands into sessions, redacts them and ships them to the
