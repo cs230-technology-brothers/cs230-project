@@ -201,9 +201,23 @@ def _(distilbert_run_dir, transformers):
     return distilbert, tokenizer
 
 
+@app.cell(hide_code=True)
+def _(mo):
+    mo.md(r"""
+    ## pytorch model
+    """)
+
+
 @app.cell
 def _(distilbert):
     distilbert
+
+
+@app.cell(hide_code=True)
+def _(mo):
+    mo.md(r"""
+    ## Num parameters
+    """)
 
 
 @app.cell
@@ -224,6 +238,13 @@ def _(distilbert_spec_flat, tokenizer):
     )
     enc
     return (enc,)
+
+
+@app.cell
+def _(mo):
+    mo.md(r"""
+    ## What the model looks like
+    """)
 
 
 @app.cell
