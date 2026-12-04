@@ -9,6 +9,11 @@ This is useful to figure out whether a human is using a shell or a rogue AI agen
 
 1. Install [uv](https://docs.astral.sh/uv/)
 2. Install [just](https://just.systems/man/en/introduction.html) and [git-lfs](https://git-lfs.com/) (`git lfs install` once)
+3. Install [gh](https://cli.github.com/). Log in and verify you can see our releases:
+   ```bash
+   gh auth login
+   gh release list
+   ```
 3. Test your installation by linting and formatting this repo
 	```bash
 	just format
@@ -21,7 +26,7 @@ This is useful to figure out whether a human is using a shell or a rogue AI agen
 This will download our pre-trained char-cnn model so you can try it out. 
 Type shell commands, one per line, then press Ctrl+D to see how the classifier scores them. 
 ```bash
-just authorship-predict
+just authorship-predict --run authorship-char_cnn-20261128-s0
 ```
 
 ## Viewing results
