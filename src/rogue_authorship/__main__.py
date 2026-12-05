@@ -26,15 +26,16 @@ def predict(run: str | None, mode: str, file: str | None, tfidf: bool = False) -
 
     predictor = Predictor(run_dir, tfidf=tfidf)  # joblib is pickle: only when asked (the run dir is not verified)
     table = predictor.predict(text, mode)
+    table = table.loc[table["unit"] == "command"]
+    columns = ["pasted", "seen", "P(AI)", "alert"] + (["tfidf"] if "tfidf" in table.columns else [])
+    table = table[columns]
+    table = table.rename(columns={"alert": "verdict"})
     print(f"\nrun {run_dir} | {predictor.model} | {predictor.device} | {'bf16 autocast' if predictor.bf16 else 'fp32'}")
-    for unit in ["commands", "windows"]:
-        t = predictor.thresholds[unit, predictor.names[unit]]
-        print(f"{unit} thresholds: alert P(AI) >= {t['alert']:.4f}, balanced >= {t['balanced']:.4f}")
     if table.empty:
         print("no commands found")
         return
     for column in ["pasted", "seen"]:
-        table[column] = table[column].map(lambda text: clip(text, 40))
+        table[column] = table[column].map(lambda text: clip(text, 30))
     print(table.round(4).to_string(index=False))
 
 
