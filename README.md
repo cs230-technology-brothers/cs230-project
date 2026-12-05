@@ -37,7 +37,7 @@ run /tmp/cs230-project/runs/authorship/char_cnn-20261128-s0 | char_cnn | mps | f
             echo 'hello world'             echo 'hello world' 0.0098   human
 python3 -c "import sys; print… python0 -c "import sys; print… 1.0000      AI
 ```
-`pasted` is your command, `seen` is what the model sees after preprocessing. 
+`pasted` is your command, `seen` is what the model sees after preprocessing.
 
 ## Viewing results
 
